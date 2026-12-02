@@ -16,6 +16,8 @@ import { updateAccount } from "@/lib/update-account";
 import { isEmulatorEnabled } from "@/firebase/emulator";
 import { detectBrowserEnv } from "@/lib/browser-env";
 import { InAppBrowserBanner } from "@/components/InAppBrowserBanner";
+import Link from "next/link";
+import { FEEDBACK_PATH } from "@/lib/feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -236,6 +238,9 @@ export function AccountLogin() {
           onClick={() => needsBinding ? void logout() : change(login ? "register" : "login")}>
           {needsBinding ? "切換帳號" : login ? "註冊個人帳號" : "返回登入"}
         </button>
+      </div>
+      <div className="text-center">
+        <Link href={FEEDBACK_PATH} className="inline-flex min-h-9 items-center rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">回報網站問題</Link>
       </div>
     </form>
   );

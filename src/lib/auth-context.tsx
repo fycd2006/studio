@@ -10,6 +10,7 @@ import { isEmulatorEnabled } from "@/firebase/emulator";
 import type { Member } from "@/lib/member";
 import { indexMemberNicknames } from "@/lib/plan-personnel";
 import { updateAccount } from "@/lib/update-account";
+import { captureClientFeedback } from "@/lib/feedback-client";
 
 interface AccountState {
   member: Member | null;
@@ -84,7 +85,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setNotice("");
         }
       },
-      () => {
+      (error) => {
+        captureClientFeedback("member-listener", error);
         setNotice("無法讀取成員資料，請重新登入");
         void signOut(auth);
       },

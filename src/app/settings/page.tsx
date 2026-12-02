@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Globe,
   Clock,
+  MessageSquareWarning,
   X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -27,6 +28,7 @@ import { useSearchParams } from "next/navigation";
 import { MemberSettings } from "@/components/MemberSettings";
 import { WorkspaceSettings } from "@/components/WorkspaceSettings";
 import { VersionReleaseNotes } from "@/components/VersionReleaseNotes";
+import { FeedbackSettings } from "@/components/FeedbackSettings";
 import { VERSION_HISTORY } from "@/data/version-history";
 
 export default function SettingsPage() {
@@ -47,14 +49,14 @@ export default function SettingsPage() {
 
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
   const [currentVersion, setCurrentVersion] = useState(VERSION_HISTORY[0]?.version || "dev");
-  const [activeTab, setActiveTab] = useState<"account" | "workspace" | "preferences" | "versions" | "danger">("account");
+  const [activeTab, setActiveTab] = useState<"account" | "workspace" | "preferences" | "versions" | "feedback" | "danger">("account");
 
   const activeCamp = camps.find(c => c.id === activeCampId);
   const isAdmin = role === 'admin';
 
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab === 'account' || tab === 'workspace' || tab === 'preferences' || tab === 'versions' || (tab === 'danger' && isAdmin)) {
+    if (tab === 'account' || tab === 'workspace' || tab === 'preferences' || tab === 'versions' || tab === 'feedback' || (tab === 'danger' && isAdmin)) {
       setActiveTab(tab);
     }
     if (searchParams.get('createProject') === '1' && isAdmin) {
@@ -86,6 +88,7 @@ export default function SettingsPage() {
     { key: "workspace" as const, label: t('TAB_WORKSPACE'), icon: Layout },
     { key: "preferences" as const, label: t('TAB_PREFERENCES'), icon: Globe },
     { key: "versions" as const, label: t('TAB_VERSIONS'), icon: Clock },
+    { key: "feedback" as const, label: language === 'zh' ? "問題回報" : "Feedback", icon: MessageSquareWarning },
     ...(isAdmin ? [{ key: "danger" as const, label: t('TAB_DANGER'), icon: ShieldAlert }] : []),
   ];
 
@@ -121,7 +124,7 @@ export default function SettingsPage() {
 
         {/* ── SEGMENTED TAB SELECTOR ─────── */}
         <div className="mb-10 p-1.5 rounded-xl bg-white/70 dark:bg-white/[0.02] border border-stone-200/80 dark:border-white/10 backdrop-blur-md shadow-xs">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+          <div className={cn("grid grid-cols-2 sm:grid-cols-3 gap-1.5", isAdmin ? "lg:grid-cols-6" : "lg:grid-cols-5")}>
             {tabItems.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.key;
@@ -254,6 +257,8 @@ export default function SettingsPage() {
           )}
 
           {/* TAB: VERSIONS */}
+          {activeTab === "feedback" && <FeedbackSettings isAdmin={isAdmin} />}
+
           {activeTab === "versions" && (
             <section className="space-y-6">
               <div className="flex items-center gap-2">

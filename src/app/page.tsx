@@ -393,6 +393,7 @@ export default function Home() {
           {/* Background Hero Carousel with smooth architectural mask & scroll zoom */}
           <motion.div
             style={{ scale: heroBgScale, y: heroBgY }}
+            data-feedback-home-photos
             className="absolute inset-0 z-0 origin-center will-change-transform"
           >
             <HeroCarousel />
@@ -477,6 +478,7 @@ export default function Home() {
               className="flex flex-wrap items-center gap-3 sm:gap-4"
             >
               <button
+                data-feedback-action="nav-plans"
                 onClick={() => router.push("/plans")}
                 className="group relative inline-flex items-center gap-3 px-8 sm:px-10 py-3.5 sm:py-4 rounded-md text-xs font-mono font-medium uppercase tracking-widest text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 shadow-[0_8px_24px_rgba(249,115,22,0.3)] hover:shadow-[0_12px_32px_rgba(249,115,22,0.4)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300"
               >
@@ -485,6 +487,7 @@ export default function Home() {
               </button>
 
               <button
+                data-feedback-action="nav-admin"
                 onClick={() => router.push("/admin")}
                 className="inline-flex items-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 rounded-md text-xs font-mono font-normal uppercase tracking-widest text-foreground/80 hover:text-foreground bg-white/80 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 border border-stone-200/90 dark:border-white/15 backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5"
               >
@@ -628,6 +631,7 @@ export default function Home() {
                 <motion.div
                   layout
                   key={node.code}
+                  data-feedback-action="home-timeline-select"
                   onClick={() => setSelectedStage(i)}
                   transition={{ type: "spring", stiffness: 280, damping: 28 }}
                   className={cn(
@@ -752,6 +756,7 @@ export default function Home() {
                 return (
                   <button
                     key={node.code}
+                    data-feedback-action="home-timeline-select"
                     onClick={() => setSelectedStage(i)}
                     className={cn(
                       "shrink-0 px-3.5 py-2 rounded-md text-xs font-mono transition-all flex items-center gap-1.5",
@@ -1011,6 +1016,9 @@ export default function Home() {
               className="text-fg-secondary hover:text-orange-500 transition-colors"
             >
               SETTINGS
+            </Link>
+            <Link href="/feedback?issue=home-flicker" className="text-fg-secondary hover:text-orange-500 transition-colors">
+              回報首頁問題
             </Link>
           </div>
         </div>

@@ -367,6 +367,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
                   <Link
                     href="/settings"
+                    data-feedback-action="nav-settings"
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg font-medium text-sm text-foreground hover:bg-black/5 dark:hover:bg-white/10 transition-all btn-tactile"
                   >
                     <Settings className="w-4 h-4 text-primary" />
@@ -416,6 +417,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               <button
                 key={item.key}
                 type="button"
+                data-feedback-action={`nav-${item.key}`}
                 onClick={() => handleNavClick(item.href, item.adminTab)}
                 className="flex flex-col items-center justify-center w-full py-0.5 focus:outline-none select-none cursor-pointer group"
                 aria-label={t(item.labelKey)}
@@ -509,6 +511,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                       <Link
                         key={group.id}
                         href={`/plans?group=${encodeURIComponent(group.slug)}`}
+                        data-feedback-action="nav-plans"
                         onClick={() => setActiveSubmenu(null)}
                         className="p-3 rounded-lg bg-stone-50 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10 border border-stone-200/80 dark:border-white/10 hover:border-primary/50 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all group flex flex-col justify-between"
                       >
@@ -551,6 +554,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                   >
                     <button
                       type="button"
+                      data-feedback-action="nav-plans"
                       onClick={() => handleNavClick(item.href)}
                       className={cn(
                         "px-3.5 py-1.5 rounded-md text-xs font-mono uppercase tracking-wider transition-all duration-200 btn-tactile inline-flex items-center justify-center gap-1.5 cursor-pointer",
@@ -576,6 +580,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 <button
                   key={item.key}
                   type="button"
+                  data-feedback-action={`nav-${item.key}`}
                   onClick={() => handleNavClick(item.href, item.adminTab)}
                   className={cn(
                     "px-3.5 py-1.5 rounded-md text-xs font-mono uppercase tracking-wider transition-all duration-200 btn-tactile inline-flex items-center justify-center gap-1.5 cursor-pointer",

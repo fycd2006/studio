@@ -1,15 +1,9 @@
 
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
-import { FirebaseClientProvider } from '@/firebase';
 import { ThemeProvider } from '@/components/ThemeProvider';
-import { AuthProvider } from '@/lib/auth-context';
-import { I18nProvider } from '@/lib/i18n-context';
-import { PlansProvider } from '@/lib/plans-context';
-import { TimerProvider } from '@/lib/timer-context';
-import { AppShell } from '@/components/AppShell';
-import { WhatsNewDialog } from '@/components/WhatsNewDialog';
-import { MotionProvider } from '@/components/MotionProvider';
+import { AppProviders } from '@/components/AppProviders';
+import { FeedbackDiagnostics } from '@/components/FeedbackDiagnostics';
 import Script from 'next/script';
 import { Inter, Space_Grotesk, Fira_Code, Fira_Sans } from 'next/font/google';
 
@@ -73,22 +67,8 @@ export default function RootLayout({
  </head>
  <body className={`${inter.variable} ${spaceGrotesk.variable} ${firaCode.variable} ${firaSans.variable} font-body antialiased`} suppressHydrationWarning>
  <ThemeProvider>
- <FirebaseClientProvider>
- <AuthProvider>
- <I18nProvider>
- <PlansProvider>
- <TimerProvider>
- <MotionProvider>
- <AppShell>
- <WhatsNewDialog />
- {children}
- </AppShell>
- </MotionProvider>
- </TimerProvider>
- </PlansProvider>
- </I18nProvider>
- </AuthProvider>
- </FirebaseClientProvider>
+ <FeedbackDiagnostics />
+ <AppProviders>{children}</AppProviders>
  </ThemeProvider>
  <Script id="register-sw" strategy="afterInteractive" dangerouslySetInnerHTML={{
  __html: `
