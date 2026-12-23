@@ -13,6 +13,8 @@
       }
     ],
     "react/no-unescaped-entities": "off",
+    // 畫面上的「// SECTION //」是刻意的裝飾文字，不是漏出來的註解
+    "react/jsx-no-comment-textnodes": "off",
     "react-hooks/exhaustive-deps": "warn"
   }
 }

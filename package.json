@@ -87,7 +87,7 @@
     "cypress": "^15.6.0",
     "cypress-real-events": "^1.15.1",
     "eslint": "9.39.4",
-    "eslint-config-next": "16.1.6",
+    "eslint-config-next": "15.5.12",
     "firebase-tools": "^14.24.0",
     "postcss": "^8",
     "start-server-and-test": "^2.1.4",

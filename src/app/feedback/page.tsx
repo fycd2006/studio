@@ -63,6 +63,8 @@ export default function FeedbackPage() {
   return (
     <main className="min-h-[100svh] bg-background px-4 py-10 text-foreground sm:py-16">
       <div className="mx-auto max-w-lg">
+        {/* 用 <a> 而非 <Link>，保留整頁重新載入，讓網站狀態異常的使用者回到乾淨的首頁 */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/" className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
           <ArrowLeft aria-hidden size={16} /> 返回營隊網站
         </a>
