@@ -5,7 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { usePlans } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
 import { usePathname } from "next/navigation";
-import { Loader2, RefreshCw, Sparkles, X } from "lucide-react";
+import { RefreshCw, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { TransparentNavbar } from "@/components/TransparentNavbar";
@@ -15,6 +15,7 @@ import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import { useTranslation } from "@/lib/i18n-context";
 import { cn } from "@/lib/utils";
 import { dismissSplash } from "@/lib/splash";
+import { LogoLoader } from "@/components/LogoLoader";
 
 /** Routes that should NOT render the navbar */
 const AUTH_ROUTES = ["/login", "/signup"];
@@ -203,19 +204,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   }, [isBooting]);
 
   if (isBooting) {
-    return (
-      <div className="h-screen w-full flex flex-col gap-4 items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] font-sans">
-        <div className="relative">
-          <Loader2 className="w-12 h-12 animate-spin text-primary opacity-80" />
-          <div className="absolute inset-0 w-12 h-12 rounded-full border-4 border-primary/20 animate-pulse" />
-        </div>
-        <div className="text-primary font-mono font-medium tracking-technical text-xs uppercase flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '0s' }} />
-          <span className="inline-block w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '0.15s' }} />
-          <span className="inline-block w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '0.3s' }} />
-        </div>
-      </div>
-    );
+    return <LogoLoader page />;
   }
 
   return (

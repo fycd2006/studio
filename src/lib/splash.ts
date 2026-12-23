@@ -19,7 +19,12 @@ export function dismissSplash() {
     return;
   }
 
-  root.dataset.splash = "leaving";
+  // 頁面自己還在整頁載入：啟動畫面留著接下去播，免得 LOGO 飛走又冒出另一個
+  if (document.querySelector('[data-loader="fill"]')) {
+    requestAnimationFrame(dismissSplash);
+    return;
+  }
+
   const target = document.querySelector(`[${SPLASH_TARGET}]`)?.getBoundingClientRect();
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (target?.width && !reduced) {
@@ -27,8 +32,14 @@ export function dismissSplash() {
     const x = target.left + target.width / 2 - (from.left + from.width / 2);
     const y = target.top + target.height / 2 - (from.top + from.height / 2);
     logo.style.transform = `translate(${x}px, ${y}px) scale(${target.width / from.width})`;
+  } else {
+    // 這一頁沒有接手的 LOGO（例如教案編輯頁），跟著底色一起淡出
+    logo.style.transition = "opacity 0.2s";
   }
+  // 最後才切換：同一次樣式更新裡一起生效，才會用到上面的設定
+  root.dataset.splash = "leaving";
   window.setTimeout(() => {
     root.dataset.splash = "done";
+    delete root.dataset.opening;
   }, LEAVE_MS);
 }

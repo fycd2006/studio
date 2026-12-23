@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Autoplay, EffectFade } from 'swiper/modules';
-import { Loader2, Image as ImageIcon } from 'lucide-react';
+import { Image as ImageIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // Swiper core styles
@@ -37,13 +37,9 @@ export function HeroCarousel() {
  fetchImages();
  }, []);
 
+ // 不放轉圈：首頁的字已經出來了，照片好了再淡入
  if (isLoading) {
- return (
- <div className="w-full h-full flex flex-col items-center justify-center space-y-4 bg-stone-100 dark:bg-slate-800/30">
- <Loader2 className="w-8 h-8 animate-spin text-orange-500 dark:text-amber-400" />
- <span className="text-[10px] font-black uppercase tracking-widest text-stone-400 dark:text-slate-500">Loading Memories...</span>
- </div>
- );
+ return <div className="w-full h-full bg-stone-100 dark:bg-slate-800/30" />;
  }
 
  if (error || images.length === 0) {

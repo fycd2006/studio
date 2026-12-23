@@ -74,6 +74,7 @@ import { exportToDocx, exportToPdf } from "@/lib/export-utils";
 import { utf8Length } from "@/lib/editor-image";
 import { usePresence } from "@/hooks/use-presence";
 import { useAuth } from "@/lib/auth-context";
+import { LogoLoader } from "@/components/LogoLoader";
 import { LEGACY_VERSION_AUTHOR, resolveMemberNickname } from "@/lib/member";
 
 
@@ -82,10 +83,10 @@ const FabricCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[500px] flex flex-col gap-2.5 items-center justify-center border border-dashed border-stone-200/80 dark:border-white/10 rounded-lg bg-stone-50/50 dark:bg-white/[0.02]">
-        <Loader2 className="w-8 h-8 animate-spin text-orange-500" />
-        <span className="text-sm text-fg-muted font-bold">正在載入藍圖畫布...</span>
-      </div>
+      <LogoLoader
+        label="正在載入藍圖畫布..."
+        className="h-[500px] border border-dashed border-stone-200/80 dark:border-white/10 rounded-lg bg-stone-50/50 dark:bg-white/[0.02]"
+      />
     )
   }
 );
