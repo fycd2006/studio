@@ -73,13 +73,15 @@ export default function RootLayout({
  <Script id="register-sw" strategy="afterInteractive" dangerouslySetInnerHTML={{
  __html: `
  if ('serviceWorker' in navigator) {
- window.addEventListener('load', function() {
+ function registerServiceWorker() {
  navigator.serviceWorker.register('/sw.js').then(function(registration) {
  console.log('ServiceWorker registration successful with scope: ', registration.scope);
  }, function(err) {
  console.log('ServiceWorker registration failed: ', err);
  });
- });
+ }
+ if (document.readyState === 'complete') registerServiceWorker();
+ else window.addEventListener('load', registerServiceWorker, { once: true });
  }
  `
  }} />
