@@ -4,9 +4,10 @@ import { usePlans } from "@/hooks/use-plans";
 import { useParams, useRouter } from "next/navigation";
 import { PlanEditor } from "@/components/PlanEditor";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Loader2 } from "lucide-react";
-import { useEffect } from "react";
-import { doc, runTransaction } from "firebase/firestore";
+import { ArrowLeft, FileQuestion } from "lucide-react";
+import { useEffect, useState } from "react";
+import { LogoLoader } from "@/components/LogoLoader";
+import { doc, getDoc, runTransaction } from "firebase/firestore";
 import { useFirestore } from "@/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { readPlanPersonnel, resolveAssigneeWithNickname } from "@/lib/plan-personnel";
@@ -63,11 +64,26 @@ export default function PlanEditorPage() {
    }).catch(error => console.warn("無法配對舊教案的關主人員", error));
  }, [db, loadedPlanId, memberDirectoryReady, memberNicknames, nicknameIndex]);
 
+  // 離線快取的第一批資料可能還沒有這份教案，跟伺服器確認過才算找不到
+  const [missingId, setMissingId] = useState<string | null>(null);
+  const isMissing = !plan;
+  useEffect(() => {
+    if (!db || !id || !isMissing) return;
+    let active = true;
+    const confirm = () => { if (active) setMissingId(id); };
+    getDoc(doc(db, "lessonPlans", id)).then(confirm, confirm);
+    return () => { active = false; };
+  }, [db, id, isMissing]);
+
+  if (!plan && missingId !== id) {
+    return <LogoLoader fill />;
+  }
+
   if (!plan) {
     return (
       <div data-testid="editor-plan-not-found" className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors p-6">
         <div className="w-16 h-16 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/10 flex items-center justify-center mb-6 shadow-xs">
-          <Loader2 className="w-7 h-7 animate-spin text-orange-500" />
+          <FileQuestion className="w-7 h-7 text-orange-500" aria-hidden="true" />
         </div>
         <div className="text-[10px] font-mono tracking-widest text-fg-muted uppercase mb-2">
           // CURRICULUM SPECIFICATION //

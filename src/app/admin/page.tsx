@@ -2,19 +2,13 @@
 
 import { usePlans } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
-import { Loader2 } from "lucide-react";
+import { LogoLoader } from "@/components/LogoLoader";
 import { useToast } from "@/hooks/use-toast";
 import dynamic from "next/dynamic";
 
 const AdminSection = dynamic(() => import("@/components/AdminSection").then(mod => ({ default: mod.AdminSection })), {
   loading: () => (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground">
-      <div className="flex items-center gap-2 mb-3 font-mono text-xs text-orange-600 dark:text-orange-400">
-        <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
-        <span>// INITIALIZING CONTROL CENTER //</span>
-      </div>
-      <p className="text-xs font-mono text-fg-muted uppercase tracking-widest">載入行政中樞中...</p>
-    </div>
+    <LogoLoader fill label="載入行政中樞中..." />
   ),
   ssr: false,
 });

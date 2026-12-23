@@ -1,16 +1,26 @@
-const CACHE_NAME = 'ntut-cd-camp-v8';
+const CACHE_NAME = 'ntut-cd-camp-v9';
 const STATIC_ASSETS = [
   '/offline.html',
   '/beep.wav',
   '/timer-worker.js'
 ];
 
+// 從主畫面開 App 時先回啟動頁（src/app/launch），LOGO 馬上會動，不用等網路。
+// 正式頁同時就開始抓；啟動頁重新載入時直接交給它，所以沒有多等一輪，HTML 也一定是新的。
+const LAUNCH_PAGE = '/launch';
+const LAUNCH_FLAG = 'launch-enabled'; // 由 layout.tsx 在 App 模式下建立
+let pendingLaunch = null;
+
 // Install event: Pre-cache static assets
 self.addEventListener('install', function(event) {
   console.log('[SW] Installing and pre-caching static assets');
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
-      return cache.addAll(STATIC_ASSETS);
+      return Promise.all([
+        cache.addAll(STATIC_ASSETS),
+        // 抓不到啟動頁就照舊開，不要連鬧鐘的離線檔一起裝不起來
+        cache.add(LAUNCH_PAGE).catch(function() {})
+      ]);
     }).then(function() {
       return self.skipWaiting(); // Activate immediately
     })
@@ -24,7 +34,7 @@ self.addEventListener('activate', function(event) {
     caches.keys().then(function(cacheNames) {
       return Promise.all(
         cacheNames
-          .filter(function(name) { return name !== CACHE_NAME; })
+          .filter(function(name) { return name !== CACHE_NAME && name !== LAUNCH_FLAG; })
           .map(function(name) { return caches.delete(name); })
       );
     }).then(function() {
@@ -70,6 +80,16 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
+  // 檔名帶內容雜湊的檔案不會變，有快取就直接用。開發伺服器的檔名沒有雜湊，走下面那條。
+  if (/^\/_next\/static\/.*[.\/-][0-9a-f]{16}[^\/]*\.(js|css|woff2)$/.test(url.pathname)) {
+    event.respondWith(
+      caches.match(event.request).then(function(cached) {
+        return cached || fetchAndCache(event.request);
+      })
+    );
+    return;
+  }
+
   // Never serve stale Next.js build artifacts after new deploys.
   if (url.pathname.startsWith('/_next/')) {
     event.respondWith(
@@ -90,22 +110,7 @@ self.addEventListener('fetch', function(event) {
 
   // Navigations should prefer network so HTML points to latest chunk hashes.
   if (event.request.mode === 'navigate') {
-    event.respondWith(
-      fetch(event.request).then(function(networkResponse) {
-        if (networkResponse && networkResponse.status === 200) {
-          var clonedResponse = networkResponse.clone();
-          caches.open(CACHE_NAME).then(function(cache) {
-            cache.put(event.request, clonedResponse);
-          });
-        }
-        return networkResponse;
-      }).catch(function() {
-        return caches.match(event.request).then(function(cachedResponse) {
-          // Serve cached page if available, otherwise show branded offline page
-          return cachedResponse || caches.match('/offline.html');
-        });
-      })
-    );
+    event.respondWith(openPage(event));
     return;
   }
 
@@ -142,6 +147,54 @@ self.addEventListener('fetch', function(event) {
     })
   );
 });
+
+self.addEventListener('message', function(event) {
+  if (event.data && event.data.type === 'LAUNCH_READY' && pendingLaunch) pendingLaunch.ready = true;
+});
+
+function fetchAndCache(request) {
+  return fetch(request).then(function(response) {
+    if (response && response.status === 200) {
+      var copy = response.clone();
+      caches.open(CACHE_NAME).then(function(cache) { cache.put(request, copy); });
+    }
+    return response;
+  });
+}
+
+function fetchPage(request) {
+  return fetchAndCache(request).catch(function() {
+    return caches.match(request).then(function(cached) {
+      // Serve cached page if available, otherwise show branded offline page
+      return cached || caches.match('/offline.html');
+    });
+  });
+}
+
+async function openPage(event) {
+  const request = event.request;
+  // 重新載入時 request.cache 不是 default
+  const isFresh = request.cache === 'default';
+
+  const pending = pendingLaunch;
+  if (pending && pending.url === request.url && (!isFresh || pending.ready)) {
+    pendingLaunch = null;
+    if (Date.now() - pending.at < 30000) return pending.page;
+  }
+
+  // 站內連結不是「打開 App」，不用啟動頁
+  if (isFresh && !request.referrer.startsWith(self.location.origin) && await caches.has(LAUNCH_FLAG)) {
+    const launch = await caches.match(LAUNCH_PAGE);
+    if (launch) {
+      // 不能直接用 request：啟動頁一重新載入，瀏覽器就會取消它，連帶取消這次抓取
+      const page = fetchPage(new Request(request.url, { credentials: 'include', redirect: 'manual', headers: request.headers }));
+      pendingLaunch = { url: request.url, at: Date.now(), page: page, ready: false };
+      event.waitUntil(page);
+      return launch;
+    }
+  }
+  return fetchPage(request);
+}
 
 // Media elements can request a byte range from the pre-cached WAV while offline.
 async function serveAlarmAudio(request) {
