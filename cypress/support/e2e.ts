@@ -150,6 +150,11 @@ before(() => {
 });
 
 Cypress.on('window:before:load', (win) => {
+  // 受測頁面不使用 IndexedDB，Firebase Auth 會改用 localStorage。
+  // Firebase Auth 啟動時要先等 IndexedDB 讀寫完，而且沒有逾時；硬碟忙的時候可以等
+  // 超過 15 秒，畫面就一直停在「正在確認登入狀態…」。
+  Object.defineProperty(win, 'indexedDB', { value: undefined, configurable: true });
+
   if (latestReleaseId) {
     try {
       win.localStorage.setItem('lastSeenReleaseId', latestReleaseId);

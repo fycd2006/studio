@@ -21,7 +21,9 @@ describe('成員登入延遲時的資料載入', () => {
     visit({
       onBeforeLoad(win) {
         // 把上一個測試留下來的身分清掉，確保這次會交換測試登入憑證
-        win.indexedDB.deleteDatabase('firebaseLocalStorageDb');
+        Object.keys(win.localStorage)
+          .filter((key) => key.startsWith('firebase:authUser:'))
+          .forEach((key) => win.localStorage.removeItem(key));
       },
     });
   };
