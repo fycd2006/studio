@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { useFirestore } from '@/firebase';
 import { useAuth } from '@/lib/auth-context';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 import { useDoc, useMemoFirebase, useUser } from '@/firebase';
 import { UserSettings } from '@/types/plan';
 import { getCorrectedNow, getServerTimeOffset, useServerTime } from '@/hooks/use-server-time';
@@ -34,6 +34,10 @@ export interface TimerContextType {
 
 const TimerContext = createContext<TimerContextType | undefined>(undefined);
 
+function remainingAt(target: number): number {
+  return Math.max(0, Math.ceil((target - getCorrectedNow()) / 1000));
+}
+
 export function TimerProvider({ children }: { children: ReactNode }) {
   const db = useFirestore();
   const { role } = useAuth();
@@ -56,7 +60,8 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   }, [db, user, role]);
   const { data: settings } = useDoc<UserSettings>(settingsRef);
 
-  const [localTimeLeft, setLocalTimeLeft] = useState(0);
+  const [tickState, setTickState] = useState<{ target: number; remaining: number } | null>(null);
+  const pendingFinish = useRef(new Set<number>());
   const workerRef = useRef<Worker | null>(null);
 
   /**
@@ -73,17 +78,14 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const finishRound = (expectedTargetEndTime: number | undefined) => {
     if (!db || role !== 'admin' || !expectedTargetEndTime) return;
     const targetRef = doc(db, 'userSettings', 'global');
-    getDoc(targetRef).then((snap) => {
-      if (!snap.exists()) return;
-      const latest = snap.data();
-      if (latest.isRunning && latest.targetEndTime === expectedTargetEndTime) {
-        updateDoc(targetRef, {
-          isRunning: false,
-          timeLeft: 0,
-          updatedAt: getCorrectedNow(),
-        }).catch(console.error);
+    if (pendingFinish.current.has(expectedTargetEndTime)) return;
+    pendingFinish.current.add(expectedTargetEndTime);
+    runTransaction(db, async (tx) => {
+      const latest = (await tx.get(targetRef)).data();
+      if (latest?.isRunning && latest.targetEndTime === expectedTargetEndTime) {
+        tx.update(targetRef, { isRunning: false, timeLeft: 0, updatedAt: getCorrectedNow() });
       }
-    });
+    }).catch(console.error).finally(() => pendingFinish.current.delete(expectedTargetEndTime));
   };
 
   useEffect(() => {
@@ -97,39 +99,29 @@ export function TimerProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (workerRef.current) {
-      workerRef.current.onmessage = (e) => {
-        const { type, remaining } = e.data;
-        if (type === 'tick') {
-          if (settings.isRunning) {
-            setLocalTimeLeft(remaining);
-            if (remaining === 0) finishRound(settings.targetEndTime);
-          }
-        }
-      };
-    }
-
-    if (settings.isRunning && settings.targetEndTime && workerRef.current) {
-      workerRef.current.postMessage({
-        type: 'start',
-        data: { targetEndTime: settings.targetEndTime, timeOffset: getServerTimeOffset() }
-      });
-    } else if (!settings.isRunning && workerRef.current) {
-      workerRef.current.postMessage({ type: 'stop' });
-      setLocalTimeLeft(settings.timeLeft || 0);
-    }
-
+    // A queued worker message may belong to the previous round. Always use
+    // the current snapshot's deadline and the latest local clock correction.
+    const target = settings.targetEndTime;
     const tick = () => {
-      const currentTime = getCorrectedNow();
-      if (settings.isRunning && settings.targetEndTime) {
-        const remaining = Math.max(0, Math.floor((settings.targetEndTime - currentTime) / 1000));
-        setLocalTimeLeft(remaining);
-
-        if (remaining === 0) finishRound(settings.targetEndTime);
-      } else {
-        setLocalTimeLeft(settings.timeLeft || 0);
-      }
+      if (!settings.isRunning || !target) return;
+      const remaining = remainingAt(target);
+      setTickState(previous => previous?.target === target && previous.remaining === remaining
+        ? previous : { target, remaining });
+      if (remaining === 0) finishRound(target);
     };
+
+    if (workerRef.current) {
+      workerRef.current.onmessage = (event) => {
+        if (event.data.type === 'tick') tick();
+      };
+      if (settings.isRunning && target) {
+        workerRef.current.postMessage({
+          type: 'start', data: { targetEndTime: target, timeOffset: getServerTimeOffset() }
+        });
+      } else {
+        workerRef.current.postMessage({ type: 'stop' });
+      }
+    }
 
     let interval: ReturnType<typeof setInterval> | null = null;
     if (!workerRef.current) {
@@ -158,6 +150,10 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     };
   }, [settings, db, role]);
 
+  const target = settings?.targetEndTime;
+  const localTimeLeft = target && settings?.isRunning
+    ? (tickState?.target === target ? tickState.remaining : remainingAt(target))
+    : 0;
   const snapshot = useMemo(() => deriveSnapshot(settings, localTimeLeft), [settings, localTimeLeft]);
 
   const value = useMemo(() => ({
@@ -192,7 +188,6 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     },
     setDuration: (d: number) => {
       if (!db) return;
-      setLocalTimeLeft(d);
       updateDoc(doc(db, 'userSettings', 'global'), {
         duration: d,
         timeLeft: d,
@@ -204,7 +199,6 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     reset: () => {
       if (!db) return;
       const d = settings?.duration || DEFAULT_DURATION_SECONDS;
-      setLocalTimeLeft(d);
       updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: false,
         timeLeft: d,

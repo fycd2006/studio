@@ -105,71 +105,34 @@ function ensureContext(): AudioContext | null {
   }
 }
 
-/**
- * 靜音的能力探測：「現在播得出聲音嗎？」
- *
- * 唯一的權威是 `AudioContext` 自己的 state：它跟 `<audio>` 元素受同一道
- * user-activation 閘門管，而且探測過程完全不會發出聲音。
- *
- * ⚠️ 兩個看起來很合理、但都會說謊的探針，都不要用：
- *
- *  1. **muted 的 `play()`** —— Chrome 對靜音自動播放有豁免，所以它**永遠**成功。
- *     那正是原本那個 bug 的另一種寫法。
- *
- *  2. **`navigator.userActivation.hasBeenActive`** —— 它回答的是「這個 document
- *     被使用者啟動過了嗎」，而那**不等於**「播得出聲音嗎」。允許自動播放的站台
- *     （以及帶 `--autoplay-policy=no-user-gesture-required` 的測試用 Chrome）
- *     即使 `hasBeenActive === false` 也播得出來，於是畫面會反過來謊報
- *     「請點一下」，而使用者其實什麼都不用做。Safari 更是整個沒有這個 API。
- *     這一條是 `audio-unlock-honesty.cy.ts` 的 D2 當場抓到的：它一度讓一個
- *     能播放的瀏覽器顯示 needs-gesture。
- */
+// Test both actual elements. Some browsers allow Web Audio while still
+// requiring a user gesture for individual HTML media elements.
+async function prime(el: HTMLAudioElement): Promise<void> {
+  const volume = el.volume;
+  el.volume = 0.01;
+  try {
+    await el.play();
+    el.pause();
+    el.currentTime = 0;
+  } finally {
+    el.volume = volume;
+  }
+}
+
 async function probe(): Promise<boolean> {
-  const ctx = ensureContext();
-  if (!ctx) {
+  if (!shortEl || !longEl) return false;
+  try {
+    await Promise.all([prime(shortEl), prime(longEl)]);
+    verified = true;
+  } catch {
     verified = false;
-    emit();
-    return false;
   }
-
-  if (ctx.state !== 'running') {
-    try {
-      await ctx.resume();
-    } catch {
-      /* 還沒被使用者啟動 —— 下面的 state 檢查會如實回答 */
-    }
-  }
-
-  verified = ctx.state === 'running';
-  if (verified) warmUp();
   emit();
   return verified;
 }
 
-/**
- * 幾乎無聲地碰一下音檔元素，讓它們在真的要響的時候不卡在 `readyState`。
- * 時間到前幾秒也會呼叫一次（原本在 `checkAlarms` 的 ≤3s 里程碑裡做同一件事）。
- */
 export function warmUpAlarmAudio(): void {
-  if (getReadiness() !== 'ready') return;
-  warmUp();
-}
-
-function warmUp(): void {
-  [longEl, shortEl].forEach((el) => {
-    if (!el) return;
-    const previous = el.volume;
-    el.volume = 0.01;
-    el.play()
-      .then(() => {
-        el.pause();
-        el.currentTime = 0;
-        el.volume = previous;
-      })
-      .catch(() => {
-        el.volume = previous;
-      });
-  });
+  if (getReadiness() === 'ready' && longEl) void prime(longEl).catch(() => {});
 }
 
 /** 合成音備援：音檔播不出來時至少要有聲音。 */
@@ -247,7 +210,7 @@ export function notifyAlarm(opts: {
 
   navigator.serviceWorker.ready
     .then((registration) => {
-      registration.showNotification(opts.title, {
+      return registration.showNotification(opts.title, {
         body: opts.body,
         silent: opts.silent,
         // ⚠️ 靜音通知**不准**同時帶震動樣式，Chrome 會直接丟
@@ -306,14 +269,19 @@ export function useAlarmAudio(): AlarmAudio {
     // 這裡刻意播一聲真的聽得到的 beep：使用者按下「Test & Unlock」就是要聽到
     // 它會響。能聽到才算驗證通過（原本 testAudio 也是這個行為）。
     try {
-      if (shortEl) {
-        shortEl.currentTime = 0;
-        shortEl.volume = 1.0;
-        await shortEl.play();
+      if (!shortEl || !longEl) return false;
+      // Safari grants playback per media element. Prime the end alarm during
+      // the same gesture as the audible test, before awaiting either play().
+      const primeEndAlarm = prime(longEl);
+      shortEl.currentTime = 0;
+      shortEl.volume = 1;
+      const testSound = shortEl.play();
+      const ctx = ensureContext();
+      if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
+      if ('Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission().catch(err => console.warn('[AlarmAudio] 通知授權失敗:', err));
       }
-      if ('Notification' in window) {
-        await Notification.requestPermission();
-      }
+      await Promise.all([primeEndAlarm, testSound]);
       verified = true;
       writeIntent(true);
       emit();

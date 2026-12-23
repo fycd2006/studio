@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ntut-cd-camp-v7';
+const CACHE_NAME = 'ntut-cd-camp-v8';
 const STATIC_ASSETS = [
   '/offline.html',
   '/beep.wav',
@@ -42,6 +42,11 @@ self.addEventListener('fetch', function(event) {
   
   // Only handle same-origin requests.
   if (url.origin !== self.location.origin) return;
+
+  if (url.pathname === '/beep.wav') {
+    event.respondWith(serveAlarmAudio(event.request));
+    return;
+  }
 
   // Skip Firestore, Firebase Auth, analytics, API, and auth proxy requests (always network)
   if (url.hostname.includes('firestore') || 
@@ -137,6 +142,32 @@ self.addEventListener('fetch', function(event) {
     })
   );
 });
+
+// Media elements can request a byte range from the pre-cached WAV while offline.
+async function serveAlarmAudio(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match('/beep.wav');
+  if (!cached) return fetch(request);
+
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
+  if (!range || (!range[1] && !range[2])) return cached;
+
+  const audio = await cached.blob();
+  const start = range[1] ? Number(range[1]) : Math.max(0, audio.size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), audio.size - 1) : audio.size - 1;
+  if (start > end || start >= audio.size) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + audio.size } });
+  }
+  return new Response(audio.slice(start, end + 1), {
+    status: 206,
+    headers: {
+      'Content-Type': audio.type || 'audio/wav',
+      'Content-Length': String(end - start + 1),
+      'Content-Range': 'bytes ' + start + '-' + end + '/' + audio.size,
+      'Accept-Ranges': 'bytes',
+    },
+  });
+}
 
 // Push notification handler
 self.addEventListener('push', function(event) {
