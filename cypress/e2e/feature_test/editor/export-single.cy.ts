@@ -69,7 +69,7 @@ describe('教案編輯器：匯出 PDF 與 Word (admin)', () => {
           purpose: '<p>建立小隊默契與信任感。</p>',
           process: longProcess,
           content: '<ul><li>階段一：破冰介紹</li><li>階段二：團隊合作</li></ul>',
-          remarks: '<p>雨天改室內進行</p>',
+          remarks: '<p>雨天改室內進行</p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>場地已借用</p></li></ul>',
           openingClosingRemarks: '<p>歡迎來到北科崇德營！</p>',
           props: manyProps,
           order: 0,
@@ -146,6 +146,8 @@ describe('教案編輯器：匯出 PDF 與 Word (admin)', () => {
       const docXml = await zip.file('word/document.xml')?.async('string');
       expect(docXml).to.include('活動一 - 破冰遊戲');
       expect(docXml).to.not.include('&lt;p&gt;');
+      expect(docXml).to.include('場地已借用');
+      expect(docXml, '不該有只給報讀用的文字').to.not.include('Task item checkbox');
     });
   });
 });

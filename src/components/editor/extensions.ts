@@ -20,7 +20,8 @@ export const CustomImage = Image.extend({
         default: "75%",
         parseHTML: (element) => {
           const el = element as HTMLElement;
-          return el.style.width || el.getAttribute("width") || "75%";
+          const attribute = el.getAttribute("width");
+          return el.style.width || (attribute && /^\d+$/.test(attribute) ? attribute + "px" : attribute) || "75%";
         },
         renderHTML: () => ({}),
       },

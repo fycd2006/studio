@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
+import { openEditorDialog, OPEN_IMAGE } from "./docs-behavior";
+import { insertTableTemplate } from "./TableTools";
 import {
   AlertCircle,
   CheckSquare,
@@ -24,13 +26,13 @@ interface SlashCommandItem {
   description: string;
   keywords: string[];
   icon: React.ElementType;
-  run: (editor: Editor, range: { from: number; to: number }, onInsertImage?: () => void) => void;
+  run: (editor: Editor, range: { from: number; to: number }) => void;
 }
 
 const SLASH_ITEMS: SlashCommandItem[] = [
   {
     id: "h1",
-    label: "大標題 H1",
+    label: "標題 1",
     description: "主要章節標題",
     keywords: ["h1", "heading", "title", "標題", "大標題"],
     icon: Heading1,
@@ -40,7 +42,7 @@ const SLASH_ITEMS: SlashCommandItem[] = [
   },
   {
     id: "h2",
-    label: "次標題 H2",
+    label: "標題 2",
     description: "段落子標題",
     keywords: ["h2", "heading", "subtitle", "標題", "次標題"],
     icon: Heading2,
@@ -50,7 +52,7 @@ const SLASH_ITEMS: SlashCommandItem[] = [
   },
   {
     id: "h3",
-    label: "小標題 H3",
+    label: "標題 3",
     description: "細項分類標題",
     keywords: ["h3", "heading", "標題", "小標題"],
     icon: Heading3,
@@ -60,7 +62,7 @@ const SLASH_ITEMS: SlashCommandItem[] = [
   },
   {
     id: "bullet",
-    label: "項目符號清單",
+    label: "項目符號",
     description: "一般條列重點",
     keywords: ["ul", "bullet", "list", "清單", "項目"],
     icon: List,
@@ -119,6 +121,28 @@ const SLASH_ITEMS: SlashCommandItem[] = [
     },
   },
   {
+    id: "table-flow",
+    label: "流程表",
+    description: "時間、內容、帶領人、備註",
+    keywords: ["table", "flow", "schedule", "表格", "流程", "時間"],
+    icon: TableIcon,
+    run: (editor, range) => {
+      editor.chain().focus().deleteRange(range).run();
+      insertTableTemplate(editor, "flow");
+    },
+  },
+  {
+    id: "table-job",
+    label: "分工表",
+    description: "工作、負責人、需要道具、完成",
+    keywords: ["table", "job", "表格", "分工", "負責"],
+    icon: TableIcon,
+    run: (editor, range) => {
+      editor.chain().focus().deleteRange(range).run();
+      insertTableTemplate(editor, "job");
+    },
+  },
+  {
     id: "divider",
     label: "分隔線",
     description: "區隔不同階段或橋段",
@@ -134,28 +158,17 @@ const SLASH_ITEMS: SlashCommandItem[] = [
     description: "從裝置上傳圖片或貼上網址",
     keywords: ["img", "image", "photo", "圖片", "照片"],
     icon: ImageIcon,
-    run: (editor, range, onInsertImage) => {
+    run: (editor, range) => {
       editor.chain().focus().deleteRange(range).run();
-      onInsertImage?.();
+      openEditorDialog(editor, OPEN_IMAGE);
     },
   },
 ];
 
+/** 只在行首或空白後面觸發，「活動/遊戲」「2027/1/25」「name@site」都不算。 */
 function extractSlashTrigger(textBefore: string): { query: string; triggerLen: number } | null {
-  const idx = Math.max(textBefore.lastIndexOf("/"), textBefore.lastIndexOf("\uff0f"));
-  if (idx === -1) return null;
-
-  const query = textBefore.slice(idx + 1);
-  if (/\s/.test(query)) return null;
-
-  if (idx > 0) {
-    const prev = textBefore[idx - 1];
-    const isWhitespace = /\s/.test(prev);
-    const isCjkOrPunct = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(prev);
-    if (!isWhitespace && !isCjkOrPunct) return null;
-  }
-
-  return { query, triggerLen: textBefore.length - idx };
+  const match = /(?:^|\s)([/／@＠]([^\s/／@＠]*))$/.exec(textBefore);
+  return match ? { query: match[2], triggerLen: match[1].length } : null;
 }
 
 interface SlashState {
@@ -165,15 +178,11 @@ interface SlashState {
   left: number;
 }
 
-export function SlashCommandMenu({
-  editor,
-  onInsertImage,
-}: {
-  editor: Editor | null;
-  onInsertImage?: () => void;
-}) {
+export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
   const [slash, setSlash] = useState<SlashState | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  /** 按過 Esc 的那個觸發字元位置，離開之前不再跳出來。 */
+  const dismissedRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const filteredItems = useMemo(() => {
@@ -227,12 +236,17 @@ export function SlashCommandMenu({
       const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\ufffc", "\ufffc");
       const parsed = extractSlashTrigger(textBefore);
       if (!parsed) {
+        dismissedRef.current = null;
         setSlash(null);
         return;
       }
 
       const from = $from.pos - parsed.triggerLen;
       const to = $from.pos;
+      if (dismissedRef.current === from) {
+        setSlash(null);
+        return;
+      }
 
       try {
         const coords = editor.view.coordsAtPos($from.pos);
@@ -265,27 +279,34 @@ export function SlashCommandMenu({
     const onBlur = ({ event }: { event: FocusEvent }) => {
       const next = event?.relatedTarget as Node | null;
       if (next instanceof Element && next.closest("[data-editor-floating]")) return;
+      dismissedRef.current = null;
       window.setTimeout(() => {
+        // 這段時間內可能已經離開頁面
+        if (editor.isDestroyed) return;
         const active = document.activeElement;
+        // 馬上又點回來時，不要關掉剛打開的選單
+        if (active && editor.view.dom.contains(active)) return;
         if (active instanceof Element && active.closest("[data-editor-floating]")) return;
         setSlash(null);
       }, 120);
     };
 
+    // 只有打字才會打開；點到既有的「/」不會。打開之後移動游標才需要重算。
+    const onSelection = () => {
+      if (menuRef.current) evaluate();
+    };
     editor.on("update", evaluate);
-    editor.on("selectionUpdate", evaluate);
-    editor.on("focus", evaluate);
+    editor.on("selectionUpdate", onSelection);
     editor.on("blur", onBlur);
-    window.addEventListener("scroll", evaluate, true);
-    window.addEventListener("resize", evaluate);
+    window.addEventListener("scroll", onSelection, true);
+    window.addEventListener("resize", onSelection);
 
     return () => {
       editor.off("update", evaluate);
-      editor.off("selectionUpdate", evaluate);
-      editor.off("focus", evaluate);
+      editor.off("selectionUpdate", onSelection);
       editor.off("blur", onBlur);
-      window.removeEventListener("scroll", evaluate, true);
-      window.removeEventListener("resize", evaluate);
+      window.removeEventListener("scroll", onSelection, true);
+      window.removeEventListener("resize", onSelection);
     };
   }, [editor]);
 
@@ -295,7 +316,7 @@ export function SlashCommandMenu({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!filteredItems.length) {
-        if (event.key === "Escape") setSlash(null);
+        // 沒有符合的項目時選單沒有顯示，按鍵照平常處理
         return;
       }
 
@@ -312,12 +333,13 @@ export function SlashCommandMenu({
         event.stopPropagation();
         const item = filteredItems[selectedIndex] ?? filteredItems[0];
         if (item) {
-          item.run(editor, slash.range, onInsertImage);
+          item.run(editor, slash.range);
           setSlash(null);
         }
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        dismissedRef.current = slash.range.from;
         setSlash(null);
       }
     };
@@ -326,7 +348,7 @@ export function SlashCommandMenu({
     return () => {
       dom.removeEventListener("keydown", handleKeyDown, { capture: true });
     };
-  }, [editor, slash, filteredItems, selectedIndex, onInsertImage]);
+  }, [editor, slash, filteredItems, selectedIndex]);
 
   if (!editor || !slash || filteredItems.length === 0 || typeof document === "undefined") {
     return null;
@@ -358,7 +380,7 @@ export function SlashCommandMenu({
               aria-selected={active}
               onMouseEnter={() => setSelectedIndex(idx)}
               onClick={() => {
-                item.run(editor, slash.range, onInsertImage);
+                item.run(editor, slash.range);
                 setSlash(null);
               }}
               className={cn(

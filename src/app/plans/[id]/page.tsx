@@ -23,10 +23,6 @@ export default function PlanEditorPage() {
  groups,
  updatePlan, 
  setActivePlanId, 
- undoPlan, 
- redoPlan, 
- canUndoPlan, 
- canRedoPlan,
  activePlanVersions,
  savePlanVersion,
  restorePlanVersion,
@@ -105,10 +101,6 @@ export default function PlanEditorPage() {
  groups={groups}
  onUpdate={handleUpdate} 
  isSaving={false} 
- onUndo={undoPlan}
- onRedo={redoPlan}
- canUndo={canUndoPlan}
- canRedo={canRedoPlan}
  versions={activePlanVersions || []}
  onSaveVersion={savePlanVersion}
  onRestoreVersion={restorePlanVersion}

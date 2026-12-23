@@ -86,6 +86,7 @@ export function createRichDocxRenderer(docx: typeof import("docx")) {
           alignment: alignment[block.align],
           bullet: list?.type === "bullet" ? { level } : undefined,
           numbering: list?.type === "number" ? { reference: "rich-numbering", level, instance: listInstances.get(list.group) } : undefined,
+          indent: !list && block.indent ? { left: Math.round(block.indent * 15) } : undefined,
           spacing: { after: 90 },
         });
       });

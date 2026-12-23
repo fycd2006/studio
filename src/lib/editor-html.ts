@@ -18,7 +18,17 @@ const allowedStyles = new Set([
 const numericAttributes = new Set(["colspan", "rowspan", "width", "height", "size", "start", "span"]);
 const discardedElements = new Set(["iframe", "math", "noscript", "object", "script", "style", "svg", "template"]);
 
-export function parseEditorHtml(html: string) {
+// 只有編輯器自己貼上時才留：清單勾選、提醒框、圖片對齊、欄寬，和 ProseMirror 的剪貼簿標記
+const editorAttributes: Record<string, RegExp> = {
+  "data-pm-slice": /^\d+ \d+(?: -\d+)? /,
+  "data-type": /^task(?:List|Item)$/,
+  "data-checked": /^(?:true|false)$/,
+  "data-callout": /^(?:tip|info|warning)$/,
+  "data-align": /^(?:left|center|right)$/,
+  colwidth: /^\d{1,4}(?:,\d{1,4})*$/,
+};
+
+export function parseEditorHtml(html: string, { keepEditorAttributes = false } = {}) {
   const template = document.createElement("template");
   template.innerHTML = html;
   const clean = (parent: ParentNode) => {
@@ -50,6 +60,8 @@ export function parseEditorHtml(html: string) {
           name === "title" || (tag === "img" && name === "alt") ||
           (tag === "font" && (name === "face" || name === "color")) ||
           (name === "align" && /^(left|center|right|justify)$/i.test(value))) {
+          continue;
+        } else if (keepEditorAttributes && Object.hasOwn(editorAttributes, name) && editorAttributes[name].test(value)) {
           continue;
         } else {
           element.removeAttribute(name);

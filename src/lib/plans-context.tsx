@@ -134,7 +134,7 @@ interface PlansContextType {
   updatePlanVersionName: (versionId: string, versionName: string) => Promise<void>;
   /** 回傳 true 代表真的刪掉了；false 代表沒刪（例如刪了會讓後面的歷史救不回來）。 */
   deletePlanVersion: (versionId: string) => Promise<boolean>;
-  autoSaveCurrentState: () => void;
+  autoSaveCurrentState: (draft?: LessonPlan) => void;
   getFullVersionState: (version: PlanVersion) => Promise<LessonPlan>;
   undoPlan: () => void;
   redoPlan: () => void;
@@ -640,8 +640,8 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     return saveNewVersion(currentPlan, now, name, isAuto);
   }, [db, user, activePlanId, allPlans, saveNewVersion]);
 
-  const autoSaveCurrentState = useCallback(() => {
-    void savePlanVersion('Auto Save (Exit)', true).catch(error => {
+  const autoSaveCurrentState = useCallback((draft?: LessonPlan) => {
+    void savePlanVersion('Auto Save (Exit)', true, draft).catch(error => {
       console.warn('[savePlanVersion] 無法儲存自動版本', error);
       toast({ title: '無法儲存自動版本', variant: 'destructive' });
     });

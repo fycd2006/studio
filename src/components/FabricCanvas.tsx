@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { fabric } from "fabric";
 import {
-  Circle, Focus, Hand, Image as ImageIcon, Minus, MousePointer2, Pencil, Plus,
-  Redo2, Square, Trash2, Triangle, Type, Undo2,
+  BringToFront, Check, Circle, CopyPlus, Ellipsis, Eraser, Focus, Hand, Image as ImageIcon, Minus, MousePointer2,
+  MoveUpRight, Pencil, Plus, Redo2, Square, Trash2, Triangle, Type, Undo2,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Slider } from "@/components/ui/slider";
+import { ContextBar, type BarItem } from "@/components/editor/ContextBar";
 import { prepareClipboardImage } from "@/lib/editor-image";
+import {
+  arrowEnds, arrowPath, boxOf, edgePoint, fitLabel, follow, freeSpot, hasLightInk, isArrow, isShape, isText,
+  labelOf, moveArrow, nextLabel, ownerOf, shapeAt, snap, snapTargets, type Guide, type Point,
+} from "@/lib/drawing";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -18,17 +22,66 @@ interface FabricCanvasProps {
   initialData?: string | null;
   initialHeight?: number | null;
   onSave: (data: string, height: number, image: string) => void;
+  /** 手機：平常只是一張圖，點了才全螢幕編輯，捲動頁面時不會誤畫。 */
+  mobile?: boolean;
+  /** 手機：一開始就進全螢幕編輯 */
+  startFullscreen?: boolean;
+  /** 和整份教案共用的復原。全螢幕時只有上一步是藍圖才能按，不會默默改到別的欄位。 */
+  history: { undo: () => void; redo: () => void; canUndoDrawing: boolean; canRedoDrawing: boolean };
+  /** 教案還放得下多少位元組的圖片。藍圖和內文存在同一份文件，超過上限會整份存不進去。 */
+  getImageBudget?: () => number;
 }
 
-const shapes = [
-  ["text", "文字", Type], ["rect", "矩形", Square], ["circle", "圓形", Circle],
-  ["triangle", "三角形", Triangle], ["line", "直線", Minus],
+const drawTools = [
+  ["select", "選取和移動", MousePointer2], ["pen", "畫筆", Pencil], ["arrow", "箭頭", MoveUpRight],
+  ["rect", "方塊", Square], ["circle", "圓形", Circle], ["text", "文字", Type], ["eraser", "橡皮擦", Eraser],
 ] as const;
-const tools = [["select", "選取", MousePointer2], ["pan", "平移", Hand], ["pen", "畫筆", Pencil]] as const;
-type Tool = (typeof tools)[number][0] | (typeof shapes)[number][0];
+const moreTools = [["line", "直線", Minus], ["triangle", "三角形", Triangle], ["pan", "移動畫面", Hand]] as const;
+type Tool = (typeof drawTools)[number][0] | (typeof moreTools)[number][0];
+const hints: Partial<Record<Tool, string>> = {
+  arrow: "從一個圖形拉到另一個，箭頭會跟著走", rect: "拖曳畫出方塊", circle: "拖曳畫出圓形",
+  triangle: "拖曳畫出三角形", line: "拖曳畫出直線", text: "點要放文字的地方", eraser: "滑過要擦掉的東西",
+};
 const identity = () => [1, 0, 0, 1, 0, 0];
-const iconButton = "h-8 w-8 shrink-0 rounded-md";
-const palette = ["#336699", "#3b82f6", "#ef4444", "#22c55e", "#f97316", "#a855f7", "#000000", "#f8fafc"];
+const palette = [
+  ["#336699", "深藍"], ["#ef4444", "紅色"], ["#22a052", "綠色"], ["#f97316", "橘色"], ["#000000", "黑色"],
+] as const;
+const widths = [[2, "細線"], [4, "中線"], [8, "粗線"]] as const;
+const textSizes = [[16, "小字"], [22, "中字"], [34, "大字"]] as const;
+const ORANGE = "#f97316";
+const PINK = "#e11d8f";
+
+/** 選取框的外觀。只影響畫面，不會存進教案。 */
+function decorate(object: fabric.Object) {
+  object.set({
+    borderColor: ORANGE, borderDashArray: [5, 4], cornerColor: "#fff", cornerStrokeColor: ORANGE, cornerStyle: "circle",
+    cornerSize: 13, touchCornerSize: 40, transparentCorners: false, padding: 6,
+  } as Partial<fabric.Object>);
+  object.setControlsVisibility({ ml: false, mr: false, mt: false, mb: false });
+  // 斜線的外框很大，只有點到線才算點到它
+  if (object.type === "path" || object.type === "line") object.perPixelTargetFind = true;
+  if (!isArrow(object)) return;
+  object.hasBorders = false;
+  const end = (index: 0 | 1) => new fabric.Control({
+    positionHandler: (_size, _matrix, target) => {
+      const point = arrowEnds(target as fabric.Path)[index];
+      return fabric.util.transformPoint(new fabric.Point(point.x, point.y), target.canvas?.viewportTransform ?? identity());
+    },
+    actionHandler: (_event, { target }, x, y) => {
+      const arrow = target as fabric.Path;
+      const ends = arrowEnds(arrow);
+      const objects = arrow.canvas?.getObjects() ?? [];
+      const fixed = ends[1 - index];
+      const shape = shapeAt(objects, { x, y }, 4);
+      const moved = shape ? edgePoint(shape, fixed) : { x, y };
+      moveArrow(arrow, index ? fixed : moved, index ? moved : fixed);
+      return true;
+    },
+    cursorStyle: "move",
+    actionName: "arrowEnd",
+  } as Partial<fabric.Control>);
+  object.controls = { from: end(0), to: end(1) };
+}
 
 function bounds(canvas: fabric.Canvas, padding: number) {
   const objects = canvas.getObjects().map((object) => object.getBoundingRect(true, true));
@@ -64,14 +117,18 @@ function preview(canvas: fabric.Canvas) {
   canvas.setViewportTransform(identity());
   try {
     const thumbnail = canvas.toCanvasElement(multiplier, area);
-    const png = thumbnail.toDataURL("image/png");
-    if (png.length < 155_000) return png;
     const context = thumbnail.getContext("2d");
-    if (context) {
+    const paper = () => {
+      if (!context) return;
       context.globalCompositeOperation = "destination-over";
       context.fillStyle = "#fff";
       context.fillRect(0, 0, thumbnail.width, thumbnail.height);
-    }
+    };
+    // 補上白紙，暗色模式的閱讀畫面才看得到深色線條；以前用淺色筆畫的圖維持透明
+    if (!hasLightInk(canvas.getObjects())) paper();
+    const png = thumbnail.toDataURL("image/png");
+    if (png.length < 155_000) return png;
+    paper();
     return thumbnail.toDataURL("image/jpeg", 0.72);
   } finally {
     canvas.setViewportTransform(viewport);
@@ -83,22 +140,55 @@ function pointerScreen(event: Event) {
   return pointer ? { x: pointer.clientX, y: pointer.clientY } : null;
 }
 
-type CanvasText = fabric.IText & { hiddenTextareaContainer?: HTMLElement };
+/** fabric 打字用的隱藏輸入框放在畫布裡，位置也要從畫布算起；照原本從整頁算，瀏覽器會把畫布捲走。 */
+function typeInside(text: fabric.IText, host: HTMLElement) {
+  const target = text as fabric.IText & {
+    hiddenTextareaContainer?: HTMLElement;
+    _calcTextareaPosition: () => ReturnType<fabric.IText["_calcTextareaPosition"]>;
+  };
+  if (target.hiddenTextareaContainer === host) return;
+  target.hiddenTextareaContainer = host;
+  const original = target._calcTextareaPosition;
+  target._calcTextareaPosition = function (this: typeof target) {
+    const position = original.call(this);
+    const offset = (this.canvas as unknown as { _offset: { left: number; top: number } } | undefined)?._offset;
+    if (!offset) return position;
+    return { ...position, left: `${parseFloat(position.left) - offset.left}px`, top: `${parseFloat(position.top) - offset.top}px` };
+  };
+}
 
-function createShape(tool: Tool, point: { x: number; y: number }, color: string, strokeWidth: number) {
-  const position = { left: point.x, top: point.y, originX: "center", originY: "center", lockScalingFlip: true };
-  const style = { ...position, stroke: color, fill: color + "20", strokeWidth };
+function createShape(tool: Tool, from: Point, to: Point, color: string, strokeWidth: number) {
+  const width = Math.abs(to.x - from.x);
+  const height = Math.abs(to.y - from.y);
+  const style = {
+    left: (from.x + to.x) / 2, top: (from.y + to.y) / 2, originX: "center", originY: "center",
+    lockScalingFlip: true, stroke: color, fill: color + "20", strokeWidth, strokeUniform: true,
+  };
+  const line = { stroke: color, strokeWidth, strokeUniform: true, strokeLineCap: "round" as const };
   switch (tool) {
-    case "rect": return new fabric.Rect({ ...style, width: 100, height: 72 });
-    case "circle": return new fabric.Circle({ ...style, radius: 44 });
-    case "triangle": return new fabric.Triangle({ ...style, width: 100, height: 92 });
-    case "line": return new fabric.Line([point.x - 48, point.y, point.x + 48, point.y], { stroke: color, strokeWidth });
-    case "text": return new fabric.IText("輸入文字", { ...position, fill: color, fontSize: 22 });
+    case "rect": return new fabric.Rect({ ...style, width, height, rx: 4, ry: 4 });
+    case "circle": return new fabric.Circle({ ...style, radius: 40, scaleX: Math.max(width, 1) / 80, scaleY: Math.max(height, 1) / 80 });
+    case "triangle": return new fabric.Triangle({ ...style, width, height });
+    case "line": return new fabric.Line([from.x, from.y, to.x, to.y], line);
+    case "arrow": return new fabric.Path(arrowPath(from, to, strokeWidth), { ...line, fill: "", strokeLineJoin: "round" });
     default: return null;
   }
 }
+const defaultSize: Partial<Record<Tool, Point>> = { rect: { x: 100, y: 72 }, circle: { x: 64, y: 64 }, triangle: { x: 84, y: 76 } };
 
-export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanvasProps) {
+type Selected = "text" | "shape" | "line" | "image" | "many" | null;
+function selectionKind(canvas: fabric.Canvas): Selected {
+  const objects = canvas.getActiveObjects();
+  if (objects.length !== 1) return objects.length ? "many" : null;
+  if (isText(objects[0])) return "text";
+  if (isShape(objects[0])) return "shape";
+  return objects[0].type === "image" ? "image" : "line";
+}
+
+export function FabricCanvas({ initialData, initialHeight, onSave, mobile = false, startFullscreen = false, history, getImageBudget }: FabricCanvasProps) {
+  const slot = useRef<HTMLDivElement>(null);
+  // 畫布放在自己的容器裡，全螢幕時整個搬到 body：不受頁面縮放影響，也不用重新載入圖
+  const [holder] = useState(() => document.createElement("div"));
   const board = useRef<HTMLDivElement>(null);
   const canvasElement = useRef<HTMLCanvasElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -107,28 +197,62 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
   const incoming = useRef(initialData);
   const save = useRef(onSave);
   const loading = useRef(false);
-  const history = useRef<{ past: string[]; future: string[] }>({ past: [], future: [] });
+  /** 手勢做到一半（正在拉方塊、擦東西）先不存，放開才算一步。 */
+  const gesturing = useRef(false);
+  const refit = useRef(false);
   const clipboard = useRef<fabric.Object | null>(null);
-  const command = useRef<Tool>("pen");
+  const command = useRef<Tool>("select");
+  const collect = useRef<() => void>(() => {});
+  const editLabel = useRef<(shape: fabric.Object) => void>(() => {});
   const { resolvedTheme } = useTheme();
   const { toast } = useToast();
-  const [tool, setActiveTool] = useState<Tool>("pen");
-  const [color, setColor] = useState("");
-  const [brushSize, setBrushSize] = useState(3);
+  const [tool, setActiveTool] = useState<Tool>("select");
+  const [ink, setInk] = useState<string>(palette[0][0]);
+  const [brushSize, setBrushSize] = useState<number>(4);
+  const [textSize, setTextSize] = useState<number>(22);
   const [zoom, setZoom] = useState(1);
-  const [hasSelection, setHasSelection] = useState(false);
-  const [historyState, setHistoryState] = useState({ undo: false, redo: false });
-  const ink = color || (resolvedTheme === "dark" ? "#f8fafc" : "#336699");
-  const brush = useRef({ color: ink, width: brushSize });
+  const [selected, setSelected] = useState<Selected>(null);
+  const [lightInk, setLightInk] = useState(false);
+  const [fullscreen, setFullscreen] = useState(startFullscreen);
+  const brush = useRef({ color: ink, width: brushSize, text: textSize });
   const height = Math.min(720, Math.max(380, initialHeight ?? 500));
   const drawingHeight = useRef(height);
+  const full = mobile && fullscreen;
+  const previewOnly = mobile && !fullscreen;
+  const darkPaper = resolvedTheme === "dark" && lightInk;
 
   useEffect(() => { save.current = onSave; }, [onSave]);
   useEffect(() => { drawingHeight.current = height; }, [height]);
 
-  const updateHistory = useCallback(() => {
-    setHistoryState({ undo: history.current.past.length > 0, redo: history.current.future.length > 0 });
-  }, []);
+  useLayoutEffect(() => {
+    const parent = full ? document.body : slot.current;
+    if (!parent) return;
+    holder.dataset.mobile = mobile ? "yes" : "";
+    holder.className = full ? "fixed inset-x-0 z-[90]" : "";
+    refit.current = true;
+    parent.appendChild(holder);
+    if (!full) {
+      holder.removeAttribute("style");
+      return;
+    }
+    // 跟著看得見的範圍走，鍵盤跳出來時工具列才不會被蓋住
+    const viewport = window.visualViewport;
+    const place = () => {
+      holder.style.top = `${viewport?.offsetTop ?? 0}px`;
+      holder.style.height = `${viewport?.height ?? window.innerHeight}px`;
+    };
+    place();
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    const { overflow } = document.documentElement.style;
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+      document.documentElement.style.overflow = overflow;
+    };
+  }, [full, holder, mobile]);
+  useEffect(() => () => holder.remove(), [holder]);
 
   const setTool = useCallback((next: Tool) => {
     command.current = next;
@@ -145,6 +269,7 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
 
   const publish = useCallback((canvas: fabric.Canvas, data: string) => {
     saved.current = data;
+    setLightInk(hasLightInk(canvas.getObjects()));
     save.current(data, drawingHeight.current, preview(canvas));
   }, []);
 
@@ -154,6 +279,7 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
     const finish = () => {
       if (instance.current !== canvas) return;
       loading.current = false;
+      setLightInk(hasLightInk(canvas.getObjects()));
       canvas.requestRenderAll();
       done();
     };
@@ -165,80 +291,282 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
     }
   }, []);
 
-  const changeHistory = (direction: "past" | "future") => {
-    const canvas = instance.current;
-    if (!canvas || loading.current) return;
-    const data = history.current[direction].pop();
-    if (!data) return;
-    history.current[direction === "past" ? "future" : "past"].push(saved.current);
-    setTool("select");
-    loadDrawing(canvas, data, () => {
-      publish(canvas, data);
-      updateHistory();
-    });
-  };
-
   useEffect(() => {
     const element = canvasElement.current;
     const host = board.current;
     if (!element || !host) return;
-    const canvas = new fabric.Canvas(element, { backgroundColor: "transparent", preserveObjectStacking: true });
+    const canvas = new fabric.Canvas(element, {
+      backgroundColor: "transparent", preserveObjectStacking: true, targetFindTolerance: 10,
+      selectionColor: "rgba(249,115,22,.1)", selectionBorderColor: ORANGE,
+    });
     instance.current = canvas;
     const pen = new fabric.PencilBrush(canvas);
     pen.color = brush.current.color;
     pen.width = brush.current.width;
     canvas.freeDrawingBrush = pen;
     canvas.getSelectionElement().style.touchAction = "none";
-    setTool("pen");
+    canvas.on("object:added", ({ target }) => { if (target) decorate(target); });
+    setTool("select");
 
+    // 點到圖形裡的字，等於點到那個圖形；要改字再點一下
+    const findTarget = canvas.findTarget.bind(canvas);
+    canvas.findTarget = (event, skipGroup) => {
+      const target = findTarget(event, skipGroup) as fabric.Object | undefined;
+      if (!isText(target) || target.isEditing) return target as fabric.Object;
+      return ownerOf(canvas.getObjects(), target) ?? target;
+    };
+
+    const keepEditingVisible = () => {
+      const text = canvas.getActiveObject();
+      const viewport = canvas.viewportTransform;
+      if (!isText(text) || !text.isEditing || !viewport) return;
+      const over = boxOf(text).bottom * canvas.getZoom() + viewport[5] - (canvas.getHeight() - 16);
+      if (over > 0) viewport[5] -= over;
+      canvas.setViewportTransform(viewport);
+    };
     const resize = () => {
       const { clientWidth: width, clientHeight: height } = host;
       if (!width || !height || (canvas.getWidth() === width && canvas.getHeight() === height)) return;
       canvas.setDimensions({ width, height });
       canvas.calcOffset();
+      if (refit.current && !loading.current) {
+        refit.current = false;
+        setZoom(fitDrawing(canvas, !holder.dataset.mobile));
+      }
+      keepEditingVisible();
       canvas.requestRenderAll();
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(host);
 
-    let drag: { x: number; y: number } | null = null;
+    // ------------------------------------------------ 存檔
+    let queued = false;
+    let typing: ReturnType<typeof setTimeout> | undefined;
+    const commit = () => {
+      clearTimeout(typing);
+      if (loading.current || gesturing.current) return;
+      const data = JSON.stringify(canvas.toJSON());
+      if (data !== saved.current) publish(canvas, data);
+    };
+    const collectChange = () => {
+      if (loading.current || queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (instance.current === canvas) commit();
+      });
+    };
+    collect.current = collectChange;
+    for (const event of ["object:modified", "object:added", "object:removed", "path:created", "text:editing:exited"]) {
+      canvas.on(event, collectChange);
+    }
+    // 打字停下來再存，復原才是一段一段，不是一個字一個字
+    canvas.on("text:changed", () => {
+      clearTimeout(typing);
+      typing = setTimeout(commit, 600);
+    });
+    for (const event of ["selection:created", "selection:updated", "selection:cleared"]) {
+      canvas.on(event, () => {
+        setSelected(selectionKind(canvas));
+        const object = canvas.getActiveObject();
+        if (!object || object instanceof fabric.ActiveSelection) return;
+        const color = isText(object) ? object.fill : object.stroke;
+        if (object.type !== "image" && typeof color === "string" && color) setInk(color);
+        if (isText(object)) setTextSize(object.fontSize ?? 22);
+        else if (object.type !== "image") setBrushSize(object.strokeWidth ?? 4);
+      });
+    }
+
+    // ------------------------------------------------ 文字
+    const startText = (text: fabric.IText) => {
+      typeInside(text, host);
+      canvas.setActiveObject(text);
+      text.enterEditing();
+      text.selectAll();
+      canvas.requestRenderAll();
+    };
+    const addText = (options: fabric.ITextOptions) => {
+      gesturing.current = true; // 還沒打字的空白文字不要存
+      const text = new fabric.IText("", {
+        fontFamily: "sans-serif", fontSize: brush.current.text, fill: brush.current.color, lockScalingFlip: true, ...options,
+      });
+      canvas.add(text);
+      return text;
+    };
+    let labelled: fabric.Object | null = null;
+    editLabel.current = (shape) => {
+      const label = labelOf(canvas.getObjects(), shape);
+      labelled = shape;
+      const { x, y } = shape.getCenterPoint();
+      startText(label ?? addText({
+        left: x, top: y, originX: "center", originY: "center", textAlign: "center",
+        fill: typeof shape.stroke === "string" ? shape.stroke : brush.current.color, fontSize: 22,
+      }));
+    };
+    canvas.on("text:changed", ({ target }) => {
+      if (isText(target) && target.text) gesturing.current = false;
+    });
+    canvas.on("text:editing:entered", ({ target }) => {
+      // 小於 16px 的輸入框，iPhone 會自動把整頁放大
+      if (isText(target) && target.hiddenTextarea) target.hiddenTextarea.style.fontSize = "16px";
+    });
+    canvas.on("text:editing:exited", ({ target }) => {
+      const shape = labelled;
+      labelled = null;
+      gesturing.current = false;
+      if (!isText(target)) return;
+      if (!target.text?.trim()) canvas.remove(target);
+      else if (shape) fitLabel(target, shape);
+      canvas.requestRenderAll();
+    });
+
+    // ------------------------------------------------ 拖曳
+    let pan: Point | null = null;
+    let drag: { from: Point; shape: fabric.Object | null; object: fabric.Object | null } | null = null;
+    let moving: { target: fabric.Object; apply: () => void; others: ReturnType<typeof boxOf>[] } | null = null;
+    let guides: Guide[] = [];
+    let hot: fabric.Object | null = null;
+    let lastTap = { target: null as fabric.Object | null, at: 0 };
+    let touched = false;
+
+    const erase = (event: Event) => {
+      canvas.skipTargetFind = false;
+      const target = canvas.findTarget(event as MouseEvent, false) as fabric.Object | undefined;
+      canvas.skipTargetFind = true;
+      if (!target) return;
+      const label = labelOf(canvas.getObjects(), target);
+      canvas.remove(target, ...(label ? [label] : []));
+    };
+
     canvas.on("mouse:down", ({ e, target }) => {
       if (loading.current) return;
-      if (target instanceof fabric.IText) (target as CanvasText).hiddenTextareaContainer = host;
-      if (!(target instanceof fabric.IText && target.isEditing)) host.focus({ preventScroll: true });
-      if (command.current === "pan") {
-        drag = pointerScreen(e);
+      touched = false;
+      if (isText(target)) typeInside(target, host);
+      if (!(isText(target) && target.isEditing)) host.focus({ preventScroll: true });
+      const mode = command.current;
+      if (mode === "pan") {
+        pan = pointerScreen(e);
         canvas.setCursor("grabbing");
-        return;
+      } else if (mode === "select") {
+        const single = target && !(target instanceof fabric.ActiveSelection);
+        const objects = canvas.getObjects();
+        moving = single ? { target, apply: follow(objects, target), others: snapTargets(objects, target) } : null;
+      } else if (mode === "eraser") {
+        gesturing.current = true;
+        erase(e);
+      } else if (mode !== "pen") {
+        const from = canvas.getPointer(e);
+        drag = { from, shape: mode === "arrow" ? shapeAt(canvas.getObjects(), from, 4) : null, object: null };
       }
-      const shape = createShape(command.current, canvas.getPointer(e), brush.current.color, brush.current.width);
-      if (!shape) return;
-      setTool("select");
-      canvas.add(shape);
-      canvas.setActiveObject(shape);
-      if (shape instanceof fabric.IText) {
-        (shape as CanvasText).hiddenTextareaContainer = host;
-        shape.enterEditing();
-        shape.selectAll();
-      }
-      canvas.requestRenderAll();
     });
     canvas.on("mouse:move", ({ e }) => {
-      if (!drag || !canvas.viewportTransform) return;
-      const point = pointerScreen(e);
-      if (!point) return;
-      const scale = host.getBoundingClientRect().width / host.clientWidth || 1;
-      canvas.viewportTransform[4] += (point.x - drag.x) / scale;
-      canvas.viewportTransform[5] += (point.y - drag.y) / scale;
-      drag = point;
+      if (pan && canvas.viewportTransform) {
+        const point = pointerScreen(e);
+        if (!point) return;
+        const scale = host.getBoundingClientRect().width / host.clientWidth || 1;
+        canvas.viewportTransform[4] += (point.x - pan.x) / scale;
+        canvas.viewportTransform[5] += (point.y - pan.y) / scale;
+        pan = point;
+        canvas.requestRenderAll();
+        return;
+      }
+      if (command.current === "eraser" && gesturing.current) return erase(e);
+      if (!drag || command.current === "text") return;
+      let to: Point = canvas.getPointer(e);
+      let { from } = drag;
+      if (!drag.object && Math.hypot(to.x - from.x, to.y - from.y) * canvas.getZoom() < 5) return;
+      gesturing.current = true;
+      if (command.current === "arrow") {
+        const others = canvas.getObjects().filter((object) => object !== drag?.object);
+        hot = shapeAt(others, to, 4, drag.shape);
+        const { shape } = drag;
+        if (shape) from = edgePoint(shape, hot ? hot.getCenterPoint() : to);
+        if (hot) to = edgePoint(hot, shape ? shape.getCenterPoint() : from);
+      }
+      if (drag.object) canvas.remove(drag.object);
+      drag.object = createShape(command.current, from, to, brush.current.color, brush.current.width);
+      if (drag.object) canvas.add(drag.object);
       canvas.requestRenderAll();
     });
-    canvas.on("mouse:up", () => {
-      if (!drag) return;
+
+    canvas.on("object:moving", ({ target }) => {
+      touched = true;
+      if (!target || moving?.target !== target) return;
+      if (!isArrow(target) && target.type !== "path" && target.type !== "line") {
+        const reach = 8 / canvas.getZoom();
+        const result = snap(boxOf(target), moving.others, reach);
+        guides = result.guides;
+        target.set({ left: (target.left ?? 0) + result.dx, top: (target.top ?? 0) + result.dy });
+        // 不讓圖形被拖出看得見的範圍，拖出去就找不回來了
+        const [scale, , , , x, y] = canvas.viewportTransform ?? identity();
+        const box = boxOf(target);
+        const push = (low: number, high: number, min: number, max: number) =>
+          high - low > max - min ? 0 : Math.max(min - low, 0) || Math.min(max - high, 0);
+        target.set({
+          left: (target.left ?? 0) + push(box.left, box.right, -x / scale + 4, (canvas.getWidth() - x) / scale - 4),
+          top: (target.top ?? 0) + push(box.top, box.bottom, -y / scale + 4, (canvas.getHeight() - y) / scale - 4),
+        });
+        target.setCoords();
+      }
+      moving.apply();
+    });
+    for (const event of ["object:scaling", "object:rotating"]) {
+      canvas.on(event, ({ target }) => {
+        touched = true;
+        if (target && moving?.target === target) moving.apply();
+      });
+    }
+
+    const endGesture = () => {
+      pan = null;
       drag = null;
-      canvas.setViewportTransform(canvas.viewportTransform ?? identity());
-      canvas.setCursor("grab");
+      moving = null;
+      guides = [];
+      hot = null;
+      canvas.requestRenderAll();
+    };
+    canvas.on("mouse:up", ({ target }) => {
+      const mode = command.current;
+      if (pan) {
+        canvas.setViewportTransform(canvas.viewportTransform ?? identity());
+        canvas.setCursor("grab");
+      }
+      if (mode === "eraser") {
+        gesturing.current = false;
+        collectChange();
+      } else if (mode === "text" && drag) {
+        const { from } = drag;
+        const objects = canvas.getObjects();
+        const under = shapeAt(objects, from, 0);
+        const text = under && isText(under) ? under : null;
+        setTool("select");
+        if (text) startText(text);
+        else if (isShape(under)) editLabel.current(under!);
+        else startText(addText({ left: from.x, top: from.y, originX: "left", originY: "center" }));
+      } else if (drag) {
+        const size = defaultSize[mode];
+        const { from } = drag;
+        gesturing.current = false;
+        let { object } = drag;
+        if (!object && size) {
+          // 只點一下沒有拖，就放一個常用大小的
+          object = createShape(mode, { x: from.x - size.x / 2, y: from.y - size.y / 2 },
+            { x: from.x + size.x / 2, y: from.y + size.y / 2 }, brush.current.color, brush.current.width);
+          if (object) canvas.add(object);
+        }
+        // 箭頭和直線常常連著畫，留在同一個工具；方塊圓形畫完接著就是移動或寫字
+        if (object && size) {
+          setTool("select");
+          canvas.setActiveObject(object);
+        }
+        collectChange();
+      } else if (mode === "select") {
+        const again = target && !touched && lastTap.target === target && Date.now() - lastTap.at < 450;
+        lastTap = { target: target && !touched ? target : null, at: Date.now() };
+        if (again && isShape(target)) editLabel.current(target);
+      }
+      endGesture();
     });
     canvas.on("mouse:wheel", ({ e }) => {
       if (!(e instanceof WheelEvent) || (!e.ctrlKey && !e.metaKey)) return;
@@ -247,30 +575,79 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
       setZoom(next);
       e.preventDefault();
     });
+    canvas.on("after:render", () => {
+      if (!guides.length && !hot) return;
+      const context = canvas.getContext();
+      const [scale, , , , x, y] = canvas.viewportTransform ?? identity();
+      const ratio = (canvas as unknown as { getRetinaScaling: () => number }).getRetinaScaling();
+      context.save();
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.strokeStyle = PINK;
+      context.lineWidth = 1.25;
+      context.beginPath();
+      for (const { axis, at } of guides) {
+        if (axis === "x") { context.moveTo(at * scale + x, 0); context.lineTo(at * scale + x, canvas.getHeight()); }
+        else { context.moveTo(0, at * scale + y); context.lineTo(canvas.getWidth(), at * scale + y); }
+      }
+      if (hot) {
+        const box = boxOf(hot);
+        context.lineWidth = 2.5;
+        context.rect(box.left * scale + x - 5, box.top * scale + y - 5,
+          (box.right - box.left) * scale + 10, (box.bottom - box.top) * scale + 10);
+      }
+      context.stroke();
+      context.restore();
+    });
 
-    let queued = false;
-    const collectChange = () => {
-      if (loading.current || queued) return;
-      queued = true;
-      queueMicrotask(() => {
-        queued = false;
-        if (instance.current !== canvas || loading.current) return;
-        const data = JSON.stringify(canvas.toJSON());
-        if (data === saved.current) return;
-        history.current = { past: [...history.current.past.slice(-29), saved.current], future: [] };
-        publish(canvas, data);
-        updateHistory();
-      });
+    // ------------------------------------------------ 兩指縮放
+    let pinch: { distance: number; x: number; y: number } | null = null;
+    const fingers = ({ touches }: TouchEvent) => {
+      const rect = host.getBoundingClientRect();
+      const [a, b] = [touches[0], touches[1]];
+      return {
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+        x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top,
+      };
     };
-    canvas.on("object:modified", collectChange);
-    canvas.on("object:added", collectChange);
-    canvas.on("object:removed", collectChange);
-    canvas.on("path:created", collectChange);
-    canvas.on("text:changed", collectChange);
-    canvas.on("text:editing:exited", collectChange);
-    for (const event of ["selection:created", "selection:updated", "selection:cleared"]) {
-      canvas.on(event, () => setHasSelection(canvas.getActiveObjects().length > 0));
-    }
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length < 2) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (pinch) return;
+      // 第一根手指已經畫下去或拖動的東西，要退回原狀
+      const internals = canvas as unknown as {
+        _isCurrentlyDrawing: boolean; _currentTransform: unknown; _groupSelector: unknown; contextTop: CanvasRenderingContext2D;
+      };
+      const dirty = touched || Boolean(drag?.object) || gesturing.current;
+      internals._isCurrentlyDrawing = false;
+      internals._currentTransform = null;
+      internals._groupSelector = null;
+      canvas.clearContext(internals.contextTop);
+      gesturing.current = false;
+      touched = true; // 放開時不要當成點一下
+      endGesture();
+      if (dirty) loadDrawing(canvas, saved.current, () => {});
+      pinch = fingers(event);
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!pinch) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.touches.length < 2 || !canvas.viewportTransform) return;
+      const next = fingers(event);
+      const [scale, , , , x, y] = canvas.viewportTransform;
+      const zoomed = Math.max(0.2, Math.min(4, scale * next.distance / pinch.distance));
+      canvas.setViewportTransform([zoomed, 0, 0, zoomed,
+        next.x - (pinch.x - x) * zoomed / scale, next.y - (pinch.y - y) * zoomed / scale]);
+      setZoom(zoomed);
+      pinch = next;
+    };
+    const onTouchEnd = (event: TouchEvent) => { if (!event.touches.length) pinch = null; };
+    const active = { capture: true, passive: false };
+    host.addEventListener("touchstart", onTouchStart, active);
+    host.addEventListener("touchmove", onTouchMove, active);
+    host.addEventListener("touchend", onTouchEnd, active);
+    host.addEventListener("touchcancel", onTouchEnd, active);
 
     let printView: { width: number; height: number; viewport: number[] } | undefined;
     const beforePrint = () => {
@@ -293,17 +670,28 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
     window.addEventListener("afterprint", afterPrint);
     loadDrawing(canvas, incoming.current, () => {
       saved.current = incoming.current ?? JSON.stringify(canvas.toJSON());
-      setZoom(fitDrawing(canvas, true));
+      refit.current = false;
+      setZoom(fitDrawing(canvas, !holder.dataset.mobile));
     });
 
     return () => {
+      // 字打到一半就切走，也要存到
+      const text = canvas.getActiveObject();
+      if (isText(text) && text.isEditing) text.exitEditing();
+      commit();
       observer.disconnect();
       window.removeEventListener("beforeprint", beforePrint);
       window.removeEventListener("afterprint", afterPrint);
+      host.removeEventListener("touchstart", onTouchStart, active);
+      host.removeEventListener("touchmove", onTouchMove, active);
+      host.removeEventListener("touchend", onTouchEnd, active);
+      host.removeEventListener("touchcancel", onTouchEnd, active);
       instance.current = null;
       canvas.dispose();
+      // 圖片還在載入就離開的話，fabric 載完仍會來畫，那時畫布已經沒了
+      canvas.clear = canvas.renderAll = () => canvas;
     };
-  }, [loadDrawing, publish, setTool, updateHistory]);
+  }, [holder, loadDrawing, publish, setTool]);
 
   useEffect(() => {
     const previous = incoming.current;
@@ -312,26 +700,75 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
     if (!canvas || initialData === previous || initialData === saved.current) return;
     loadDrawing(canvas, initialData, () => {
       saved.current = initialData ?? JSON.stringify(canvas.toJSON());
-      setZoom(fitDrawing(canvas, true));
-      history.current = { past: [], future: [] };
-      updateHistory();
+      // 復原時畫面不要跳；只有整張圖都在畫面外才重新對準
+      const area = bounds(canvas, 0);
+      const [scale, , , , x, y] = canvas.viewportTransform ?? identity();
+      const hidden = area && (area.left * scale + x > canvas.getWidth() || area.top * scale + y > canvas.getHeight() ||
+        (area.left + area.width) * scale + x < 0 || (area.top + area.height) * scale + y < 0);
+      if (hidden) setZoom(fitDrawing(canvas));
     });
-  }, [initialData, loadDrawing, updateHistory]);
+  }, [initialData, loadDrawing]);
 
   useEffect(() => {
-    brush.current = { color: ink, width: brushSize };
+    brush.current = { color: ink, width: brushSize, text: textSize };
     if (instance.current?.freeDrawingBrush) {
       instance.current.freeDrawingBrush.color = ink;
       instance.current.freeDrawingBrush.width = brushSize;
     }
-  }, [ink, brushSize]);
+  }, [ink, brushSize, textSize]);
+
+  /** 選到的東西，連同圖形裡的字。 */
+  const selection = (canvas: fabric.Canvas) => {
+    const objects = canvas.getActiveObjects();
+    const labels = objects.map((object) => labelOf(canvas.getObjects(), object)).filter((label) => label !== null);
+    return [...new Set<fabric.Object>([...objects, ...labels])];
+  };
 
   const deleteSelection = () => {
     const canvas = instance.current;
     if (!canvas || loading.current) return;
-    const objects = canvas.getActiveObjects();
+    const objects = selection(canvas);
     canvas.discardActiveObject();
     canvas.remove(...objects).requestRenderAll();
+  };
+
+  const bringToFront = () => {
+    const canvas = instance.current;
+    if (!canvas) return;
+    selection(canvas).forEach((object) => canvas.bringToFront(object));
+    canvas.fire("object:modified");
+  };
+
+  const paste = (canvas: fabric.Canvas, source: fabric.Object, dx: number, dy: number) => source.clone((copy: fabric.Object) => {
+    if (canvas !== instance.current) return;
+    setTool("select");
+    canvas.discardActiveObject();
+    copy.set({ left: (copy.left ?? 0) + dx, top: (copy.top ?? 0) + dy, evented: true, selectable: true });
+    if (copy instanceof fabric.ActiveSelection) {
+      copy.canvas = canvas;
+      copy.forEachObject((object) => { canvas.add(object); });
+      copy.setCoords();
+    } else canvas.add(copy);
+    canvas.setActiveObject(copy).requestRenderAll();
+  });
+
+  const duplicate = () => {
+    const canvas = instance.current;
+    const source = canvas?.getActiveObject();
+    if (!canvas || !source || loading.current) return;
+    if (source instanceof fabric.ActiveSelection) return paste(canvas, source, 24, 24);
+    const objects = canvas.getObjects();
+    const [scale, , , , x] = canvas.viewportTransform ?? identity();
+    const others = objects.filter((object) => !isArrow(object) && object.type !== "path" && object.type !== "line").map(boxOf);
+    const { dx, dy } = freeSpot(boxOf(source), others, (canvas.getWidth() - x) / scale);
+    const label = labelOf(objects, source);
+    paste(canvas, source, dx, dy);
+    label?.clone((copy: fabric.IText) => {
+      const texts = objects.filter(isText).map((object) => object.text ?? "");
+      copy.set({ left: (copy.left ?? 0) + dx, top: (copy.top ?? 0) + dy, text: nextLabel(label.text ?? "", texts) });
+      canvas.add(copy);
+      canvas.requestRenderAll();
+    });
   };
 
   const onCanvasKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -345,13 +782,28 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
       return;
     }
     if (!(event.ctrlKey || event.metaKey)) {
-      if (key === "escape") setTool("select");
+      const object = canvas.getActiveObject();
+      const step = event.shiftKey ? 10 : 2;
+      const [dx, dy] = ({ arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] } as
+        Record<string, [number, number]>)[key] ?? [0, 0];
+      if (key === "escape") {
+        setTool("select");
+        canvas.discardActiveObject().requestRenderAll();
+      } else if (object && (dx || dy)) {
+        event.preventDefault();
+        const apply = object instanceof fabric.ActiveSelection ? null : follow(canvas.getObjects(), object);
+        object.set({ left: (object.left ?? 0) + dx, top: (object.top ?? 0) + dy });
+        object.setCoords();
+        apply?.();
+        canvas.requestRenderAll();
+        canvas.fire("object:modified");
+      }
       return;
     }
-    if (key === "z" || key === "y") {
+    // Ctrl+Z / Ctrl+Y 交給整份教案共用的復原
+    if (key === "d") {
       event.preventDefault();
-      event.stopPropagation();
-      changeHistory(key === "y" || event.shiftKey ? "future" : "past");
+      duplicate();
     } else if (key === "c" || key === "x") {
       const object = canvas.getActiveObject();
       if (!object) return;
@@ -360,18 +812,7 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
       if (key === "x") deleteSelection();
     } else if (key === "v" && clipboard.current) {
       event.preventDefault();
-      clipboard.current.clone((copy: fabric.Object) => {
-        if (canvas !== instance.current) return;
-        setTool("select");
-        canvas.discardActiveObject();
-        copy.set({ left: (copy.left ?? 0) + 18, top: (copy.top ?? 0) + 18, evented: true, selectable: true });
-        if (copy instanceof fabric.ActiveSelection) {
-          copy.canvas = canvas;
-          copy.forEachObject((object) => { canvas.add(object); });
-          copy.setCoords();
-        } else canvas.add(copy);
-        canvas.setActiveObject(copy).requestRenderAll();
-      });
+      paste(canvas, clipboard.current, 18, 18);
     }
   };
 
@@ -390,8 +831,13 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
   const addImage = async (file?: File) => {
     const canvas = instance.current;
     if (!file || !canvas) return;
+    const budget = Math.min(145_000, getImageBudget?.() ?? 145_000);
+    if (budget < 20_000) {
+      toast({ title: "這份教案放不下更多圖片", description: "請先刪除藍圖或內文裡的一些圖片，再加入新的。", variant: "destructive" });
+      return;
+    }
     try {
-      const { src } = await prepareClipboardImage(file, 145_000);
+      const { src } = await prepareClipboardImage(file, budget);
       fabric.Image.fromURL(src, (image) => {
         if (canvas !== instance.current || !image.width) return;
         const viewport = canvas.viewportTransform ?? identity();
@@ -411,109 +857,184 @@ export function FabricCanvas({ initialData, initialHeight, onSave }: FabricCanva
     }
   };
 
-  const chooseColor = (next: string) => {
-    setColor(next);
+  const restyle = (change: (object: fabric.Object) => void) => {
     const canvas = instance.current;
-    if (!canvas || tool !== "select" || !hasSelection) return;
-    for (const object of canvas.getActiveObjects()) {
-      if (object.type === "i-text" || object.type === "text") object.set("fill", next);
-      else if (object.type === "line" || object.type === "path") object.set("stroke", next);
-      else if (object.type !== "image") object.set({ stroke: next, fill: next + "20" });
-    }
+    if (!canvas || !canvas.getActiveObjects().length) return;
+    selection(canvas).forEach(change);
     canvas.requestRenderAll();
     canvas.fire("object:modified");
   };
-
-  const updateBrushSize = (value: number) => {
-    setBrushSize(value);
-    const canvas = instance.current;
-    if (!canvas || tool !== "select" || !hasSelection) return;
-    for (const object of canvas.getActiveObjects()) {
-      if (object.type === "i-text" || object.type === "text") {
-        (object as fabric.Text).set("fontWeight", value > 5 ? "bold" : "normal");
-      } else if (object.type !== "image") {
-        object.set("strokeWidth", value);
-      }
-    }
-    canvas.requestRenderAll();
+  const chooseColor = (next: string) => {
+    setInk(next);
+    restyle((object) => {
+      if (isText(object)) object.set("fill", next);
+      else if (object.type === "line" || object.type === "path") object.set("stroke", next);
+      else if (object.type !== "image") object.set({ stroke: next, fill: next + "20" });
+    });
+  };
+  const chooseWidth = (next: number) => {
+    setBrushSize(next);
+    restyle((object) => {
+      if (isText(object) || object.type === "image") return;
+      const ends = isArrow(object) ? arrowEnds(object) : null;
+      object.set("strokeWidth", next);
+      if (ends) moveArrow(object as fabric.Path, ...ends);
+    });
+  };
+  const chooseTextSize = (next: number) => {
+    setTextSize(next);
+    restyle((object) => { if (isText(object)) object.set({ fontSize: next, scaleX: 1, scaleY: 1 }); });
   };
 
-  const activeShape = shapes.find(([mode]) => tool === mode);
-  const modeButton = ([mode, label, Icon]: (typeof tools)[number] | (typeof shapes)[number]) => (
-    <Button key={mode} variant={tool === mode ? "secondary" : "ghost"} size="icon" className={iconButton}
-      title={label} aria-label={label} aria-pressed={tool === mode} onClick={() => setTool(mode)}>
-      <Icon className="h-4 w-4" />
-    </Button>
-  );
+  const sizesForText = selected ? selected === "text" : tool === "text";
+  const swatch = "flex size-9 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-white/10 max-md:size-11";
+  const styleItem: BarItem = {
+    label: "顏色和粗細",
+    content: <span className="size-5 rounded-full border border-black/15 dark:border-white/30" style={{ backgroundColor: ink }} />,
+    panel: (close) => (
+      <>
+        <div className="flex">
+          {palette.map(([value, name]) => (
+            <button type="button" key={value} title={name} aria-label={name} aria-pressed={ink === value} className={swatch}
+              onClick={() => { chooseColor(value); close(); }}>
+              <span className={cn("size-6 rounded-full border border-black/15", ink === value && "outline outline-[3px] outline-orange-500")}
+                style={{ backgroundColor: value }} />
+            </button>
+          ))}
+        </div>
+        <div className="mt-1 flex border-t border-stone-200/80 pt-1 dark:border-white/10">
+          {sizesForText
+            ? textSizes.map(([value, name]) => (
+              <button type="button" key={value} title={name} aria-label={name} aria-pressed={textSize === value}
+                className={cn(swatch, textSize === value && "bg-orange-500/15 text-orange-700 dark:text-orange-300")}
+                onClick={() => { chooseTextSize(value); close(); }}>
+                <b style={{ fontSize: value * 0.7, lineHeight: 1 }}>A</b>
+              </button>
+            ))
+            : widths.map(([value, name]) => (
+              <button type="button" key={value} title={name} aria-label={name} aria-pressed={brushSize === value}
+                className={cn(swatch, brushSize === value && "bg-orange-500/15 text-orange-700 dark:text-orange-300")}
+                onClick={() => { chooseWidth(value); close(); }}>
+                <span className="w-5 rounded-full bg-current" style={{ height: value }} />
+              </button>
+            ))}
+        </div>
+      </>
+    ),
+  };
+  const editSelectedText = () => {
+    const object = instance.current?.getActiveObject();
+    if (isShape(object)) editLabel.current(object!);
+    else if (isText(object)) {
+      if (board.current) typeInside(object, board.current);
+      object.enterEditing();
+      object.selectAll();
+      instance.current?.requestRenderAll();
+    }
+  };
+  const objectItems: BarItem[] = selected ? [
+    ...(selected === "shape" || selected === "text" ? [{ label: "修改文字", icon: Type, run: editSelectedText }] : []),
+    ...(selected === "image" ? [] : [styleItem]),
+    { label: "複製一個", icon: CopyPlus, run: duplicate },
+    { label: "移到最上層", icon: BringToFront, run: bringToFront },
+    { label: "刪除", icon: Trash2, danger: true, run: deleteSelection },
+  ] : [];
+  const toolItems: BarItem[] = [
+    ...drawTools.map(([value, label, icon]) => ({ label, icon, active: tool === value, run: () => setTool(value) })),
+    {
+      label: "更多繪圖工具", icon: Ellipsis, active: moreTools.some(([value]) => value === tool),
+      menu: [
+        ...moreTools.map(([value, label, icon]) => ({ label, icon, active: tool === value, run: () => setTool(value) })),
+        { label: "加入圖片", icon: ImageIcon, run: () => fileInput.current?.click() },
+      ],
+    },
+  ];
+  const iconButton = "h-8 w-8 shrink-0 rounded-md max-md:h-11 max-md:w-11";
+  const hint = hints[tool];
 
   return (
-    <div className="w-full overflow-hidden rounded-xl border bg-card">
-      <div role="toolbar" aria-label="手繪工具" className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b p-1.5">
-        <div className="flex gap-0.5">{tools.map(modeButton)}</div>
-        <div className="flex gap-0.5 border-l pl-2">{shapes.map(modeButton)}
-          <Button variant="ghost" size="icon" className={iconButton} aria-label="加入圖片" title="加入圖片"
-            onClick={() => fileInput.current?.click()}><ImageIcon className="h-4 w-4" /></Button>
+    <div ref={slot} className="w-full">
+      {createPortal(
+        <div data-drawing={full ? "fullscreen" : "inline"} className={cn("flex w-full flex-col bg-card",
+          full ? "h-full" : "rounded-xl border", previewOnly && "overflow-hidden")}>
           <input ref={fileInput} type="file" accept="image/*" hidden
             onChange={(event) => { void addImage(event.target.files?.[0]); event.target.value = ""; }} />
-        </div>
-        <div className="flex items-center gap-1 border-l pl-2">
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className={iconButton} aria-label="手繪顏色" title="手繪顏色">
-                <span className="h-4 w-4 rounded-full border" style={{ backgroundColor: ink }} />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="grid w-36 grid-cols-4 gap-2 rounded-lg border p-2">
-              {palette.map((value) => (
-                <button type="button" key={value} title={value} aria-label={value} aria-pressed={ink === value}
-                  className="h-6 w-6 rounded-md border" style={{ backgroundColor: value }} onClick={() => chooseColor(value)} />
-              ))}
-            </PopoverContent>
-          </Popover>
-          {(tool === "pen" || (activeShape && tool !== "text") || (tool === "select" && hasSelection)) && (
-            <Slider aria-label="筆畫粗細" value={[brushSize]} min={1} max={30} step={1}
-              className="w-16 sm:w-20" onValueChange={([value]) => updateBrushSize(value)}
-              onValueCommit={() => {
-                if (tool === "select" && hasSelection) instance.current?.fire("object:modified");
-              }} />
-          )}
-        </div>
-        <div className="ml-auto flex items-center gap-0.5">
-          <Button variant="ghost" size="icon" className={iconButton} aria-label="復原畫布" title="復原畫布"
-            disabled={!historyState.undo} onClick={() => changeHistory("past")}><Undo2 className="h-4 w-4" /></Button>
-          <Button variant="ghost" size="icon" className={iconButton} aria-label="重做畫布" title="重做畫布"
-            disabled={!historyState.redo} onClick={() => changeHistory("future")}><Redo2 className="h-4 w-4" /></Button>
-          <Button variant="ghost" size="icon" className={cn(iconButton, "text-destructive")} aria-label="刪除選取物件"
-            title="刪除選取物件" disabled={!hasSelection} onClick={deleteSelection}><Trash2 className="h-4 w-4" /></Button>
-        </div>
-      </div>
 
-      <div className="relative">
-        <div ref={board} tabIndex={0} aria-label="手繪畫布" onKeyDown={onCanvasKeys}
-          style={{ "--drawing-height": height + "px" } as React.CSSProperties}
-          onBlur={(event) => {
-            if (event.currentTarget.contains(event.relatedTarget)) return;
-            const target = instance.current?.getActiveObject();
-            if (target instanceof fabric.IText && target.isEditing) target.exitEditing();
-          }}
-          className="dot-grid relative h-[min(var(--drawing-height),max(380px,52dvh))] w-full overflow-hidden bg-muted/25 outline-none focus-visible:ring-2 md:h-[var(--drawing-height)] focus-visible:ring-inset focus-visible:ring-ring">
-          <canvas ref={canvasElement} />
-        </div>
-        {activeShape && (
-          <span className="pointer-events-none absolute left-3 top-3 rounded-md border bg-card px-2 py-1 text-xs text-muted-foreground">
-            點一下放置{activeShape[1]}
-          </span>
-        )}
-        <div role="group" aria-label="畫布縮放" className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded-lg border bg-card p-0.5 shadow-sm">
-          <Button variant="ghost" size="icon" className={iconButton} aria-label="縮小畫布" title="縮小畫布"
-            disabled={zoom <= 0.2} onClick={() => changeZoom(1 / 1.2)}><Minus className="h-4 w-4" /></Button>
-          <span className="min-w-9 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
-          <Button variant="ghost" size="icon" className={iconButton} aria-label="放大畫布" title="放大畫布"
-            disabled={zoom >= 4} onClick={() => changeZoom(1.2)}><Plus className="h-4 w-4" /></Button>
-          <Button variant="ghost" size="icon" className={iconButton} aria-label="顯示全部內容" title="顯示全部內容"
-            onClick={fit}><Focus className="h-4 w-4" /></Button>
-        </div>
-      </div>
+          {full && (
+            <div className="flex shrink-0 items-center border-b px-1 pt-[env(safe-area-inset-top)]">
+              <Button variant="ghost" size="icon" className={iconButton} aria-label="復原藍圖"
+                disabled={!history.canUndoDrawing} onClick={history.undo}><Undo2 className="size-5" /></Button>
+              <Button variant="ghost" size="icon" className={iconButton} aria-label="重做藍圖"
+                disabled={!history.canRedoDrawing} onClick={history.redo}><Redo2 className="size-5" /></Button>
+              <b className="flex-1 text-center text-sm">手繪藍圖</b>
+              <Button variant="ghost" className="h-11 gap-1 px-3 text-orange-700 dark:text-orange-300" onClick={() => {
+                instance.current?.discardActiveObject();
+                setTool("select");
+                setFullscreen(false);
+              }}><Check className="size-5" />完成</Button>
+            </div>
+          )}
+
+          {!mobile && (
+            <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 border-b p-1.5">
+              <ContextBar label="手繪工具" items={selected ? toolItems : [...toolItems, { ...styleItem, gap: true }]} />
+              {selected && <ContextBar label="選取物件的工具" items={objectItems} />}
+            </div>
+          )}
+
+          <div className={cn("relative", full && "min-h-0 flex-1", previewOnly && "pb-11")}>
+            <div ref={board} tabIndex={previewOnly ? -1 : 0} aria-label="手繪畫布" onKeyDown={onCanvasKeys}
+              style={{ "--drawing-height": height + "px" } as React.CSSProperties}
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget)) return;
+                const target = instance.current?.getActiveObject();
+                if (isText(target) && target.isEditing) target.exitEditing();
+              }}
+              className={cn("relative w-full overflow-clip outline-none",
+                !full && "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                darkPaper ? "bg-[#14191C]" : "bg-white", full ? "h-full" : mobile ? "h-60" : "h-[var(--drawing-height)] rounded-b-xl")}>
+              <canvas ref={canvasElement} />
+            </div>
+            {hint && !previewOnly && (
+              <span className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-md bg-stone-900/85 px-2.5 py-1 text-xs text-white">
+                {hint}
+              </span>
+            )}
+            {previewOnly && (
+              <button type="button" aria-label="編輯藍圖" onClick={() => setFullscreen(true)}
+                className="absolute inset-0 flex items-end">
+                <span className="flex h-11 w-full items-center justify-center gap-1.5 border-t bg-card text-sm font-medium">
+                  <Pencil className="size-4" aria-hidden="true" />編輯藍圖
+                </span>
+              </button>
+            )}
+            {!previewOnly && (
+              <div role="group" aria-label="畫布縮放" className="absolute bottom-3 right-3 flex items-center gap-0.5 rounded-lg border bg-card p-0.5 shadow-sm">
+                {!mobile && (
+                  <>
+                    <Button variant="ghost" size="icon" className={iconButton} aria-label="縮小畫布" title="縮小畫布"
+                      disabled={zoom <= 0.2} onClick={() => changeZoom(1 / 1.2)}><Minus className="h-4 w-4" /></Button>
+                    <span className="min-w-9 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
+                    <Button variant="ghost" size="icon" className={iconButton} aria-label="放大畫布" title="放大畫布"
+                      disabled={zoom >= 4} onClick={() => changeZoom(1.2)}><Plus className="h-4 w-4" /></Button>
+                  </>
+                )}
+                <Button variant="ghost" size="icon" className={iconButton} aria-label="顯示全部內容" title="顯示全部內容"
+                  onClick={fit}><Focus className="h-4 w-4" /></Button>
+              </div>
+            )}
+          </div>
+
+          {full && (
+            <div className="shrink-0 border-t px-1.5 pb-[env(safe-area-inset-bottom)]">
+              {/* 這一排固定留著：選取時才長出來的話，畫布會被擠小、圖會跳一下 */}
+              <ContextBar label="選取物件的工具" className="h-12 justify-around" items={selected ? objectItems : [styleItem]} />
+              <ContextBar label="手繪工具" className="h-12 justify-between border-t" items={toolItems} />
+            </div>
+          )}
+        </div>,
+        holder,
+      )}
     </div>
   );
 }

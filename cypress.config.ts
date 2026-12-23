@@ -8,6 +8,7 @@ import {
   countByScenario,
   disposeFirestore,
   getDocs,
+  keepTouchingPlan,
   patchDoc,
   deleteDocById,
   resetFirestore,
@@ -137,6 +138,10 @@ export default defineConfig({
         /** 繞過 UI 改一筆資料 —— 只用於造「UI 做不到的狀態」。 */
         'db:patchDoc': (args: { collection: CollectionName; id: string; data: Record<string, unknown> }) =>
           patchDoc(firestoreEnv, args),
+
+        /** 背景持續改另一份教案，模擬多人同時編輯。 */
+        'db:keepTouchingPlan': (args: { id: string; durationMs: number }) =>
+          keepTouchingPlan(firestoreEnv, args),
 
         /** 繞過 UI 刪一筆資料 —— 只用於造「UI 做不到的壞狀態」（找不到要刪的就 throw）。 */
         'db:deleteDoc': (args: { collection: CollectionName; id: string }) =>

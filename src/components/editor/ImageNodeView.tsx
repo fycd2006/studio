@@ -1,12 +1,22 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useReducer, useRef, useState } from "react";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { AlignCenter, AlignLeft, AlignRight, Sparkles, Square, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import {
+  AlignCenter, AlignLeft, AlignRight, Ellipsis, ImageUp, Layers2, MessageSquareText, Trash2,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ContextBar, type BarItem } from "./ContextBar";
+import { RoundCornerIcon } from "./icons";
+import { openEditorDialog, OPEN_IMAGE } from "./docs-behavior";
+import { Floating } from "./Floating";
 
 const WIDTH_PRESETS = ["25%", "50%", "75%", "100%"] as const;
+const ALIGNMENTS = [["left", "圖片靠左", AlignLeft], ["center", "圖片置中", AlignCenter], ["right", "圖片靠右", AlignRight]] as const;
+const CORNERS = [
+  ["左上角", -1, "-left-[22px] -top-[22px] cursor-nwse-resize"], ["右上角", 1, "-right-[22px] -top-[22px] cursor-nesw-resize"],
+  ["左下角", -1, "-bottom-[22px] -left-[22px] cursor-nesw-resize"], ["右下角", 1, "-bottom-[22px] -right-[22px] cursor-nwse-resize"],
+] as const;
 
 export function ImageNodeView({
   node,
@@ -17,6 +27,9 @@ export function ImageNodeView({
   deleteNode,
 }: NodeViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [draftWidth, setDraftWidth] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [, onLoaded] = useReducer((count: number) => count + 1, 0); // 有了高度，工具列要重新找位置
   const isEditable = editor.isEditable;
 
   const src = String(node.attrs.src || "");
@@ -55,7 +68,10 @@ export function ImageNodeView({
 
     const handle = event.currentTarget;
     const startX = event.clientX;
-    const startWidth = el.getBoundingClientRect().width;
+    // 頁面縮放時，滑鼠移動的距離要換算回內文的 px
+    const scale = el.getBoundingClientRect().width / el.offsetWidth || 1;
+    const startWidth = el.offsetWidth;
+    let result: string | null = null;
     const rootStyle = getComputedStyle(proseRoot);
     const maxPx =
       proseRoot.clientWidth -
@@ -65,27 +81,67 @@ export function ImageNodeView({
     handle.setPointerCapture(event.pointerId);
 
     const onMove = (moveEvent: PointerEvent) => {
-      const delta = (moveEvent.clientX - startX) * direction;
+      // 置中的圖兩邊一起變寬，要乘 2 圖角才會跟著手指
+      const delta = ((moveEvent.clientX - startX) * direction * (align === "center" ? 2 : 1)) / scale;
       const nextPx = Math.round(Math.min(Math.max(64, startWidth + delta), Math.max(120, maxPx)));
-      updateAttributes({ width: `${nextPx}px` });
+      // 靠近常用比例時吸過去；存成百分比，換螢幕大小也一樣
+      const percent = Math.round((nextPx / maxPx) * 100);
+      const preset = [25, 50, 75, 100].find((value) => Math.abs(value - percent) < 2);
+      result = preset ? `${preset}%` : `${nextPx}px`;
+      setDraftWidth(result);
     };
 
     const onEnd = () => {
       handle.removeEventListener("pointermove", onMove);
+      setDraftWidth(null);
+      // 放開才寫入，一次拖曳只算一步，復原一次就回到原本大小
+      if (result) updateAttributes({ width: result });
     };
 
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("lostpointercapture", onEnd, { once: true });
   };
 
+  const alignment = ALIGNMENTS.find(([value]) => value === align) ?? ALIGNMENTS[1];
+  // 拖曳出來的寬度是 px，換算成比例給使用者看
+  const shownWidth = () => {
+    const current = draftWidth ?? width;
+    if (current.endsWith("%")) return current;
+    const root = getComputedStyle(editor.view.dom);
+    const room = editor.view.dom.clientWidth - parseFloat(root.paddingLeft || "0") - parseFloat(root.paddingRight || "0");
+    return `${Math.min(100, Math.round((parseFloat(current) / room) * 100))}%`;
+  };
+  const tools: BarItem[] = selected && isEditable ? [
+    {
+      label: "圖片大小", content: shownWidth(),
+      menu: WIDTH_PRESETS.map((preset) => ({
+        label: `圖片寬度 ${preset}`, content: preset, active: width === preset, run: () => updateAttributes({ width: preset }),
+      })),
+    },
+    {
+      label: "圖片對齊", icon: alignment[2],
+      menu: ALIGNMENTS.map(([value, label, icon]) => ({ label, icon, active: align === value, run: () => updateAttributes({ align: value }) })),
+    },
+    { label: "替換圖片", icon: ImageUp, gap: true, run: () => openEditorDialog(editor, OPEN_IMAGE) },
+    { label: "圖片說明", icon: MessageSquareText, active: noteOpen, run: () => setNoteOpen((value) => !value) },
+    {
+      label: "更多圖片功能", icon: Ellipsis,
+      menu: [
+        { label: "圓角", icon: RoundCornerIcon, active: rounded, run: () => updateAttributes({ rounded: !rounded }) },
+        { label: "陰影", icon: Layers2, active: shadow, run: () => updateAttributes({ shadow: !shadow }) },
+      ],
+    },
+    { label: "刪除圖片", icon: Trash2, danger: true, run: () => deleteNode() },
+  ] : [];
+
   return (
     <NodeViewWrapper className="my-3 select-none" data-drag-handle>
       <div
         ref={containerRef}
-        style={{ width, maxWidth: "100%" }}
+        style={{ width: draftWidth ?? width, maxWidth: "100%" }}
         onClick={selectThisImage}
         className={cn(
-          "group/img relative block transition-shadow",
+          "group/img relative block scroll-mb-28 scroll-mt-44 transition-shadow",
           wrapperAlignClass,
           selected && isEditable && "rounded-lg ring-2 ring-orange-500/60 ring-offset-2 ring-offset-background",
         )}
@@ -95,6 +151,12 @@ export function ImageNodeView({
           alt={alt}
           title={title}
           draggable={false}
+          // 剛插入的圖常常有一半在畫面外，捲到看得見，上面才放得下工具列
+          onLoad={() => {
+            if (!selected || !isEditable) return;
+            containerRef.current?.scrollIntoView({ block: "nearest" });
+            onLoaded();
+          }}
           className={cn(
             "block h-auto w-full object-contain",
             rounded ? "rounded-lg" : "rounded-none",
@@ -105,129 +167,50 @@ export function ImageNodeView({
 
         {isEditable && selected && (
           <>
-            {/* Left & Right resize pills */}
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="向左調整圖片寬度"
-              onPointerDown={(e) => startResize(e, -1)}
-              className="absolute left-1.5 top-1/2 z-20 h-10 w-1.5 -translate-y-1/2 cursor-ew-resize rounded-full bg-orange-500/90 shadow-md ring-1 ring-white/80 transition-transform hover:scale-110"
-            />
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="向右調整圖片寬度"
-              onPointerDown={(e) => startResize(e, 1)}
-              className="absolute right-1.5 top-1/2 z-20 h-10 w-1.5 -translate-y-1/2 cursor-ew-resize rounded-full bg-orange-500/90 shadow-md ring-1 ring-white/80 transition-transform hover:scale-110"
-            />
+            {/* 看到的圓點小，能按的範圍有 44px；touch-none 避免手機把拖曳當成捲動 */}
+            {CORNERS.map(([name, direction, position]) => (
+              <div
+                key={name}
+                role="separator"
+                aria-label={`從${name}調整圖片大小`}
+                onPointerDown={(event) => startResize(event, direction)}
+                className={cn("absolute z-20 flex size-11 touch-none items-center justify-center", position)}
+              >
+                <span className="size-4 rounded-full border-[3px] border-orange-500 bg-white shadow" />
+              </div>
+            ))}
 
-            {/* Floating Image Toolbar anchored cleanly inside bottom edge so sticky header never clips it */}
-            <div
-              data-editor-floating
+            <Floating
+              toolbar="center"
+              getRect={() => containerRef.current?.getBoundingClientRect() ?? null}
               contentEditable={false}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-2.5 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto whitespace-nowrap rounded-xl border border-stone-200/80 bg-white/95 p-1 text-foreground shadow-lg backdrop-blur-xl no-scrollbar dark:border-white/15 dark:bg-[#14191C]/95"
+              onClick={(event) => event.stopPropagation()}
+              className="p-1"
             >
-              {WIDTH_PRESETS.map((preset) => (
-                <Button
-                  key={preset}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => updateAttributes({ width: preset })}
-                  className={cn(
-                    "h-7 rounded-lg px-2 font-mono text-[11px]",
-                    width === preset && "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-                  )}
-                >
-                  {preset}
-                </Button>
-              ))}
-              <div className="mx-0.5 h-4 w-px bg-border" />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="圖片靠左"
-                onClick={() => updateAttributes({ align: "left" })}
-                className={cn(
-                  "h-7 w-7 rounded-lg",
-                  align === "left" && "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-                )}
-              >
-                <AlignLeft className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="圖片置中"
-                onClick={() => updateAttributes({ align: "center" })}
-                className={cn(
-                  "h-7 w-7 rounded-lg",
-                  align === "center" && "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-                )}
-              >
-                <AlignCenter className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="圖片靠右"
-                onClick={() => updateAttributes({ align: "right" })}
-                className={cn(
-                  "h-7 w-7 rounded-lg",
-                  align === "right" && "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-                )}
-              >
-                <AlignRight className="size-3.5" />
-              </Button>
-              <div className="mx-0.5 h-4 w-px bg-border" />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="切換圓角"
-                title="切換圓角"
-                onClick={() => updateAttributes({ rounded: !rounded })}
-                className={cn(
-                  "h-7 w-7 rounded-lg",
-                  rounded && "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-                )}
-              >
-                <Square className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="切換陰影"
-                title="切換陰影"
-                onClick={() => updateAttributes({ shadow: !shadow })}
-                className={cn(
-                  "h-7 w-7 rounded-lg",
-                  shadow && "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-                )}
-              >
-                <Sparkles className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="刪除圖片"
-                title="刪除圖片"
-                onClick={() => deleteNode()}
-                className="h-7 w-7 rounded-lg text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            </div>
+              {noteOpen && (
+                <label className="block px-1 pb-1.5 pt-0.5 text-xs text-muted-foreground">
+                  圖片說明（匯出 Word 時會一起帶出）
+                  <input
+                    autoFocus
+                    defaultValue={alt}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => {
+                      event.stopPropagation();
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === "Escape") event.currentTarget.value = alt;
+                      if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+                    }}
+                    onBlur={(event) => {
+                      const next = event.currentTarget.value.trim();
+                      if (next !== alt) updateAttributes({ alt: next });
+                      setNoteOpen(false);
+                    }}
+                    className="mt-1 block h-9 w-full rounded-lg border border-stone-300 bg-transparent px-2.5 text-base text-foreground outline-none focus:border-orange-500 md:text-sm dark:border-white/20 max-md:h-11"
+                  />
+                </label>
+              )}
+              <ContextBar label="圖片工具" items={tools} />
+            </Floating>
           </>
         )}
       </div>
