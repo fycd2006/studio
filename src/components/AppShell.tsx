@@ -14,6 +14,7 @@ import { InAppBrowserBanner, ExternalBrowserRedirector } from "@/components/InAp
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import { useTranslation } from "@/lib/i18n-context";
 import { cn } from "@/lib/utils";
+import { dismissSplash } from "@/lib/splash";
 
 /** Routes that should NOT render the navbar */
 const AUTH_ROUTES = ["/login", "/signup"];
@@ -26,6 +27,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { isLoading: isAuthLoading } = useAuth();
   const pathname = usePathname();
   const isAuthPage = AUTH_ROUTES.some((r) => pathname.startsWith(r));
+
+  // 登入頁一掛上就能用；其他頁由 AppShellInternal 在資料載入後收掉啟動畫面
+  React.useEffect(() => {
+    if (isAuthPage) dismissSplash();
+  }, [isAuthPage]);
 
   // Auth pages get a clean, navbar-free shell
   if (isAuthPage) {
@@ -191,7 +197,12 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  if (isAuthLoading || planData.isLoading) {
+  const isBooting = isAuthLoading || planData.isLoading;
+  React.useEffect(() => {
+    if (!isBooting) dismissSplash();
+  }, [isBooting]);
+
+  if (isBooting) {
     return (
       <div className="h-screen w-full flex flex-col gap-4 items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] font-sans">
         <div className="relative">

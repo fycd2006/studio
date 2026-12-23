@@ -675,6 +675,20 @@
   opacity: 0.6;
 }
 
+/* 深色模式：補上面對照表沒有的情況——用名稱寫的黑色、白底，以及其他醒目底色（字固定用深色） */
+.dark .tiptap :is([style*="color: black"], [style*="color: windowtext"]):not([style*="background-color: black"]) {
+  color: inherit !important;
+}
+.dark .tiptap :is(
+  [style*="background-color: #fff"], [style*="background-color: #FFF"],
+  [style*="background-color: rgb(255, 255, 255)"], [style*="background-color: white"]
+) {
+  background-color: transparent !important;
+}
+.dark .tiptap mark {
+  color: #1c1917 !important;
+}
+
 /* Callout Block */
 .tiptap .editor-callout,
 .editor-callout {
@@ -694,6 +708,12 @@
   overflow-x: auto;
   margin: 0.75em 0;
   border-radius: 0.5rem;
+}
+/* 電腦編輯時，表格四周固定留位置給工具列和「＋」：不會蓋到字，點進表格時版面也不會跳 */
+@media screen and (min-width: 768px) {
+  .tiptap[contenteditable="true"] .tableWrapper {
+    margin: 3.25rem 1.5rem 1.75rem 0;
+  }
 }
 .tiptap table {
   border-collapse: collapse;
@@ -750,5 +770,113 @@
   cursor: col-resize;
 }
 
-
-
+/* ── 啟動畫面（AppSplash.tsx）：只在從主畫面開啟的 App 顯示 ── */
+.app-splash {
+  display: none;
+}
+@media (display-mode: standalone) {
+  .app-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #faf8f5;
+    color: #1f1b18;
+  }
+  .dark .app-splash {
+    background: #0b1012;
+    color: #f1efec;
+  }
+}
+html[data-splash="done"] .app-splash {
+  display: none;
+}
+.app-splash-logo {
+  width: 132px;
+  height: 132px;
+}
+.app-splash-name {
+  margin-top: 20px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.app-splash-slow {
+  position: absolute;
+  bottom: calc(15% + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 15px;
+  visibility: hidden;
+  animation: splash-show 0s 4s forwards;
+}
+.app-splash-slow a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+/* 收場：底色淡出，LOGO 移到畫面上接手的位置（位移由 splash.ts 設定） */
+html[data-splash="leaving"] .app-splash {
+  pointer-events: none;
+  background: transparent;
+  transition: background-color 0.3s ease-out;
+}
+html[data-splash="leaving"] .app-splash-name,
+html[data-splash="leaving"] .app-splash-slow {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+html[data-splash="leaving"] .app-splash-logo {
+  opacity: 0;
+  transition:
+    transform 0.3s cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 0.05s 0.3s;
+}
+/* 移動途中先藏住接手的那一個，免得同時看到兩個 LOGO */
+html[data-splash="leaving"] [data-splash-target] {
+  opacity: 0;
+}
+html[data-splash="done"] [data-splash-target] {
+  transition: opacity 0.08s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-splash .logo-disc,
+  .app-splash .logo-ring {
+    transform-origin: 911px 851px;
+    animation: splash-pop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  }
+  .app-splash .logo-ring {
+    animation-delay: 0.12s;
+  }
+  .app-splash .logo-part {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: splash-pop 0.36s 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.5) both;
+  }
+  .app-splash circle.logo-part {
+    animation-delay: 0.34s;
+  }
+  .app-splash path.logo-part {
+    animation-delay: 0.42s;
+  }
+  .app-splash g .logo-part {
+    animation-delay: 0.5s;
+  }
+}
+@keyframes splash-pop {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+@keyframes splash-show {
+  to {
+    visibility: visible;
+  }
+}

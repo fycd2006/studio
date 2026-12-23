@@ -151,12 +151,13 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
     button('字型 微軟正黑體').should('be.visible').click();
     cy.contains('button', /^Arial$/).click();
     cy.window().should((win) => expect(win.getSelection()?.toString()).to.eq('這段文字'));
-    button('置中對齊').should('have.attr', 'aria-pressed', 'true');
+    // 對齊收成一個下拉，按鈕名稱直接說出目前的對齊方式
+    button('對齊方式 置中對齊').should('be.visible');
     button('字級 18px').click();
     cy.contains('button', /^24px$/).click();
     cy.window().should((win) => expect(win.getSelection()?.toString()).to.eq('這段文字'));
     button('字級 24px').should('be.visible');
-    button('字色與醒目提示').click();
+    button('文字顏色').click();
     button('字色 #e11d48').click();
     cy.window().should((win) => expect(win.getSelection()?.toString()).to.eq('這段文字'));
     cy.dbDocsUntil<PlanDoc>('lessonPlans', (docs) => {
@@ -165,12 +166,16 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
     }, { reason: '三次工具列設定都應作用於同一段文字' });
   });
 
+  const tableTool = (name: string) =>
+    cy.get(`[role="toolbar"][aria-label="表格工具"] button[aria-label="${name}"]`);
+
   it('表格跳格、合併、分割與插入欄後維持格內文字', () => {
     cy.viewport(1400, 900);
     openEditor();
     cy.editorField('purpose').click().type('表格：{enter}');
     cy.get('button[aria-label="插入表格"]:visible').click();
-    cy.contains('button', /^2 × 2$/).click();
+    // 插入表格改成點格子選大小，格子上沒有文字，名稱在 aria-label
+    cy.get('button[aria-label="2 × 2"]:visible').click();
     cy.editorField('purpose').find('td').should('have.length', 4);
     cy.editorField('purpose').find('td').eq(0).click();
     cy.realPress('a');
@@ -178,15 +183,37 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
     cy.realPress('b');
     cy.editorField('purpose').find('td').eq(1).should('contain.text', 'b');
     cy.editorField('purpose').find('td').eq(0).click();
-    cy.get('button[aria-label="表格操作"]').click();
-    cy.contains('button', '合併右側儲存格').click();
+    tableTool('更多表格功能').click();
+    tableTool('合併右側儲存格').click();
     cy.editorField('purpose').find('td').eq(0).should('have.attr', 'colspan', '2').and('contain.text', 'b');
-    cy.get('button[aria-label="表格操作"]').click();
-    cy.contains('button', '分割儲存格').click();
+    tableTool('更多表格功能').click();
+    tableTool('分割儲存格').click();
     cy.editorField('purpose').find('td').should('have.length', 4);
-    cy.get('button[aria-label="表格操作"]').click();
-    cy.contains('button', '右方插入欄').click();
+    tableTool('右方插入欄').click();
     cy.editorField('purpose').find('td').should('have.length', 6);
+  });
+
+  it('插入流程表 → 標題寫好、游標在第一格；刪掉表格後復原一次就回來', () => {
+    cy.viewport(1400, 900);
+    openEditor();
+    cy.editorField('purpose').click().type('流程：{enter}');
+    cy.get('button[aria-label="插入表格"]:visible').click();
+    cy.contains('button', '流程表').click();
+    cy.editorField('purpose').find('th').should(($th) =>
+      expect($th.toArray().map((th) => th.textContent)).to.deep.eq(['時間', '內容', '帶領人', '備註']));
+    cy.realPress('9');
+    cy.editorField('purpose').find('td').eq(0).should('contain.text', '9');
+    // 新增列後不用再點一次，直接打字就在新的那一列
+    tableTool('下方插入列').click();
+    cy.realPress('n');
+    cy.editorField('purpose').find('tr').should('have.length', 5).eq(2).find('td').eq(0).should('contain.text', 'n');
+
+    tableTool('刪除表格').click();
+    cy.editorField('purpose').find('table').should('not.exist');
+    cy.get('button[aria-label="復原"]:visible').click();
+    cy.editorField('purpose').find('tr').should('have.length', 5).eq(2).find('td').eq(0).should('contain.text', 'n');
+    cy.dbDocsUntil<PlanDoc>('lessonPlans', (docs) => /帶領人/.test(planInDb(docs)?.purpose ?? ''),
+      { reason: '流程表應該存進資料庫' });
   });
 
 });

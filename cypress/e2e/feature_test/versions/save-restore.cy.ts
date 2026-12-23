@@ -360,6 +360,61 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     );
   });
 
+  it('打完字馬上離開，自動存的版本也要有最後幾個字（這條抓到真 bug）', () => {
+    // 🔒 真 bug，已修（PlanEditor.tsx 的卸載清理函式）：
+    //    父層的清理先於子層，自動存檔拍下內容時，編輯器還沒把 debounce 裡的字交出來，
+    //    所以教案本身是完整的，版本卻少了最後幾個字。
+    const tail = '最後幾個字';
+    const place = '臨時改到川堂';
+    openEditor();
+    typePurpose(V1);
+    saveNamedVersion('基準版');
+    closeSidebar();
+
+    cy.editorField('purpose').click();
+    // 打字和離開要在同一個瞬間發生；用 cy.click 會先讓欄位失焦並送出，就測不到了
+    cy.getByTestId('editor-back').then(($back) => {
+      const doc = $back[0].ownerDocument;
+      const input = doc.querySelector<HTMLInputElement>('input[data-testid="editor-field-location"], [data-testid="editor-field-location"] input');
+      expect(input, '地點欄位').to.not.equal(null);
+      const setValue = Object.getOwnPropertyDescriptor(doc.defaultView!.HTMLInputElement.prototype, 'value')!.set!;
+      setValue.call(input, place);
+      input!.dispatchEvent(new (doc.defaultView as Window & typeof globalThis).Event('input', { bubbles: true }));
+      const field = doc.querySelector('[data-testid="editor-field-purpose"] .tiptap') ?? doc.querySelector('[data-testid="editor-field-purpose"]');
+      (field as unknown as { editor: { commands: { insertContent(text: string): boolean } } }).editor.commands.insertContent(tail);
+      $back[0].click();
+    });
+    cy.location('pathname').should('eq', '/plans');
+
+    waitPurposeInDb(tail, '教案本身要有最後幾個字');
+    patchesUntil(1, '離開時要自動存一筆').then((patches) => {
+      const delta = String(patches[0].delta);
+      expect(delta, '版本要有內文的最後幾個字').to.include(tail);
+      expect(delta, '版本要有剛改的地點').to.include(place);
+    });
+  });
+
+  it('有核取清單的版本還原後，清單要原樣回來（這條抓到真 bug）', () => {
+    // 🔒 真 bug，已修（PlanEditor.tsx 的 getLiveDraft）：
+    //    手動存版本時複製的是畫面，連報讀用的「Task item checkbox for …」也存進去，
+    //    清單的 data-type 則不見了；一還原就把壞掉的內容寫回教案。
+    const list = '<ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" checked="checked"><span></span></label><div><p>場地已借用</p></div></li></ul>';
+    cy.task('db:patchDoc', { collection: 'lessonPlans', id: target(), data: { purpose: list } });
+    openEditor();
+    cy.editorField('purpose').should('contain.text', '場地已借用');
+    saveNamedVersion('核取版');
+    closeSidebar();
+    typePurpose(V3);
+    cy.dbDocsUntil<VersionDoc>('planVersions', (docs) => docs.some(({ name }) => name === '核取版'), {
+      reason: '手動存的版本要在',
+    }).then((docs) => restoreVersion(docs.find(({ name }) => name === '核取版')!.id));
+    cy.toastText().should('include', '已還原版本');
+    waitPurposeInDb('場地已借用', '還原後核取清單要回來').then((docs) => {
+      expect(purposeInDb(docs)).to.equal(list);
+    });
+    cy.editorField('purpose').find('input[type="checkbox"]').should('be.checked');
+  });
+
   // ── 3. 刪掉基準快照之後，歷史不可以跟著失效 ──────────────────
 
   it('把 patch 依賴的基準快照刪掉之後，那些自動存檔仍然還原得回來', () => {

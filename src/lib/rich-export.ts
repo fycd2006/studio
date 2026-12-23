@@ -20,6 +20,8 @@ interface RichParagraph {
   type: "paragraph";
   align: RichAlignment;
   runs: RichRun[];
+  /** 縮排，單位 px（編輯器一級是 36px）。 */
+  indent?: number;
   list?: { type: "bullet" | "number"; index: number; group: number; level: number };
 }
 export interface RichImage {
@@ -191,7 +193,11 @@ export function parseRichBlocks(html?: string | null): RichBlock[] {
         }
       } else if (blockTags.has(tag) || align !== alignment) {
         emit();
-        blocks.push(...collect(node.childNodes, nextStyle, align));
+        const nested = collect(node.childNodes, nextStyle, align);
+        const margin = /^(\d+(?:\.\d+)?)(px|pt)$/.exec(css.get("margin-left") ?? "");
+        const indent = margin ? Math.min(288, Number(margin[1]) * (margin[2] === "pt" ? 4 / 3 : 1)) : 0;
+        if (indent) for (const block of nested) if (block.type === "paragraph") block.indent = (block.indent ?? 0) + indent;
+        blocks.push(...nested);
       } else {
         node.childNodes.forEach((child) => walk(child, nextStyle));
       }

@@ -129,7 +129,7 @@ describe('教案編輯器：欄位持久化 (admin)', () => {
       cy.getByTestId('editor-title-input', { timeout: 20000 }).should('be.visible');
       cy.editorField('purpose').should('contain.text', typed.purpose);
       cy.editorField('process').should('contain.text', typed.process);
-      cy.editorField('location').should('contain.text', typed.location);
+      cy.editorField('location').should('have.value', typed.location);
     });
   });
 
@@ -208,6 +208,40 @@ describe('教案編輯器：欄位持久化 (admin)', () => {
       (docs) => planInDb(docs, target())?.scheduledName === '大地遊戲',
       { reason: '換回大地遊戲也要寫進資料庫' },
     );
+  });
+
+  it('別人同時在改另一份教案時，連續打字一個字都不能掉（這條抓到真 bug）', () => {
+    // 🔒 真 bug，已修（src/lib/plan-sync.ts）：
+    //    lessonPlans 整個集合一起訂閱，別份教案一變，編輯器也會收到新的 plan。
+    //    帶著舊內容的 plan 會先蓋掉剛打的字，幾十毫秒後才恢復，中間按的鍵就不見了。
+    //
+    // ⚠️ 只驗最後的文字抓不到：按鍵沒剛好落在那幾十毫秒就會通過（實測在有 bug 的版本是綠的）。
+    //    所以直接監看畫面 —— 這裡只會一直加字，文字變短就是被蓋掉了。
+    const text = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳';
+
+    openEditor(target());
+    const rollbacks: string[] = [];
+    cy.editorField('content')
+      .click()
+      .then(($field) => {
+        const el = $field[0];
+        let longest = 0;
+        new MutationObserver(() => {
+          const now = el.textContent ?? '';
+          if (now.length < longest) rollbacks.push(now);
+          longest = Math.max(longest, now.length);
+        }).observe(el, { childList: true, characterData: true, subtree: true });
+      });
+    cy.task('db:keepTouchingPlan', { id: other(), durationMs: 10000 });
+    cy.editorField('content').type(text, { delay: 460 });
+
+    cy.dbDocsUntil<PlanDoc>(
+      'lessonPlans',
+      (docs) => (planInDb(docs, target())?.content ?? '').includes(text),
+      { reason: '打的每個字都要照順序存進去' },
+    );
+    cy.editorField('content').should('have.text', text);
+    cy.then(() => expect(rollbacks, '打字途中畫面上的字不該倒退').to.deep.equal([]));
   });
 
   it('打完字立刻按「返回」離開，內容不該掉（這條抓到真 bug）', () => {

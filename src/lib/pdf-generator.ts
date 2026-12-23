@@ -243,7 +243,7 @@ export async function generatePlanPdfBuffer(plan: LessonPlan): Promise<Buffer> {
     };
 
     const renderParagraph = (block: Extract<ReturnType<typeof parseRichBlocks>[number], { type: "paragraph" }>) => {
-      const indent = block.list ? Math.min(8, block.list.level) * 12 + 12 : 0;
+      const indent = block.list ? Math.min(8, block.list.level) * 12 + 12 : Math.min(CONTENT_WIDTH / 2, (block.indent ?? 0) * 0.75);
       const x = MARGIN_LEFT + indent;
       const width = CONTENT_WIDTH - indent;
       const prefix = block.list?.type === "bullet" ? "• " : block.list ? block.list.index + ". " : "";

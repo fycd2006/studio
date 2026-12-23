@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { TextStyleKit } from "@tiptap/extension-text-style";
@@ -10,18 +9,13 @@ import TextAlign from "@tiptap/extension-text-align";
 import { TableKit } from "@tiptap/extension-table";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
-import {
-  ArrowDownToLine,
-  ArrowRightToLine,
-  Columns2,
-  Grid,
-  Merge,
-  Split,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { closeHistory } from "@tiptap/pm/history";
+import { Slice } from "@tiptap/pm/model";
+import { NodeSelection } from "@tiptap/pm/state";
+import { createDocument, type Editor } from "@tiptap/core";
+import { Upload } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { parseEditorHtml } from "@/lib/editor-html";
+import { cleanPastedHtml } from "@/lib/editor-paste";
 import { maxEmbeddedImageBytes, prepareClipboardImage, utf8Length } from "@/lib/editor-image";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,11 +27,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useActiveEditor } from "./editor/editor-context";
-import { Callout, CustomImage, mergeCellRight, normalizeLegacyHtml } from "./editor/extensions";
-import { EditorBubbleMenu } from "./editor/EditorBubbleMenu";
+import { DocsBehavior, OPEN_IMAGE, openLinkAt, READ_PENDING_HTML, type PendingHtml } from "./editor/docs-behavior";
+import { Callout, CustomImage, normalizeLegacyHtml } from "./editor/extensions";
+import { LinkTools } from "./editor/LinkTools";
 import { SlashCommandMenu } from "./editor/SlashCommandMenu";
+import { TableContextMenu, TableToolbar } from "./editor/TableTools";
 
 const EMPTY_HTML_RE = /^(?:<p>(?:\s|<br\s*\/?>)*<\/p>|<div>(?:\s|<br\s*\/?>)*<\/div>)*$/i;
 
@@ -45,17 +40,38 @@ function normalizeEmptyHtml(html: string): string {
   return EMPTY_HTML_RE.test(html.trim()) ? "" : html;
 }
 
+/**
+ * 套用別人改的內容：只換掉不一樣的那一段，游標留在原位；
+ * 也不進復原紀錄，否則我按 Ctrl+Z 會把別人寫的退掉。
+ */
+function applyRemoteContent(editor: Editor, html: string) {
+  const { state, view } = editor;
+  const next = createDocument(html, state.schema);
+  const start = state.doc.content.findDiffStart(next.content);
+  const end = state.doc.content.findDiffEnd(next.content);
+  if (start === null || !end) return;
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  let tr = state.tr;
+  try {
+    tr.replace(start, end.a + overlap, next.slice(start, end.b + overlap));
+  } catch {
+    tr = state.tr;
+  }
+  if (!tr.doc.eq(next)) tr = state.tr.replaceWith(0, state.doc.content.size, next.content);
+  view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true));
+}
+
 interface O2RichEditorProps {
   label?: string;
   value: string;
   onChange: (value: string) => void;
+  /** 每次修改都立刻通知（onChange 會等停手才送），用來顯示「儲存中」。 */
+  onDirty?: () => void;
   onFocus?: () => void;
   onBlur?: () => void;
   placeholder?: string;
   minHeight?: string;
   readOnly?: boolean;
-  simplified?: boolean;
-  hideToolbar?: boolean;
   getPasteBudget?: () => number;
   fieldName?: string;
 }
@@ -64,41 +80,38 @@ export function O2RichEditor({
   label,
   value,
   onChange,
+  onDirty,
   onFocus: onFocusProp,
   onBlur: onBlurProp,
   placeholder,
   minHeight = "140px",
   readOnly = false,
-  simplified = false,
   getPasteBudget,
   fieldName,
 }: O2RichEditorProps) {
   const { toast } = useToast();
-  const { setActiveEditor, registerEditor } = useActiveEditor();
-  const fallbackId = useId();
-  const registrationKey = fieldName || fallbackId;
+  const { setActiveEditor, registerEditor, undo, redo } = useActiveEditor();
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isFocused, setIsFocused] = useState(false);
-  const [tableMenuPos, setTableMenuPos] = useState<{ top: number; left: number } | null>(null);
-  const [tableActionsOpen, setTableActionsOpen] = useState(false);
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
-  const isInternalChange = useRef(false);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestHtmlRef = useRef<string | null>(null);
   const onChangeRef = useRef(onChange);
   const readOnlyRef = useRef(readOnly);
   const getPasteBudgetRef = useRef(getPasteBudget);
+  const onDirtyRef = useRef(onDirty);
 
   useEffect(() => {
     onChangeRef.current = onChange;
     readOnlyRef.current = readOnly;
     getPasteBudgetRef.current = getPasteBudget;
-  }, [onChange, readOnly, getPasteBudget]);
+    onDirtyRef.current = onDirty;
+  }, [onChange, readOnly, getPasteBudget, onDirty]);
 
   const flushPendingInput = useCallback(() => {
     if (!debounceTimer.current) return;
@@ -106,7 +119,6 @@ export function O2RichEditor({
     debounceTimer.current = null;
     const html = latestHtmlRef.current;
     if (html === null) return;
-    isInternalChange.current = true;
     onChangeRef.current(html);
   }, []);
 
@@ -126,14 +138,28 @@ export function O2RichEditor({
 
   const insertImageFileWithView = useCallback(
     async (file: File, view: NonNullable<ReturnType<typeof useEditor>>["view"], insertPos?: number) => {
-      const budget =
-        getPasteBudgetRef.current?.() ?? Math.max(0, 900_000 - utf8Length(view.dom.innerHTML));
+      const { selection } = view.state;
+      const replaced = insertPos === undefined && selection instanceof NodeSelection && selection.node.type.name === "image"
+        ? selection : null;
+      // 換掉的那張會空出位置，可以算進來
+      const budget = utf8Length(String(replaced?.node.attrs.src ?? "")) +
+        (getPasteBudgetRef.current?.() ?? Math.max(0, 900_000 - utf8Length(view.dom.innerHTML)));
       const compressed = await prepareClipboardImage(
         file,
         Math.min(maxEmbeddedImageBytes, Math.max(0, budget - 512)),
       );
       if (utf8Length(compressed.src) > budget) {
         throw new Error("Exceeds document size");
+      }
+      const old = replaced && view.state.doc.nodeAt(replaced.from);
+      if (replaced && old?.type.name === "image") {
+        // 替換時保留大小、位置和自己寫的說明；說明只是舊檔名的話才換掉
+        const alt = String(old.attrs.alt ?? "");
+        const tr = view.state.tr.setNodeMarkup(replaced.from, undefined, {
+          ...old.attrs, src: compressed.src, alt: !alt || /\.\w{3,4}$/.test(alt) ? file.name || "圖片" : alt,
+        });
+        view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, replaced.from)));
+        return;
       }
       const node = view.state.schema.nodes.image?.create({
         src: compressed.src,
@@ -151,15 +177,19 @@ export function O2RichEditor({
     [],
   );
 
+  const editorRef = useRef<Editor | null>(null);
   const editor = useEditor({
     immediatelyRender: false,
     editable: !readOnly,
     content: normalizeLegacyHtml(value || ""),
     extensions: [
+      DocsBehavior.configure({ onUndo: undo, onRedo: redo }),
       StarterKit.configure({
+        undoRedo: { depth: 500 },
         heading: { levels: [1, 2, 3] },
         link: {
           openOnClick: false,
+          defaultProtocol: "https",
           HTMLAttributes: {
             class: "text-orange-600 dark:text-amber-400 underline underline-offset-2 hover:opacity-80",
             target: "_blank",
@@ -181,7 +211,7 @@ export function O2RichEditor({
       TaskList,
       TaskItem.configure({ nested: true }),
       Placeholder.configure({
-        placeholder: placeholder || (simplified ? "輸入內容…" : "輸入內容，或輸入 / 開啟區塊選單…"),
+        placeholder: placeholder || "輸入內容，或輸入 @ 插入表格、清單…",
       }),
       CustomImage.configure({
         allowBase64: true,
@@ -217,84 +247,97 @@ export function O2RichEditor({
         })();
         return true;
       },
+      handleClick: (_view, pos, event) => {
+        const link = event.target instanceof Element && event.target.closest("a[href]");
+        if (!link || !(event.ctrlKey || event.metaKey) || !editorRef.current) return false;
+        return openLinkAt(editorRef.current, pos);
+      },
+      transformPastedHTML: (html) => cleanPastedHtml(normalizeLegacyHtml(html)),
+      // 貼到空行時，連段落的對齊與縮排一起帶過來；貼在文字中間才只併入文字
+      transformPasted: (slice, view) => {
+        const { $from, empty } = view.state.selection;
+        const first = slice.content.firstChild;
+        const styled = first?.type.name === "paragraph" && (first.attrs.textAlign || first.attrs.indent);
+        if (!styled || !slice.openStart || !empty || $from.parent.content.size || $from.parent.type.name !== "paragraph") return slice;
+        return new Slice(slice.content, 0, slice.content.childCount === 1 ? 0 : slice.openEnd);
+      },
       handlePaste: (view, event) => {
-        if (readOnlyRef.current) {
-          event.preventDefault();
-          return true;
-        }
         const clipboardData = event.clipboardData;
-        if (!clipboardData) return false;
-
-        const file =
-          Array.from(clipboardData.files).find((item) => item.type.startsWith("image/")) ??
-          Array.from(clipboardData.items)
-            .find((item) => item.type.startsWith("image/"))
-            ?.getAsFile();
+        if (readOnlyRef.current || !clipboardData) return false;
         const html = clipboardData.getData("text/html");
-
-        if (!file && !html) return false;
-
-        event.preventDefault();
+        const file = Array.from(clipboardData.files).find((item) => item.type.startsWith("image/"));
         const budget = () =>
           getPasteBudgetRef.current?.() ?? Math.max(0, 900_000 - utf8Length(view.dom.innerHTML));
+        const fail = () => toast({
+          title: "無法貼上內容",
+          description: "請縮小圖片或減少貼上的內容後再試一次。",
+          variant: "destructive",
+        });
 
-        void (async () => {
-          try {
-            if (file) {
-              await insertImageFileWithView(file, view);
-              return;
+        // 貼上自成一步，復原時不會連前面打的字一起退掉
+        view.dispatch(closeHistory(view.state.tr));
+
+        // Word、Excel 複製時會附一張截圖，有文字或表格就以內容為準
+        if (file && !/<table|>[^<]*[^\s<][^<]*</i.test(html.replace(/<style[\s\S]*?<\/style>/gi, ""))) {
+          event.preventDefault();
+          insertImageFileWithView(file, view).catch(fail);
+          return true;
+        }
+        if (!html) return false;
+
+        const cleaned = cleanPastedHtml(normalizeLegacyHtml(html));
+        const internal = cleaned.includes("data-pm-slice");
+        if (!internal && cleaned.includes("data:image/")) {
+          event.preventDefault();
+          void (async () => {
+            try {
+              const template = document.createElement("template");
+              template.innerHTML = cleaned;
+              const embedded = Array.from(template.content.querySelectorAll<HTMLImageElement>("img[src^='data:']"));
+              for (const image of embedded) {
+                const source = await (await fetch(image.src)).blob();
+                const compressed = await prepareClipboardImage(
+                  source,
+                  Math.min(maxEmbeddedImageBytes, Math.floor(Math.max(0, budget() - 512) / embedded.length)),
+                );
+                image.src = compressed.src;
+                image.width = compressed.width;
+                image.height = compressed.height;
+                image.style.height = "auto";
+              }
+              if (utf8Length(template.innerHTML) > budget()) throw new Error("Clipboard content exceeds available document size");
+              view.focus();
+              view.pasteHTML(template.innerHTML);
+            } catch {
+              fail();
             }
-
-            const cleanedHtml = normalizeLegacyHtml(html);
-            const template = parseEditorHtml(cleanedHtml);
-            const embedded = Array.from(
-              template.content.querySelectorAll<HTMLImageElement>("img[src^='data:']"),
-            );
-            for (const image of embedded) {
-              const source = await (await fetch(image.src)).blob();
-              const compressed = await prepareClipboardImage(
-                source,
-                Math.min(maxEmbeddedImageBytes, Math.floor(Math.max(0, budget() - 512) / embedded.length)),
-              );
-              image.src = compressed.src;
-              image.width = compressed.width;
-              image.height = compressed.height;
-              image.style.height = "auto";
-            }
-
-            if (utf8Length(template.innerHTML) > budget()) {
-              throw new Error("Clipboard content exceeds available document size");
-            }
-
-            const sanitized = template.innerHTML;
-            editor?.chain().focus().insertContent(sanitized).run();
-          } catch {
-            toast({
-              title: "無法貼上內容",
-              description: "請縮小圖片或減少貼上的內容後再試一次。",
-              variant: "destructive",
-            });
-          }
-        })();
-
-        return true;
+          })();
+          return true;
+        }
+        if (utf8Length(cleaned) > budget()) {
+          event.preventDefault();
+          fail();
+          return true;
+        }
+        return false;
       },
     },
-    onUpdate: ({ editor: currentEditor }) => {
-      if (readOnlyRef.current) return;
+    onUpdate: ({ editor: currentEditor, transaction }) => {
+      // 內容以表格或清單結尾時，光是點進來就會自動補一個空段落；使用者沒改東西就不寫入
+      if (readOnlyRef.current || !transaction.docChanged) return;
+      onDirtyRef.current?.();
       const html = normalizeEmptyHtml(currentEditor.getHTML());
       latestHtmlRef.current = html;
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
       debounceTimer.current = setTimeout(() => {
         debounceTimer.current = null;
-        isInternalChange.current = true;
         onChangeRef.current(html);
       }, 350);
     },
     onFocus: ({ editor: currentEditor }) => {
       if (readOnlyRef.current) return;
       setIsFocused(true);
-      setActiveEditor(currentEditor, fieldName ?? null);
+      setActiveEditor(currentEditor);
       onFocusProp?.();
     },
     onBlur: ({ event }) => {
@@ -316,13 +359,23 @@ export function O2RichEditor({
 
   useEffect(() => {
     if (!editor) return;
-    registerEditor(registrationKey, editor, () =>
-      getPasteBudgetRef.current?.() ?? Math.max(0, 900_000 - utf8Length(editor.view.dom.innerHTML)),
-    );
-    return () => {
-      registerEditor(registrationKey, null);
+    editorRef.current = editor;
+    const openImageDialog = () => setIsImageModalOpen(true);
+    const dom = editor.view.dom;
+    const readPendingHtml = (event: Event) => {
+      if (debounceTimer.current && latestHtmlRef.current !== null) {
+        (event as CustomEvent<PendingHtml>).detail.html = latestHtmlRef.current;
+      }
     };
-  }, [editor, registrationKey, registerEditor]);
+    dom.addEventListener(OPEN_IMAGE, openImageDialog);
+    dom.addEventListener(READ_PENDING_HTML, readPendingHtml);
+    const unregister = registerEditor(editor);
+    return () => {
+      dom.removeEventListener(OPEN_IMAGE, openImageDialog);
+      dom.removeEventListener(READ_PENDING_HTML, readPendingHtml);
+      unregister();
+    };
+  }, [editor, registerEditor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -334,78 +387,17 @@ export function O2RichEditor({
   // Sync external value changes without firing onUpdate loops
   useEffect(() => {
     if (!editor) return;
-    if (isInternalChange.current) {
-      isInternalChange.current = false;
-      return;
-    }
+    // 還有沒送出的字：這時套用外部內容會把它們蓋掉。計時器到了就會送出目前內容。
+    if (debounceTimer.current) return;
+    // 編輯器裡已經是這份內容（自己送出去又繞回來的），不重設以免游標跳走
+    if (value === latestHtmlRef.current) return;
     const nextContent = normalizeLegacyHtml(value || "");
     const currentHtml = normalizeEmptyHtml(editor.getHTML());
     if (currentHtml !== normalizeEmptyHtml(nextContent)) {
-      editor.commands.setContent(nextContent || "", { emitUpdate: false });
+      applyRemoteContent(editor, nextContent);
       latestHtmlRef.current = normalizeEmptyHtml(nextContent);
     }
   }, [editor, value]);
-
-  // Track active table bounds for the portaled Table Floating Toolbar
-  useEffect(() => {
-    if (!editor) return;
-
-    const updateTableOverlay = () => {
-      if (!editor.isEditable || !editor.isActive("table")) {
-        if (!tableActionsOpen) {
-          setTableMenuPos((prev) => (prev === null ? prev : null));
-        }
-        return;
-      }
-      const sel = window.getSelection();
-      const anchor = sel?.anchorNode;
-      const el = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
-      const cell = el?.closest<HTMLTableCellElement>("td, th");
-      const table = cell?.closest<HTMLTableElement>("table");
-      if (!cell || !table || !editor.view.dom.contains(cell)) {
-        if (!tableActionsOpen) {
-          setTableMenuPos((prev) => (prev === null ? prev : null));
-        }
-        return;
-      }
-      const rect = table.getBoundingClientRect();
-      const topLimit = window.innerWidth >= 768 ? 96 : 54;
-      const top = Math.round(Math.max(topLimit, rect.top - 40));
-      const left = Math.round(Math.max(12, Math.min(window.innerWidth - 310, rect.left)));
-      const visible = rect.bottom > topLimit + 10 && rect.top < window.innerHeight - 60;
-      const nextPos = visible ? { top, left } : null;
-
-      setTableMenuPos((prev) => {
-        if (!prev && !nextPos) return prev;
-        if (prev && nextPos && prev.top === nextPos.top && prev.left === nextPos.left) {
-          return prev;
-        }
-        return nextPos;
-      });
-    };
-
-    const handleTransaction = ({
-      transaction,
-    }: {
-      transaction: { docChanged: boolean; selectionSet: boolean };
-    }) => {
-      if (transaction.docChanged || transaction.selectionSet) {
-        updateTableOverlay();
-      }
-    };
-
-    editor.on("selectionUpdate", updateTableOverlay);
-    editor.on("transaction", handleTransaction);
-    window.addEventListener("scroll", updateTableOverlay, true);
-    window.addEventListener("resize", updateTableOverlay);
-
-    return () => {
-      editor.off("selectionUpdate", updateTableOverlay);
-      editor.off("transaction", handleTransaction);
-      window.removeEventListener("scroll", updateTableOverlay, true);
-      window.removeEventListener("resize", updateTableOverlay);
-    };
-  }, [editor, tableActionsOpen]);
 
   const handleInsertImageUrl = (e: React.FormEvent) => {
     e.preventDefault();
@@ -415,11 +407,12 @@ export function O2RichEditor({
     try {
       const resolved = new URL(raw, window.location.href);
       if (!["https:", "http:"].includes(resolved.protocol)) return;
-      editor
-        .chain()
-        .focus()
-        .setImage({ src: resolved.href, alt: "", width: "75%", align: "center" } as never)
-        .run();
+      if (editor.isActive("image")) editor.chain().focus().updateAttributes("image", { src: resolved.href }).run();
+      else {
+        editor.chain().focus()
+          .setImage({ src: resolved.href, alt: "", width: "75%", align: "center" } as never)
+          .run();
+      }
       setImageUrlInput("");
       setIsImageModalOpen(false);
     } catch {
@@ -469,13 +462,12 @@ export function O2RichEditor({
       >
         <EditorContent editor={editor} />
 
-        {!readOnly && !simplified && (
+        {!readOnly && editor && (
           <>
-            <EditorBubbleMenu editor={editor} />
-            <SlashCommandMenu
-              editor={editor}
-              onInsertImage={() => setIsImageModalOpen(true)}
-            />
+            <LinkTools editor={editor} />
+            <SlashCommandMenu editor={editor} />
+            <TableToolbar editor={editor} />
+            <TableContextMenu editor={editor} />
           </>
         )}
 
@@ -486,9 +478,9 @@ export function O2RichEditor({
             className="max-w-sm rounded-2xl border-stone-200/80 bg-white/95 backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
           >
             <DialogHeader>
-              <DialogTitle className="text-base">插入圖片</DialogTitle>
+              <DialogTitle className="text-base">{editor?.isActive("image") ? "替換圖片" : "插入圖片"}</DialogTitle>
               <DialogDescription className="text-xs">
-                選擇本機照片自動壓縮插入，或貼上公開圖片網址。
+                圖片會自動壓縮後存進教案。也可以直接把圖片貼到內文。
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 pt-1">
@@ -507,7 +499,7 @@ export function O2RichEditor({
                 className="h-10 w-full gap-2 rounded-xl border-dashed border-orange-500/45 bg-orange-500/5 text-xs font-medium text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
               >
                 <Upload className="size-4" aria-hidden="true" />
-                {isUploadingImage ? "正在壓縮處理圖片…" : "從裝置選擇圖片上傳"}
+                {isUploadingImage ? "正在壓縮處理圖片…" : "從裝置選擇圖片"}
               </Button>
 
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -520,221 +512,19 @@ export function O2RichEditor({
                 <Input
                   type="url"
                   required
+                  aria-label="圖片網址"
                   placeholder="https://example.com/image.jpg"
                   value={imageUrlInput}
                   onChange={(e) => setImageUrlInput(e.target.value)}
                   className="h-9 text-xs"
                 />
                 <Button type="submit" size="sm" className="h-9 shrink-0 px-3 text-xs">
-                  插入
+                  {editor?.isActive("image") ? "替換" : "插入"}
                 </Button>
               </form>
             </div>
           </DialogContent>
         </Dialog>
-
-        {/* Portaled Floating Table Toolbar */}
-        {tableMenuPos &&
-          !readOnly &&
-          editor &&
-          typeof document !== "undefined" &&
-          createPortal(
-            <div
-              data-editor-floating
-              data-editor-format-control=""
-              style={{ top: tableMenuPos.top, left: tableMenuPos.left }}
-              onMouseDown={(e) => e.preventDefault()}
-              className="fixed z-[110] flex items-center gap-0.5 rounded-xl border border-stone-200/90 bg-white/95 p-1 text-foreground shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                title="下方插入列"
-                onClick={() => editor.chain().focus().addRowAfter().run()}
-                className="h-7 gap-1 rounded-lg px-2 text-[11px]"
-              >
-                <ArrowDownToLine className="size-3.5 text-orange-500" />
-                <span>+列</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                title="右方插入欄"
-                onClick={() => editor.chain().focus().addColumnAfter().run()}
-                className="h-7 gap-1 rounded-lg px-2 text-[11px]"
-              >
-                <ArrowRightToLine className="size-3.5 text-orange-500" />
-                <span>+欄</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="合併右側儲存格"
-                onClick={() => mergeCellRight(editor)}
-                className="h-7 w-7 rounded-lg"
-              >
-                <Merge className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="分割儲存格"
-                onClick={() => editor.chain().focus().splitCell().run()}
-                className="h-7 w-7 rounded-lg"
-              >
-                <Split className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="刪除表格"
-                onClick={() => editor.chain().focus().deleteTable().run()}
-                className="h-7 w-7 rounded-lg text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-
-              <div className="mx-0.5 h-4 w-px bg-border" />
-
-              <Popover open={tableActionsOpen} onOpenChange={setTableActionsOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="表格操作"
-                    title="更多表格操作"
-                    className="h-7 gap-1 rounded-lg px-2 text-[11px] font-medium"
-                  >
-                    <Grid className="size-3.5 text-orange-600 dark:text-orange-400" />
-                    <Columns2 className="size-3 text-muted-foreground" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  data-editor-format-control=""
-                  align="start"
-                  className="z-[125] grid w-44 gap-0.5 rounded-xl border border-stone-200/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs"
-                    onClick={() => {
-                      editor.chain().focus().addRowBefore().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    上方插入列
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs"
-                    onClick={() => {
-                      editor.chain().focus().addRowAfter().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    下方插入列
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs"
-                    onClick={() => {
-                      editor.chain().focus().addColumnBefore().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    左方插入欄
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs"
-                    onClick={() => {
-                      editor.chain().focus().addColumnAfter().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    右方插入欄
-                  </Button>
-                  <div className="my-0.5 h-px bg-border" />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs"
-                    onClick={() => {
-                      mergeCellRight(editor);
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    合併右側儲存格
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs"
-                    onClick={() => {
-                      editor.chain().focus().splitCell().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    分割儲存格
-                  </Button>
-                  <div className="my-0.5 h-px bg-border" />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-                    onClick={() => {
-                      editor.chain().focus().deleteRow().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    刪除目前列
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-                    onClick={() => {
-                      editor.chain().focus().deleteColumn().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    刪除目前欄
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 justify-start text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-                    onClick={() => {
-                      editor.chain().focus().deleteTable().run();
-                      setTableActionsOpen(false);
-                    }}
-                  >
-                    刪除表格
-                  </Button>
-                </PopoverContent>
-              </Popover>
-            </div>,
-            document.body,
-          )}
       </div>
     </div>
   );

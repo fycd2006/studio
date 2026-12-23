@@ -234,7 +234,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           {/* Left: Brand LOGO & Title */}
           <div className="pointer-events-auto">
             <Link href="/" className="flex items-center gap-3 group btn-tactile">
-              <div className="relative w-8 h-8 rounded-full overflow-hidden bg-white/80 dark:bg-white/10 p-0.5 border border-hairline-light shadow-sm flex-shrink-0 transition-transform group-hover:scale-105">
+              <div data-splash-target className="relative w-8 h-8 rounded-full overflow-hidden bg-white/80 dark:bg-white/10 p-0.5 border border-hairline-light shadow-sm flex-shrink-0 transition-transform group-hover:scale-105">
                 <Image
                   src="/NTUTCDlogo.png"
                   alt="NTUTCDlogo"

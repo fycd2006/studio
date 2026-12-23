@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { AccountLogin } from "@/components/AccountLogin";
-import { Tent, Facebook, Instagram } from "lucide-react";
+import { LogoMark } from "@/components/LogoMark";
+import { Facebook, Instagram } from "lucide-react";
 
 const FALLBACK_IMAGES = [
  "https://images.unsplash.com/photo-1504280395970-822064719f78?auto=format&fit=crop&w=1200&q=80",
@@ -158,8 +159,8 @@ export default function LoginPage() {
         className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-8"
       >
         <div className="mb-6 flex flex-col items-center">
-          <div className="w-16 h-16 rounded-lg bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-white mb-3 shadow-lg">
-            <Tent className="h-8 w-8 text-orange-400" strokeWidth={1.5} />
+          <div data-splash-target className="mb-3 h-16 w-16">
+            <LogoMark id="login-logo" />
           </div>
           <span className="text-[10px] font-mono tracking-widest uppercase text-white/60 mb-1">
             // VOLUNTEER IDENTITY ACCESS //

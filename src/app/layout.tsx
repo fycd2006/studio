@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { AppProviders } from '@/components/AppProviders';
+import { AppSplash } from '@/components/AppSplash';
 import { FeedbackDiagnostics } from '@/components/FeedbackDiagnostics';
 import Script from 'next/script';
 import { Inter, Space_Grotesk, Fira_Code, Fira_Sans } from 'next/font/google';
@@ -66,6 +67,7 @@ export default function RootLayout({
  <link rel="apple-touch-icon" href="/logo.png" />
  </head>
  <body className={`${inter.variable} ${spaceGrotesk.variable} ${firaCode.variable} ${firaSans.variable} font-body antialiased`} suppressHydrationWarning>
+ <AppSplash />
  <ThemeProvider>
  <FeedbackDiagnostics />
  <AppProviders>{children}</AppProviders>

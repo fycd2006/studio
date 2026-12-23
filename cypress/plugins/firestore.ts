@@ -111,6 +111,26 @@ export async function patchDoc(
   return { ok: true };
 }
 
+/**
+ * 在背景持續改一份教案的 updatedAt，模擬「別人同時在編輯另一份教案」。
+ * 立刻回傳，時間到自己停，這樣測試才能同時打字。
+ */
+export function keepTouchingPlan(
+  env: FirestoreEnv,
+  args: { id: string; durationMs: number },
+): { ok: true } {
+  const ref = ensureDb(env).collection('lessonPlans').doc(args.id);
+  const deadline = Date.now() + args.durationMs;
+  void (async () => {
+    while (Date.now() < deadline) {
+      // 用 update 不用 set：測試提早結束、資料已清掉時會失敗並停下，不會把文件寫回來
+      await ref.update({ updatedAt: Date.now() });
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  })().catch(() => undefined);
+  return { ok: true };
+}
+
 // ─────────────────────────────────────────────────────────────
 // scenario：一次把這支 spec 需要的東西全部建齊
 //
