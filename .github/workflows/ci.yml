@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # 這裡只做靜態檢查，不需要下載 Cypress 執行檔
+      CYPRESS_INSTALL_BINARY: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # next-env.d.ts 與 .next/types 不進版控，全新 checkout 要先產生
+      - name: Generate Next.js types
+        run: npx next typegen
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # 型別檢查失敗時仍跑 lint，一次看到全部問題
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: npm run lint
