@@ -4,14 +4,23 @@ import { usePlans } from "@/hooks/use-plans";
 import { useParams, useRouter } from "next/navigation";
 import { PlanEditor } from "@/components/PlanEditor";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, FileQuestion } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, FileQuestion, Lock, RotateCw, WifiOff } from "lucide-react";
+import { useEffect } from "react";
 import { LogoLoader } from "@/components/LogoLoader";
-import { doc, getDoc, runTransaction } from "firebase/firestore";
+import { doc, runTransaction } from "firebase/firestore";
 import { useFirestore } from "@/firebase";
 import { useAuth } from "@/lib/auth-context";
+import { usePlanLink, type PlanLinkProblem } from "@/hooks/use-plan-link";
 import { readPlanPersonnel, resolveAssigneeWithNickname } from "@/lib/plan-personnel";
 import type { LessonPlan } from "@/types/plan";
+
+const PROBLEMS: Record<PlanLinkProblem, { icon: typeof Lock; title: string; description: string }> = {
+  "not-found": { icon: FileQuestion, title: "找不到這份教案", description: "教案可能已經被刪除，或連結不完整。" },
+  locked: { icon: Lock, title: "這個營隊已鎖定", description: "這份教案所屬的營隊目前不開放查看，需要的話請聯絡管理員。" },
+  offline: { icon: WifiOff, title: "目前連不上網路", description: "這台裝置還沒存過這份教案，連上網路後就能打開。" },
+};
+
+const ACTION_CLASS = "inline-flex items-center gap-2 min-h-11 px-5 py-2.5 rounded-md text-xs font-mono font-medium uppercase tracking-wider text-foreground bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/10 border border-stone-200/90 dark:border-white/15 transition-all shadow-xs cursor-pointer";
 
 export default function PlanEditorPage() {
  const { id } = useParams() as { id: string };
@@ -20,7 +29,6 @@ export default function PlanEditorPage() {
  const { memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
  
  const { 
- plans, 
  groups,
  updatePlan, 
  setActivePlanId, 
@@ -34,7 +42,7 @@ export default function PlanEditorPage() {
  activityTypes
  } = usePlans();
 
- const plan = plans.find(p => p.id === id);
+ const { plan, problem } = usePlanLink(id);
 
  // Sync active plan ID when entering this route directly
  useEffect(() => {
@@ -64,43 +72,28 @@ export default function PlanEditorPage() {
    }).catch(error => console.warn("無法配對舊教案的關主人員", error));
  }, [db, loadedPlanId, memberDirectoryReady, memberNicknames, nicknameIndex]);
 
-  // 離線快取的第一批資料可能還沒有這份教案，跟伺服器確認過才算找不到
-  const [missingId, setMissingId] = useState<string | null>(null);
-  const isMissing = !plan;
-  useEffect(() => {
-    if (!db || !id || !isMissing) return;
-    let active = true;
-    const confirm = () => { if (active) setMissingId(id); };
-    getDoc(doc(db, "lessonPlans", id)).then(confirm, confirm);
-    return () => { active = false; };
-  }, [db, id, isMissing]);
-
-  if (!plan && missingId !== id) {
-    return <LogoLoader fill />;
-  }
-
   if (!plan) {
+    if (!problem) return <LogoLoader fill />;
+    const { icon: Icon, title, description } = PROBLEMS[problem];
     return (
-      <div data-testid="editor-plan-not-found" className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors p-6">
+      <div data-testid={`editor-plan-${problem}`} className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors p-6">
         <div className="w-16 h-16 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/10 flex items-center justify-center mb-6 shadow-xs">
-          <FileQuestion className="w-7 h-7 text-orange-500" aria-hidden="true" />
+          <Icon className="w-7 h-7 text-orange-500" aria-hidden="true" />
         </div>
-        <div className="text-[10px] font-mono tracking-widest text-fg-muted uppercase mb-2">
-          // CURRICULUM SPECIFICATION //
+        <h2 className="text-xl sm:text-2xl font-normal text-foreground tracking-tight mb-2">{title}</h2>
+        <p className="text-sm text-fg-muted max-w-sm text-center text-balance mb-6">{description}</p>
+        <div className="flex flex-wrap justify-center gap-3">
+          {problem === "offline" && (
+            <button data-testid="editor-plan-retry" onClick={() => window.location.reload()} className={ACTION_CLASS}>
+              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>重試</span>
+            </button>
+          )}
+          <button data-testid="editor-plan-back" onClick={() => router.push("/plans")} className={ACTION_CLASS}>
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>返回教案總覽</span>
+          </button>
         </div>
-        <h2 className="text-xl sm:text-2xl font-normal text-foreground tracking-tight mb-2">
-          載入中或找不到指定教案
-        </h2>
-        <p className="text-xs sm:text-sm text-fg-muted max-w-sm text-center mb-6">
-          此教案可能已被移除，或正在自雲端資料庫同步中。
-        </p>
-        <button
-          onClick={() => router.push("/plans")}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-xs font-mono font-medium uppercase tracking-wider text-foreground bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/10 border border-stone-200/90 dark:border-white/15 transition-all shadow-xs cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>返回教案總覽</span>
-        </button>
       </div>
     );
   }

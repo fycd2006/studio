@@ -187,6 +187,8 @@ export interface ExtraCampSeed {
   id?: string;
   name?: string;
   isLocked?: boolean;
+  /** 掛在這個專案底下的教案（只有名稱）。例如「打開別的營隊的教案連結」。 */
+  planNames?: string[];
 }
 
 export interface CampScenarioOptions {
@@ -233,7 +235,7 @@ export interface CampScenario {
   campId: string;
   campName: string;
   /** 這個 scenario 建出來的所有專案，index 0 是主 camp。 */
-  camps: Array<{ id: string; name: string; isLocked: boolean }>;
+  camps: Array<{ id: string; name: string; isLocked: boolean; planIds: string[] }>;
   /** 有指定 defaultCampIndex 時，對應那一個 camp 的 id。 */
   defaultCampId: string | null;
   planIds: string[];
@@ -273,7 +275,7 @@ export async function setupCampScenario(
   const batch = database.batch();
 
   const camps: CampScenario['camps'] = [
-    { id: campId, name: campName, isLocked: options.isLocked ?? false },
+    { id: campId, name: campName, isLocked: options.isLocked ?? false, planIds: [] },
   ];
 
   const campItems = (options.campItems ?? []).map((seed, i) => ({
@@ -312,7 +314,17 @@ export async function setupCampScenario(
       isLocked,
       campItems: [],
     });
-    camps.push({ id, name, isLocked });
+    const planIds = (seed.planNames ?? []).map((activityName, order) => {
+      const planId = `plan-${id}-${order + 1}`;
+      batch.set(database.collection('lessonPlans').doc(planId), {
+        scenarioId, campId: id, ownerId, category: 'activity', groupId: 'activity',
+        scheduledName: '', activityName, members: '', time: '', location: '', purpose: '',
+        process: '', content: '', divisionOfLabor: '', props: [], remarks: '',
+        openingClosingRemarks: '', googleDocUrl: '', order, updatedAt: Date.now(),
+      });
+      return planId;
+    });
+    camps.push({ id, name, isLocked, planIds });
   });
 
   const defaultCamp =
@@ -354,6 +366,7 @@ export async function setupCampScenario(
     };
     batch.set(database.collection('lessonPlans').doc(id), doc);
     plans.push({ id, scheduledName: doc.scheduledName, activityName: doc.activityName, groupId });
+    camps[0].planIds.push(id);
   });
 
   batch.set(
