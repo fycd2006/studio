@@ -19,7 +19,7 @@
 ## 🚀 快速開始 (Quick Start)
 
 ### 1. 環境需求
-- **Node.js**：`>= 18.18.0`（推薦 Node.js 20+ LTS）
+- **Node.js**：`>= 22.18`（與 CI 相同；單元測試直接執行 TypeScript，舊版跑不起來）
 - **套件管理器**：`npm`
 
 ### 2. 安裝依賴
@@ -50,8 +50,11 @@ npm run dev
 | `npm run build` | 執行 Next.js 生產環境打包編譯 |
 | `npm run start` | 啟動生產打包後之伺服器 |
 | `npm run lint` | 執行 ESLint 程式碼檢查 |
-| `npm run typecheck` | 型別檢查（主專案 + cypress 兩份 tsconfig，交接與發 PR 前必備） |
-| `npm run e2e` | 跑 Cypress E2E（自動起 Firebase emulator 與專用 dev server） |
+| `npm run verify` | **發 PR 前必跑**：型別、Lint、單元測試、文件路徑、版本一致性一次跑完，和 CI 是同一支 |
+| `npm run typecheck` | 只跑型別檢查（主專案 + cypress 兩份 tsconfig） |
+| `npm run test:unit` | 只跑單元測試（`tests/unit/`，不到兩秒） |
+| `npm run check:docs` | 檢查文件提到的檔案、指令與連結是否還存在 |
+| `npm run e2e` | 跑 Cypress E2E（自動起 Firebase emulator 與專用 dev server；Windows 請在 Git Bash 執行） |
 | `npm run e2e:open` | 同上，但開 Cypress GUI |
 | `npm run release -- <major\|minor\|patch> <notes.json>` | 準備版本號與更新日誌 |
 
@@ -91,7 +94,7 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
 | `cypress/support/commands.ts` | 共用指令（`cy.loginAs` / `cy.setupCampScenario` / `cy.visitApp` …）—— 寫新測試前先看這份 |
 | `cypress/plugins/firestore.ts` | node 端 fixture：清空 / 建 scenario / 清 scenario（含清乾淨自證） |
 | `src/firebase/emulator.ts` | emulator 連線判斷（正式環境永遠不接） |
-| `.claude/skills/camp-cypress-test-fe/` | 測試規範：12 個實測踩過的反模式與 fixture 契約 |
+| `.claude/skills/camp-cypress-test-fe/` | 測試規範：實測踩過的反模式與 fixture 契約 |
 
 需要 Java（Firestore emulator 是 jar）。`firebase-tools` 已在 devDependencies，不需要全域安裝。
 
@@ -157,7 +160,7 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
 
 ### 3. 跑關輪站調度演算法 (Rotation Scheduler)
 - **檔案**：`src/lib/rotation-scheduler.ts`
-- **職責**：營隊關卡與小隊動線自動排程，支援防撞站、時段分派、小隊分組負載平衡。
+- **職責**：營隊關卡與小隊動線自動排程，支援防撞站、時段分派、小隊分組負載平衡。輪數會自動排到每隊走完每一關（例如 8 隊 3 關排 4 輪，4 隊 6 關排 6 輪）。
 
 ### 4. 權限與後台系統 (Admin)
 - **檔案**：`src/app/admin/page.tsx`
@@ -181,9 +184,11 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
      - `refactor(auth): simplify role verification hook`
 3. **提交 PR 前自我檢查**：
    ```bash
-   npx tsc --noEmit   # 確認 0 TypeScript 錯誤
+   npm run verify     # 型別、Lint、單元測試、文件路徑、版本一致性
    npm run build      # 確認打包建置無報錯
    ```
+   - PR 會自動跑 `verify` 與 E2E。E2E 目前只呈現結果、不擋合併，紅了可以在該次執行下載截圖與錄影。
+   - 用 AI 工具協作時，規則在 [AGENTS.md](AGENTS.md)。
 4. **線上安全性保護**：
    - 請勿在未討論的情況下修改或發布 `firestore.rules`。
    - 請勿在客戶端程式碼硬編碼任何 Service Account 私鑰或憑證。

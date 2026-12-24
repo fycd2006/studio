@@ -177,12 +177,16 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
     // 插入表格改成點格子選大小，格子上沒有文字，名稱在 aria-label
     cy.get('button[aria-label="2 × 2"]:visible').click();
     cy.editorField('purpose').find('td').should('have.length', 4);
-    cy.editorField('purpose').find('td').eq(0).click();
+    // 插入表格後游標就在第一格，直接用鍵盤走。不要用 click 或 realClick 點儲存格：
+    // 兩種都實測過會間歇性點不進去（游標跑到表格下面，或焦點沒進編輯器）。
+    cy.editorField('purpose').should('have.focus');
     cy.realPress('a');
     cy.realPress('Tab');
     cy.realPress('b');
     cy.editorField('purpose').find('td').eq(1).should('contain.text', 'b');
-    cy.editorField('purpose').find('td').eq(0).click();
+    cy.realPress(['Shift', 'Tab']);
+    // 表格不在畫面內時工具列會收起來，而 Cypress 會把它捲到頂欄後面，所以先捲回來
+    cy.editorField('purpose').find('table').scrollIntoView({ offset: { top: -300, left: 0 } });
     tableTool('更多表格功能').click();
     tableTool('合併右側儲存格').click();
     cy.editorField('purpose').find('td').eq(0).should('have.attr', 'colspan', '2').and('contain.text', 'b');

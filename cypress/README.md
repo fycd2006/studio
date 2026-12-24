@@ -1,6 +1,6 @@
 # Cypress E2E — 北科崇德營隊教案平台
 
-完整規範見 `.claude/skills/camp-cypress-test-fe/SKILL.md`（寫測試前必讀）。
+規範見 `.claude/skills/camp-cypress-test-fe/SKILL.md`（寫測試前先讀，細節依它的索引再查）。
 這裡只放「怎麼跑」與「踩到就會卡住」的事。
 
 ## 怎麼跑
@@ -10,6 +10,8 @@ npm run e2e                                                  # 全部
 npm run e2e -- --spec cypress/e2e/feature_test/auth/login.cy.ts   # 單一支
 npm run e2e:open                                             # GUI
 ```
+
+Windows 請在 Git Bash 裡執行。
 
 **不要直接 `npx cypress run`。** `scripts/e2e.sh` 做的三件事缺一不可：
 
@@ -86,15 +88,15 @@ curl -X POST http://localhost:3100/api/auth/login \
 
 1. `cypress/screenshots/` 截圖、`cypress/videos/` 錄影
 2. `cypress/logs/dev-server.log` —— Next.js 的編譯錯誤都在這
-3. `cypress/logs/emulator.log` —— emulator 沒起來、port 被占用
+3. `cypress/logs/emulator.log` —— emulator 沒起來（真正原因在根目錄的 `firestore-debug.log`）、port 被占用
 4. ⚠️ **間歇失敗先問「卡住的時候使用者看到什麼」**，不要直接當成測試不穩。
    本專案就是這樣抓到 `/lesson-plans/<組別>` 的白屏 bug（12 次有 6 次整頁空白）。
    `support/e2e.ts` 會把 app 丟出的 uncaught exception **記錄下來但不吞掉**，
    紅的時候 log 裡會有「⚠️ app 丟出 uncaught exception｜測試=…｜pathname=…」。
-   目前還有兩個症狀沒定案，見 skill 反模式 13 —— 動手前先讀，別重走已排除的路。
+   還沒定案的症狀記在 [flaky.md](../.claude/skills/camp-cypress-test-fe/references/flaky.md) —— 動手前先讀，別重走已排除的路。
 5. ⚠️ **「做完就立刻離開」是獨立的一題**。打字 → 馬上按返回 / 關分頁，資料還在嗎？
    編輯器就是這樣抓到資料遺失的（打的字永遠不會進資料庫，但畫面寫著「已儲存至雲端」）。
-   見 skill 反模式 14。
+   見 [反模式 14](../.claude/skills/camp-cypress-test-fe/references/save-and-unload.md)。
 6. **想知道元件內部的執行順序**（哪個清理函式先跑、ref 還在不在）時，
    在元件裡臨時 `console.log('[PROBE] …')`，並在 spec 的 `cy.visitApp` 用
    `onBeforeLoad` 攔 `win.console.log` 收進 `win.__probeLogs`，測完再 `cy.task('log')` 印出來。

@@ -12,14 +12,16 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # 這裡只做靜態檢查，不需要下載 Cypress 執行檔
+      # 這裡只做靜態檢查與單元測試，不需要下載 Cypress 執行檔
       CYPRESS_INSTALL_BINARY: "0"
-      NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -32,10 +34,49 @@ jobs:
       - name: Generate Next.js types
         run: npx next typegen
 
-      - name: Typecheck
-        run: npm run typecheck
+      # 跟本機的 npm run verify 是同一支，檢查項目只在 scripts/verify.mjs 增減
+      - name: Verify
+        run: npm run verify
 
-      # 型別檢查失敗時仍跑 lint，一次看到全部問題
-      - name: Lint
-        if: ${{ !cancelled() }}
-        run: npm run lint
+  # 目前還有間歇失敗沒定案（見 camp-cypress-test-fe 技能的 references/flaky.md），
+  # 所以只呈現結果、不擋合併。定案後拿掉 continue-on-error，再到分支保護設為必過。
+  e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # 本機實測：測試本身 19 分鐘，加上安裝與啟動約 25 分鐘
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      # Firestore emulator 是 jar
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Cache Cypress and emulator binaries
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/Cypress
+            ~/.cache/firebase/emulators
+          key: e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+
+      - name: E2E
+        run: npm run e2e
+
+      # 只有 emulator 裡的假資料，沒有真實營隊內容
+      - name: Upload screenshots, videos and logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            cypress/screenshots
+            cypress/videos
+            cypress/logs
+          if-no-files-found: ignore
+          retention-days: 7

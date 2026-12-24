@@ -353,7 +353,8 @@ Cypress.Commands.add('editorField', (field: string) =>
     //    每個 O2RichEditor 的工具列裡都藏著兩個 sr-only 的 <input type="color">
     //    （O2RichEditor.tsx:1522-1523）→ 寫成 input 會撈到 3 個，而錯誤訊息
     //    只會說「不能對 3 個元素點擊」，看不出真正的問題是選擇器太寬。
-    .find('[contenteditable="true"], input[type="text"], textarea'),
+    //    input:not([type]) 是給主/副關主用的：那個元件沒寫 type 屬性。
+    .find('[contenteditable="true"], input[type="text"], input:not([type]), textarea'),
 );
 
 Cypress.Commands.add('typeInEditorField', (field: string, text: string) => {
