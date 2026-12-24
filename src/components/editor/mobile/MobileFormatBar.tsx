@@ -127,6 +127,7 @@ export function MobileFormatBar({
           : AlignLeft;
 
   const preventFocusLoss = (event: React.PointerEvent) => {
+    if (event.target instanceof Element && event.target.closest("[data-opens-sheet]")) return;
     event.preventDefault();
   };
 
@@ -180,7 +181,7 @@ export function MobileFormatBar({
                     aria-label={label}
                     aria-pressed={active}
                     onClick={() => {
-                      runCmd(() => editor?.chain().focus().setTextAlign(align).run());
+                      runCmd(() => editor?.chain().setTextAlign(align).run());
                       setShowAlignPicker(false);
                     }}
                     className={cn(btnBase, active && btnActive)}
@@ -197,6 +198,7 @@ export function MobileFormatBar({
                   <button
                     type="button"
                     data-testid="mobile-table-trigger"
+                    data-opens-sheet="true"
                     onClick={onOpenTable}
                     aria-label="表格操作"
                     className="mr-1 inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-orange-500/15 px-3 text-xs font-semibold text-orange-700 transition-transform active:scale-95 dark:bg-amber-400/20 dark:text-amber-300"
@@ -214,7 +216,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="粗體"
                 aria-pressed={!disabled && editor.isActive("bold")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleBold().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleBold().run())}
                 className={cn(btnBase, !disabled && editor.isActive("bold") && btnActive)}
               >
                 <Bold className="h-[19px] w-[19px]" strokeWidth={2.4} />
@@ -224,7 +226,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="斜體"
                 aria-pressed={!disabled && editor.isActive("italic")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleItalic().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleItalic().run())}
                 className={cn(btnBase, !disabled && editor.isActive("italic") && btnActive)}
               >
                 <Italic className="h-[19px] w-[19px]" />
@@ -234,7 +236,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="底線"
                 aria-pressed={!disabled && editor.isActive("underline")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleUnderline().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleUnderline().run())}
                 className={cn(btnBase, !disabled && editor.isActive("underline") && btnActive)}
               >
                 <Underline className="h-[19px] w-[19px]" />
@@ -243,6 +245,7 @@ export function MobileFormatBar({
               <button
                 type="button"
                 disabled={disabled}
+                data-opens-sheet="true"
                 aria-label="文字顏色"
                 onClick={() => onOpenFormat("textColor")}
                 className={cn(btnBase, "flex-col gap-0.5")}
@@ -256,6 +259,7 @@ export function MobileFormatBar({
               <button
                 type="button"
                 disabled={disabled}
+                data-opens-sheet="true"
                 aria-label="醒目提示顏色"
                 onClick={() => onOpenFormat("highlightColor")}
                 className={cn(btnBase, "flex-col gap-0.5")}
@@ -284,7 +288,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="項目符號清單"
                 aria-pressed={!disabled && editor.isActive("bulletList")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleBulletList().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleBulletList().run())}
                 className={cn(btnBase, !disabled && editor.isActive("bulletList") && btnActive)}
               >
                 <List className="h-[19px] w-[19px]" />
@@ -295,7 +299,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="編號清單"
                 aria-pressed={!disabled && editor.isActive("orderedList")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleOrderedList().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleOrderedList().run())}
                 className={cn(btnBase, !disabled && editor.isActive("orderedList") && btnActive)}
               >
                 <ListOrdered className="h-[19px] w-[19px]" />
@@ -305,7 +309,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="核取清單"
                 aria-pressed={!disabled && editor.isActive("taskList")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleTaskList().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleTaskList().run())}
                 className={cn(btnBase, !disabled && editor.isActive("taskList") && btnActive)}
               >
                 <CheckSquare className="h-[19px] w-[19px]" />
@@ -314,7 +318,7 @@ export function MobileFormatBar({
                 type="button"
                 disabled={disabled}
                 aria-label="減少縮排"
-                onClick={() => runCmd(() => editor?.chain().focus().changeIndent(-1).run())}
+                onClick={() => runCmd(() => editor?.chain().changeIndent(-1).run())}
                 className={btnBase}
               >
                 <IndentDecrease className="h-[18px] w-[18px]" />
@@ -323,7 +327,7 @@ export function MobileFormatBar({
                 type="button"
                 disabled={disabled}
                 aria-label="增加縮排"
-                onClick={() => runCmd(() => editor?.chain().focus().changeIndent(1).run())}
+                onClick={() => runCmd(() => editor?.chain().changeIndent(1).run())}
                 className={btnBase}
               >
                 <IndentIncrease className="h-[18px] w-[18px]" />
@@ -333,7 +337,7 @@ export function MobileFormatBar({
                 disabled={disabled}
                 aria-label="刪除線"
                 aria-pressed={!disabled && editor.isActive("strike")}
-                onClick={() => runCmd(() => editor?.chain().focus().toggleStrike().run())}
+                onClick={() => runCmd(() => editor?.chain().toggleStrike().run())}
                 className={cn(btnBase, !disabled && editor.isActive("strike") && btnActive)}
               >
                 <Strikethrough className="h-[18px] w-[18px]" />
@@ -342,7 +346,7 @@ export function MobileFormatBar({
                 type="button"
                 disabled={disabled}
                 aria-label="清除格式"
-                onClick={() => runCmd(() => editor?.chain().focus().clearFormatting().run())}
+                onClick={() => runCmd(() => editor?.chain().clearFormatting().run())}
                 className={btnBase}
               >
                 <Eraser className="h-[18px] w-[18px]" />
@@ -363,6 +367,7 @@ export function MobileFormatBar({
           <button
             type="button"
             data-testid="mobile-format-trigger"
+            data-opens-sheet="true"
             onClick={() => onOpenFormat("main")}
             aria-label="開啟格式面板"
             aria-pressed={isFormatOpen}

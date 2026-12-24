@@ -344,14 +344,47 @@ function PlanEditorInner({
     setActiveMobileSheet(null);
   }, [hasMeasuredViewport, isMobile]);
 
-  const handleOpenMobileFormat = useCallback((initialView: FormatSheetSubView = "main") => {
-    setFormatSheetInitialView(initialView);
-    setActiveMobileSheet((prev) => (prev === "format" && initialView === "main" ? null : "format"));
+  const dismissKeyboard = useCallback(() => {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }, []);
 
+  const handleOpenMobileFormat = useCallback(
+    (initialView: FormatSheetSubView = "main") => {
+      setFormatSheetInitialView(initialView);
+      if (activeMobileSheet === "format" && initialView === "main") {
+        setActiveMobileSheet(null);
+        return;
+      }
+      dismissKeyboard();
+      setActiveMobileSheet("format");
+    },
+    [activeMobileSheet, dismissKeyboard],
+  );
+
   const handleToggleMobileInsert = useCallback(() => {
-    setActiveMobileSheet((prev) => (prev === "insert" ? null : "insert"));
-  }, []);
+    if (activeMobileSheet === "insert") {
+      setActiveMobileSheet(null);
+      return;
+    }
+    dismissKeyboard();
+    setActiveMobileSheet("insert");
+  }, [activeMobileSheet, dismissKeyboard]);
+
+  const handleToggleMobileOutline = useCallback(() => {
+    if (activeMobileSheet === "outline") {
+      setActiveMobileSheet(null);
+      return;
+    }
+    dismissKeyboard();
+    setActiveMobileSheet("outline");
+  }, [activeMobileSheet, dismissKeyboard]);
+
+  const handleOpenMobileTable = useCallback(() => {
+    dismissKeyboard();
+    setActiveMobileSheet("table");
+  }, [dismissKeyboard]);
 
   const handleReadModeTap = useCallback(
     (field: string) => {
@@ -548,6 +581,7 @@ function PlanEditorInner({
   }, [plan.id, onUpdate, markFlushedSaved]);
 
   const handleFocus = useCallback((field: string) => {
+    setActiveMobileSheet(null);
     const richFields = new Set(["purpose", "process", "content", "openingClosingRemarks", "remarks"]);
     if (!richFields.has(field)) {
       setActiveEditor(null);
@@ -1119,7 +1153,7 @@ function PlanEditorInner({
               onUndo={undo}
               onRedo={redo}
               onToggleInsert={handleToggleMobileInsert}
-              onOpenOutline={() => setActiveMobileSheet((prev) => (prev === "outline" ? null : "outline"))}
+              onOpenOutline={handleToggleMobileOutline}
               onTogglePrintView={() => setIsMobilePrintView((prev) => !prev)}
               onOpenHistory={() => {
                 setActiveMobileSheet(null);
@@ -1873,7 +1907,7 @@ function PlanEditorInner({
             visible={isEditingMode && activeMobileSheet === null}
             isFormatOpen={activeMobileSheet === "format"}
             onOpenFormat={handleOpenMobileFormat}
-            onOpenTable={() => setActiveMobileSheet("table")}
+            onOpenTable={handleOpenMobileTable}
           />
 
           <MobileFormatSheet

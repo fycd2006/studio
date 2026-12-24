@@ -52,7 +52,15 @@ export function ImageNodeView({
     if (typeof getPos === "function") {
       const pos = getPos();
       if (typeof pos === "number") {
-        editor.chain().focus().setNodeSelection(pos).run();
+        const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 768;
+        if (isMobileViewport) {
+          if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          editor.commands.setNodeSelection(pos);
+        } else {
+          editor.chain().focus().setNodeSelection(pos).run();
+        }
       }
     }
   };

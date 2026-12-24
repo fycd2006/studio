@@ -175,7 +175,7 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => runAndClose((t) => insertTableTemplate(t, "flow"))}
+                  onClick={() => runAndClose((t) => insertTableTemplate(t, "flow", { focus: false }))}
                   className="flex flex-col items-start rounded-2xl border border-orange-500/35 bg-orange-500/10 px-4 py-3 text-left transition-transform active:scale-95 dark:border-amber-400/35 dark:bg-amber-400/15"
                 >
                   <span className="text-sm font-semibold text-orange-700 dark:text-amber-300">流程表</span>
@@ -183,7 +183,7 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
                 </button>
                 <button
                   type="button"
-                  onClick={() => runAndClose((t) => insertTableTemplate(t, "job"))}
+                  onClick={() => runAndClose((t) => insertTableTemplate(t, "job", { focus: false }))}
                   className="flex flex-col items-start rounded-2xl border border-orange-500/35 bg-orange-500/10 px-4 py-3 text-left transition-transform active:scale-95 dark:border-amber-400/35 dark:bg-amber-400/15"
                 >
                   <span className="text-sm font-semibold text-orange-700 dark:text-amber-300">分工表</span>

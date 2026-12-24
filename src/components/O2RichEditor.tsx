@@ -410,11 +410,20 @@ export function O2RichEditor({
     try {
       const resolved = new URL(raw, window.location.href);
       if (!["https:", "http:"].includes(resolved.protocol)) return;
-      if (editor.isActive("image")) editor.chain().focus().updateAttributes("image", { src: resolved.href }).run();
-      else {
-        editor.chain().focus()
-          .setImage({ src: resolved.href, alt: "", width: "75%", align: "center" } as never)
-          .run();
+      const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 768;
+      if (editor.isActive("image")) {
+        if (isMobileViewport) {
+          editor.commands.updateAttributes("image", { src: resolved.href });
+        } else {
+          editor.chain().focus().updateAttributes("image", { src: resolved.href }).run();
+        }
+      } else {
+        const attrs = { src: resolved.href, alt: "", width: "75%", align: "center" } as never;
+        if (isMobileViewport) {
+          editor.commands.setImage(attrs);
+        } else {
+          editor.chain().focus().setImage(attrs).run();
+        }
       }
       setImageUrlInput("");
       setIsImageModalOpen(false);
