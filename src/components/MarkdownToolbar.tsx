@@ -35,22 +35,14 @@ import { useToast } from "@/hooks/use-toast";
 import { maxEmbeddedImageBytes, prepareClipboardImage, utf8Length } from "@/lib/editor-image";
 import { cn } from "@/lib/utils";
 import { useActiveEditor } from "./editor/editor-context";
-
-const fontFamilies = [
-  ["預設字型", ""],
-  ["微軟正黑體", "Microsoft JhengHei"],
-  ["新細明體", "PMingLiU"],
-  ["標楷體", "DFKai-SB"],
-  ["思源黑體", "Noto Sans TC"],
-  ["思源宋體", "Noto Serif TC"],
-  ["Arial", "Arial"],
-  ["Georgia", "Georgia"],
-  ["Courier New", "Courier New"],
-] as const;
-
-const fontSizes = [12, 14, 16, 18, 20, 24, 32];
-const textColors = ["#0f172a", "#e11d48", "#d97706", "#ca8a04", "#16a34a", "#2563eb", "#7c3aed", "#db2777"];
-const highlightColors = ["#fef08a", "#fed7aa", "#bbf7d0", "#bfdbfe", "#e9d5ff", "#fecdd3"];
+import {
+  FONT_FAMILIES as fontFamilies,
+  FONT_SIZES as fontSizes,
+  HIGHLIGHT_COLORS as highlightColors,
+  TEXT_COLORS as textColors,
+  normalizeFontLabel,
+  parseFontSizePx,
+} from "./editor/mobile/mobile-editor-constants";
 
 const iconClass = "h-8 w-8 shrink-0 rounded-lg";
 const controlClass = "h-8 shrink-0 gap-1 rounded-lg px-2 text-xs";
@@ -59,20 +51,6 @@ const ignoreAutoFocus = (event: Event) => event.preventDefault();
 
 function Divider() {
   return <span className="mx-1 h-4 w-px shrink-0 bg-stone-200 dark:bg-white/10" aria-hidden="true" />;
-}
-
-function normalizeFontLabel(rawFamily: string | undefined | null): string {
-  if (!rawFamily) return "預設字型";
-  const first = rawFamily.split(",")[0].replace(/["']/g, "").trim().toLowerCase();
-  const matched = fontFamilies.find(([, val]) => val.toLowerCase() === first);
-  if (matched) return matched[0];
-  return rawFamily.split(",")[0].replace(/["']/g, "").trim() || "預設字型";
-}
-
-function parseFontSizePx(rawSize: string | undefined | null): number {
-  if (!rawSize) return 15;
-  const parsed = Math.round(parseFloat(rawSize));
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 15;
 }
 
 export function MarkdownToolbar({ className }: { className?: string }) {
@@ -136,7 +114,7 @@ export function MarkdownToolbar({ className }: { className?: string }) {
   });
 
   const preserveSelection = (event: React.PointerEvent) => {
-    if (event.pointerType === "mouse" && event.target instanceof Element && event.target.closest("button")) {
+    if (event.target instanceof Element && event.target.closest("button")) {
       event.preventDefault();
     }
   };
@@ -304,7 +282,7 @@ export function MarkdownToolbar({ className }: { className?: string }) {
     },
   ];
 
-  const colorChoices = (colors: string[], name: string, onColor: (color: string) => void) => (
+  const colorChoices = (colors: readonly string[], name: string, onColor: (color: string) => void) => (
     <div className="flex flex-wrap gap-2">
       {colors.map((color) => (
         <button

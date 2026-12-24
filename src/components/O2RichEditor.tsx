@@ -192,7 +192,7 @@ export function O2RichEditor({
       attributes: {
         "data-rich-text-editor": "true",
         class:
-          "tiptap w-full max-w-none outline-none focus:outline-none focus-visible:outline-none px-3 py-2 text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)]",
+          "tiptap w-full max-w-none outline-none focus:outline-none focus-visible:outline-none px-3 py-2 text-base md:text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)] scroll-mb-24",
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved || readOnlyRef.current) return false;
@@ -308,6 +308,9 @@ export function O2RichEditor({
       ) {
         return;
       }
+      if (typeof document !== "undefined" && document.querySelector('[data-mobile-sheet-open="true"]')) {
+        return;
+      }
       setIsFocused(false);
       flushPendingInputRef.current();
       onBlurProp?.();
@@ -351,6 +354,10 @@ export function O2RichEditor({
     if (!editor) return;
 
     const updateTableOverlay = () => {
+      if (window.innerWidth < 768) {
+        setTableMenuPos((prev) => (prev === null ? prev : null));
+        return;
+      }
       if (!editor.isEditable || !editor.isActive("table")) {
         if (!tableActionsOpen) {
           setTableMenuPos((prev) => (prev === null ? prev : null));
@@ -523,7 +530,7 @@ export function O2RichEditor({
                   placeholder="https://example.com/image.jpg"
                   value={imageUrlInput}
                   onChange={(e) => setImageUrlInput(e.target.value)}
-                  className="h-9 text-xs"
+                  className="h-9 text-base sm:text-xs"
                 />
                 <Button type="submit" size="sm" className="h-9 shrink-0 px-3 text-xs">
                   插入

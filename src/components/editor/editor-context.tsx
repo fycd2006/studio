@@ -11,6 +11,7 @@ interface ActiveEditorContextValue {
   primaryEditor: Editor | null;
   setActiveEditor: (editor: Editor | null, field?: string | null) => void;
   registerEditor: (field: string, editor: Editor | null, getBudget?: BudgetFn) => void;
+  getEditorByField: (field: string) => Editor | null;
   getPasteBudgetForEditor: (editor: Editor | null) => number;
 }
 
@@ -20,6 +21,7 @@ const ActiveEditorContext = createContext<ActiveEditorContextValue>({
   primaryEditor: null,
   setActiveEditor: () => {},
   registerEditor: () => {},
+  getEditorByField: () => null,
   getPasteBudgetForEditor: () => 500_000,
 });
 
@@ -60,6 +62,11 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
+  const getEditorByField = useCallback((field: string) => {
+    const editor = editorsRef.current.get(field);
+    return editor && !editor.isDestroyed ? editor : null;
+  }, []);
+
   const getPasteBudgetForEditor = useCallback((editor: Editor | null) => {
     if (!editor) return 500_000;
     const fn = budgetsRef.current.get(editor);
@@ -73,9 +80,10 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
       primaryEditor,
       setActiveEditor,
       registerEditor,
+      getEditorByField,
       getPasteBudgetForEditor,
     }),
-    [activeEditor, activeField, primaryEditor, setActiveEditor, registerEditor, getPasteBudgetForEditor],
+    [activeEditor, activeField, primaryEditor, setActiveEditor, registerEditor, getEditorByField, getPasteBudgetForEditor],
   );
 
   return (

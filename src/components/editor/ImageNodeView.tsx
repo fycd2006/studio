@@ -105,32 +105,40 @@ export function ImageNodeView({
 
         {isEditable && selected && (
           <>
-            {/* Left & Right resize pills */}
+            {/* Left & Right resize pills with generous touch hit areas */}
             <div
               role="separator"
               aria-orientation="vertical"
               aria-label="向左調整圖片寬度"
               onPointerDown={(e) => startResize(e, -1)}
-              className="absolute left-1.5 top-1/2 z-20 h-10 w-1.5 -translate-y-1/2 cursor-ew-resize rounded-full bg-orange-500/90 shadow-md ring-1 ring-white/80 transition-transform hover:scale-110"
-            />
+              className="group/handle absolute -left-1 top-1/2 z-20 flex h-14 w-6 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center"
+            >
+              <span className="h-10 w-1.5 rounded-full bg-orange-500/90 shadow-md ring-1 ring-white/80 transition-transform group-hover/handle:scale-110" />
+            </div>
             <div
               role="separator"
               aria-orientation="vertical"
               aria-label="向右調整圖片寬度"
               onPointerDown={(e) => startResize(e, 1)}
-              className="absolute right-1.5 top-1/2 z-20 h-10 w-1.5 -translate-y-1/2 cursor-ew-resize rounded-full bg-orange-500/90 shadow-md ring-1 ring-white/80 transition-transform hover:scale-110"
-            />
+              className="group/handle absolute -right-1 top-1/2 z-20 flex h-14 w-6 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center"
+            >
+              <span className="h-10 w-1.5 rounded-full bg-orange-500/90 shadow-md ring-1 ring-white/80 transition-transform group-hover/handle:scale-110" />
+            </div>
 
             {/* Floating Image Toolbar anchored cleanly inside bottom edge so sticky header never clips it */}
             <div
               data-editor-floating
               contentEditable={false}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onMouseDown={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
               }}
               onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-2.5 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto whitespace-nowrap rounded-xl border border-stone-200/80 bg-white/95 p-1 text-foreground shadow-lg backdrop-blur-xl no-scrollbar dark:border-white/15 dark:bg-[#14191C]/95"
+              className="absolute bottom-2.5 left-1/2 z-30 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto whitespace-nowrap rounded-xl border border-stone-200/80 bg-white/95 p-1 text-foreground shadow-lg backdrop-blur-xl no-scrollbar dark:border-white/15 dark:bg-[#14191C]/95"
             >
               {WIDTH_PRESETS.map((preset) => (
                 <Button

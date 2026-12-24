@@ -35,6 +35,12 @@ const BUBBLE_SHOULD_SHOW: NonNullable<BubbleMenuComponentProps["shouldShow"]> = 
   editor: currentEditor,
   state,
 }) => {
+  if (
+    typeof window !== "undefined" &&
+    (window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches)
+  ) {
+    return false;
+  }
   if (!currentEditor.isEditable) return false;
   const { from, to } = state.selection;
   if (from === to) return false;
