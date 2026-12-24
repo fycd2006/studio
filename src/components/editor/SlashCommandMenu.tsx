@@ -250,13 +250,16 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
 
       try {
         const coords = editor.view.coordsAtPos($from.pos);
+        const vv = window.visualViewport;
+        const vvTop = vv?.offsetTop ?? 0;
+        const vvHeight = vv?.height ?? window.innerHeight;
         const menuHeight = 300;
         const left = Math.round(Math.max(12, Math.min(window.innerWidth - 276, coords.left)));
-        const spaceBelow = window.innerHeight - coords.bottom;
+        const spaceBelow = vvTop + vvHeight - coords.bottom;
         const top = Math.round(
           spaceBelow > menuHeight
             ? coords.bottom + 8
-            : Math.max(12, coords.top - menuHeight - 8),
+            : Math.max(vvTop + 12, coords.top - menuHeight - 8),
         );
         setSlash((prev) => {
           if (
@@ -362,6 +365,7 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
       role="listbox"
       aria-label="插入區塊指令"
       style={{ top: slash.top, left: slash.left }}
+      onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
       className="fixed z-[120] max-h-72 w-64 overflow-y-auto rounded-xl border border-stone-200/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
     >

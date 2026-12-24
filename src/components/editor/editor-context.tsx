@@ -24,7 +24,8 @@ const isDrawing = (entry?: HistoryEntry) => entry?.kind === "plan" && "canvasDat
 interface ActiveEditorContextValue {
   activeEditor: Editor | null;
   setActiveEditor: (editor: Editor | null) => void;
-  registerEditor: (editor: Editor) => () => void;
+  registerEditor: (editor: Editor, field?: string) => () => void;
+  getEditorByField: (field: string) => Editor | null;
   canUndo: boolean;
   canRedo: boolean;
   /** 下一個要復原（重做）的是不是手繪藍圖 */
@@ -42,6 +43,7 @@ const ActiveEditorContext = createContext<ActiveEditorContextValue>({
   activeEditor: null,
   setActiveEditor: () => {},
   registerEditor: () => () => {},
+  getEditorByField: () => null,
   canUndo: false,
   canRedo: false,
   canUndoDrawing: false,
@@ -60,6 +62,7 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
   });
   const past = useRef<HistoryEntry[]>([]);
   const future = useRef<HistoryEntry[]>([]);
+  const editorsByField = useRef<Map<string, Editor>>(new Map());
   const patchHandler = useRef<(patch: PlanPatch) => void>(() => {});
 
   const refresh = useCallback(() => {
@@ -76,7 +79,8 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
     refresh();
   }, [refresh]);
 
-  const registerEditor = useCallback((editor: Editor) => {
+  const registerEditor = useCallback((editor: Editor, field?: string) => {
+    if (field) editorsByField.current.set(field, editor);
     let depth = undoDepth(editor.state);
     const moveLast = (from: React.RefObject<HistoryEntry[]>, to: React.RefObject<HistoryEntry[]>) => {
       const index = from.current.findLastIndex((entry) => entry.kind === "editor" && entry.editor === editor);
@@ -102,6 +106,9 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
     editor.on("transaction", onTransaction);
     return () => {
       editor.off("transaction", onTransaction);
+      if (field && editorsByField.current.get(field) === editor) {
+        editorsByField.current.delete(field);
+      }
       const others = (entry: HistoryEntry) => entry.kind !== "editor" || entry.editor !== editor;
       past.current = past.current.filter(others);
       future.current = future.current.filter(others);
@@ -164,12 +171,17 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
     patchHandler.current = handler;
   }, []);
 
+  const getEditorByField = useCallback((field: string) => {
+    const editor = editorsByField.current.get(field);
+    return editor && !editor.isDestroyed ? editor : null;
+  }, []);
+
   const value = useMemo(
     () => ({
-      activeEditor, setActiveEditor, registerEditor, ...available,
+      activeEditor, setActiveEditor, registerEditor, getEditorByField, ...available,
       recordPlanChange, undo, redo, clearHistory, setPatchHandler,
     }),
-    [activeEditor, registerEditor, available, recordPlanChange, undo, redo, clearHistory, setPatchHandler],
+    [activeEditor, registerEditor, getEditorByField, available, recordPlanChange, undo, redo, clearHistory, setPatchHandler],
   );
 
   return <ActiveEditorContext.Provider value={value}>{children}</ActiveEditorContext.Provider>;

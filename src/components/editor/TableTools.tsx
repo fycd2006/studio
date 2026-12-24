@@ -135,7 +135,7 @@ export function TableToolbar({ editor }: { editor: Editor }) {
   }, [editor, caret]);
 
   const active = activeTable(editor);
-  if (!active) return null;
+  if (!active || (typeof window !== "undefined" && window.innerWidth < 768)) return null;
   const { rect: { map }, dom } = active;
   const chain = () => ownStep(editor);
   const can = editor.can();

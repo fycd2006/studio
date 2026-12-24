@@ -8,6 +8,12 @@ import { O2RichEditor } from "@/components/O2RichEditor";
 import { MarkdownToolbar } from "@/components/MarkdownToolbar";
 import { ActiveEditorProvider, useActiveEditor } from "@/components/editor/editor-context";
 import { ShortcutsDialog } from "@/components/editor/ShortcutsDialog";
+import { MobileEditorTopBar, type MobileSheetType } from "@/components/editor/mobile/MobileEditorTopBar";
+import { MobileFormatBar } from "@/components/editor/mobile/MobileFormatBar";
+import { MobileFormatSheet, type FormatSheetSubView } from "@/components/editor/mobile/MobileFormatSheet";
+import { MobileInsertSheet } from "@/components/editor/mobile/MobileInsertSheet";
+import { MobileTableSheet } from "@/components/editor/mobile/MobileTableSheet";
+import { MobileOutlineSheet } from "@/components/editor/mobile/MobileOutlineSheet";
 import { READ_PENDING_HTML, type PendingHtml } from "@/components/editor/docs-behavior";
 import { errorEmitter, useFirestore } from "@/firebase";
 import { waitForPendingWrites } from "firebase/firestore";
@@ -238,7 +244,7 @@ function PlanEditorInner({
 }: PlanEditorProps) {
   const { t, language } = useTranslation();
   const { memberNicknames, memberRealNames, nicknameIndex, accountHints, memberDirectoryReady } = useAuth();
-  const { canUndo, canRedo, canUndoDrawing, canRedoDrawing, undo, redo, recordPlanChange, clearHistory, setPatchHandler } = useActiveEditor();
+  const { activeEditor, setActiveEditor, getEditorByField, canUndo, canRedo, canUndoDrawing, canRedoDrawing, undo, redo, recordPlanChange, clearHistory, setPatchHandler } = useActiveEditor();
   const firestore = useFirestore();
   const router = useRouter();
   const { toast } = useToast();
@@ -321,45 +327,51 @@ function PlanEditorInner({
 
   const isMobile = windowWidth > 0 && windowWidth < 768;
   const [isMobilePrintView, setIsMobilePrintView] = useState(false);
-  const [isEditingMode, setIsEditingMode] = useState(true);
+  const [isEditingMode, setIsEditingMode] = useState(false);
+  const [activeMobileSheet, setActiveMobileSheet] = useState<MobileSheetType>(null);
+  const [formatSheetInitialView, setFormatSheetInitialView] = useState<FormatSheetSubView>("main");
+  const lastTapRef = useRef<{ field: string; time: number } | null>(null);
+
   useEffect(() => {
     if (!isEditingMode) openDrawingRef.current = false;
   }, [isEditingMode]);
 
   // Mobile defaults to read-only; desktop stays unlocked (like Google Docs mobile)
+  const hasMeasuredViewport = windowWidth > 0;
   useEffect(() => {
-    if (isMobile) setIsEditingMode(false);
-  }, [isMobile]);
-  const mobileToolbarRef = useRef<HTMLDivElement>(null);
+    if (!hasMeasuredViewport) return;
+    setIsEditingMode(!isMobile);
+    setActiveMobileSheet(null);
+  }, [hasMeasuredViewport, isMobile]);
 
-  useEffect(() => {
-    const handleViewportChange = () => {
-      if (typeof window !== "undefined" && window.visualViewport && mobileToolbarRef.current) {
-        if (window.innerWidth < 768) {
-          const offset = window.innerHeight - (window.visualViewport.height + window.visualViewport.offsetTop);
-          const keyboardOffset = Math.max(0, offset);
-          mobileToolbarRef.current.style.bottom = `${keyboardOffset}px`;
-          if (keyboardOffset > 10) {
-            mobileToolbarRef.current.style.paddingBottom = "4px";
-          } else {
-            mobileToolbarRef.current.style.paddingBottom = "max(0.4rem, env(safe-area-inset-bottom))";
-          }
-        } else {
-          mobileToolbarRef.current.style.bottom = "";
-          mobileToolbarRef.current.style.paddingBottom = "";
-        }
-      }
-    };
-
-    window.visualViewport?.addEventListener("resize", handleViewportChange);
-    window.visualViewport?.addEventListener("scroll", handleViewportChange);
-    handleViewportChange();
-
-    return () => {
-      window.visualViewport?.removeEventListener("resize", handleViewportChange);
-      window.visualViewport?.removeEventListener("scroll", handleViewportChange);
-    };
+  const handleOpenMobileFormat = useCallback((initialView: FormatSheetSubView = "main") => {
+    setFormatSheetInitialView(initialView);
+    setActiveMobileSheet((prev) => (prev === "format" && initialView === "main" ? null : "format"));
   }, []);
+
+  const handleToggleMobileInsert = useCallback(() => {
+    setActiveMobileSheet((prev) => (prev === "insert" ? null : "insert"));
+  }, []);
+
+  const handleReadModeTap = useCallback(
+    (field: string) => {
+      if (!isMobile || isEditingMode || showHistoryBar) return;
+      const now = Date.now();
+      const prev = lastTapRef.current;
+      if (prev && prev.field === field && now - prev.time < 320) {
+        lastTapRef.current = null;
+        setIsEditingMode(true);
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            getEditorByField(field)?.commands.focus("end");
+          });
+        });
+        return;
+      }
+      lastTapRef.current = { field, time: now };
+    },
+    [isMobile, isEditingMode, showHistoryBar, getEditorByField],
+  );
 
   // Google Docs style top bar collapse state (persisted)
   const [isTopBarCollapsed, setIsTopBarCollapsed] = useState<boolean>(() => {
@@ -536,8 +548,12 @@ function PlanEditorInner({
   }, [plan.id, onUpdate, markFlushedSaved]);
 
   const handleFocus = useCallback((field: string) => {
+    const richFields = new Set(["purpose", "process", "content", "openingClosingRemarks", "remarks"]);
+    if (!richFields.has(field)) {
+      setActiveEditor(null);
+    }
     lockField(field);
-  }, [lockField]);
+  }, [lockField, setActiveEditor]);
 
   const handleBlur = useCallback((field: string) => {
     unlockField(field);
@@ -1015,7 +1031,17 @@ function PlanEditorInner({
     document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const handleDoneMobileEditing = useCallback(() => {
+    setActiveMobileSheet(null);
+    setIsEditingMode(false);
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    flushPendingUpdates();
+  }, [flushPendingUpdates]);
+
   const effectiveSaving = isSaving && syncStatus === "saved";
+  const resolvedSyncStatus = isOffline && syncStatus !== "saved" ? "offline" : effectiveSaving ? "saving" : syncStatus;
 
   return (
     <div ref={planEditorRef} className={cn(
@@ -1072,6 +1098,39 @@ function PlanEditorInner({
         ) : (
         <TooltipProvider delayDuration={200}>
           <div className="sticky top-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 shadow-2xs select-none">
+            {/* Mobile Top Bar (Google Docs M3 Expressive) */}
+            <MobileEditorTopBar
+              title={toInputText(currentPlan.activityName)}
+              groupDotClass={getUnifiedGroupBadgeParams(currentGroup?.slug || currentPlan.category, currentGroup?.nameZh || "").colorDot}
+              isEditingMode={isEditingMode}
+              isMobilePrintView={isMobilePrintView}
+              syncStatus={resolvedSyncStatus}
+              canUndo={canUndo && !isInteractionLocked}
+              canRedo={canRedo && !isInteractionLocked}
+              activeSheet={activeMobileSheet}
+              onBack={() => {
+                if (typeof window !== "undefined" && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push("/plans");
+                }
+              }}
+              onDoneEditing={handleDoneMobileEditing}
+              onUndo={undo}
+              onRedo={redo}
+              onToggleInsert={handleToggleMobileInsert}
+              onOpenOutline={() => setActiveMobileSheet((prev) => (prev === "outline" ? null : "outline"))}
+              onTogglePrintView={() => setIsMobilePrintView((prev) => !prev)}
+              onOpenHistory={() => {
+                setActiveMobileSheet(null);
+                setIsSidebarOpen(true);
+              }}
+              onExportPdf={() => void handlePrint()}
+              onExportWord={() => void handleExportWord()}
+            />
+
+            {/* Desktop Top Bar (Row 1 + Row 2) */}
+            <div className="hidden md:block">
             {/* Row 1: Document Info & Global Actions (Collapsible) */}
             <div
               className={cn(
@@ -1132,7 +1191,7 @@ function PlanEditorInner({
 
                 {/* Cloud Save Status */}
                 <div className="flex items-center gap-1.5 shrink-0 pl-1" data-testid="editor-save-status" role="status">
-                  <SaveStatus status={isOffline && syncStatus !== "saved" ? "offline" : effectiveSaving ? "saving" : syncStatus} />
+                  <SaveStatus status={resolvedSyncStatus} />
                 </div>
               </div>
 
@@ -1297,6 +1356,7 @@ function PlanEditorInner({
                 </Tooltip>
               </div>
             </div>
+            </div>
           </div>
         </TooltipProvider>
         )}
@@ -1367,7 +1427,7 @@ function PlanEditorInner({
 
           <div className="w-full min-w-0 flex-1 flex flex-col items-center"
             style={!isMobile && isPrintMode ? { minWidth: PRINT_PAGE_WIDTH * pageZoom } : undefined}>
-            <main className="flex-1 w-full flex flex-col items-center relative shrink-0 overflow-visible pb-32 sm:pb-40">
+            <main className="flex-1 w-full flex flex-col items-center relative shrink-0 overflow-visible pb-24 sm:pb-40">
               <div
                 className="relative"
                 style={{
@@ -1400,11 +1460,11 @@ function PlanEditorInner({
                       "w-full overflow-visible transition-all",
                       isPrintMode
                         ? "studio-sheet rounded-none sm:rounded-xl"
-                        : "studio-sheet rounded-xl border hairline-divider my-2 sm:my-6"
+                        : "studio-sheet rounded-none border-x-0 border-t-0 my-0 sm:rounded-xl sm:border sm:hairline-divider sm:my-6"
                     )}>
                       <div className={cn(
                         "leading-[1.65]",
-                        isPrintMode ? "px-6 md:px-10 py-10 space-y-6 md:space-y-8" : "px-4 sm:px-8 md:px-12 py-8 sm:py-10 space-y-8"
+                        isPrintMode ? "px-6 md:px-10 py-10 space-y-6 md:space-y-8" : "px-3.5 py-5 space-y-6 sm:px-8 sm:py-10 sm:space-y-8 md:px-12"
                       )}>
                         {isHistoryMode && previousVersion && !previousPlan && (
                           <p role="status" className="text-sm text-muted-foreground">無法載入前一版本，以下顯示所選版本內容。</p>
@@ -1540,7 +1600,7 @@ function PlanEditorInner({
                                               onBlur={() => handleBlur('time')}
                                               placeholder="20min"
                                               readOnly={isInteractionLocked}
-                                              className="h-9 w-full rounded-lg border border-stone-200/80 bg-white px-3 text-sm text-foreground outline-none transition-colors hover:border-stone-300 focus:border-orange-500/60 placeholder:text-muted-foreground/40 dark:border-white/10 dark:bg-white/5"
+                                              className="h-9 w-full rounded-lg border border-stone-200/80 bg-white px-3 text-base sm:text-sm text-foreground outline-none transition-colors hover:border-stone-300 focus:border-orange-500/60 placeholder:text-muted-foreground/40 dark:border-white/10 dark:bg-white/5"
                                             />
                                           </FieldContainer>
                                         )}
@@ -1565,7 +1625,7 @@ function PlanEditorInner({
                                               onBlur={() => handleBlur('location')}
                                               placeholder="3F Main Hall"
                                               readOnly={isInteractionLocked}
-                                              className="h-9 w-full rounded-lg border border-stone-200/80 bg-white px-3 text-sm text-foreground outline-none transition-colors hover:border-stone-300 focus:border-orange-500/60 placeholder:text-muted-foreground/40 dark:border-white/10 dark:bg-white/5"
+                                              className="h-9 w-full rounded-lg border border-stone-200/80 bg-white px-3 text-base sm:text-sm text-foreground outline-none transition-colors hover:border-stone-300 focus:border-orange-500/60 placeholder:text-muted-foreground/40 dark:border-white/10 dark:bg-white/5"
                                             />
                                           </FieldContainer>
                                         )}
@@ -1577,7 +1637,7 @@ function PlanEditorInner({
                             </div>
                           </section>
 
-                          <section id="section-purpose" className="scroll-mt-28">
+                          <section id="section-purpose" className="scroll-mt-28" onClick={() => handleReadModeTap("purpose")}>
                             <SectionHeader title={t('MISSION_OBJ')} icon={Target} tag="MISSION" />
                             {isHistoryMode ? (
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.purpose} newValue={previewPlan?.purpose} />
@@ -1600,7 +1660,7 @@ function PlanEditorInner({
                           </section>
 
                           {!isScriptMode && (
-                            <section id="section-process" className="scroll-mt-28">
+                            <section id="section-process" className="scroll-mt-28" onClick={() => handleReadModeTap("process")}>
                               <SectionHeader title={t('PROCEDURES')} icon={Layout} tag="WORKFLOW" />
                               {isHistoryMode ? (
                                 <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.process} newValue={previewPlan?.process} />
@@ -1623,7 +1683,7 @@ function PlanEditorInner({
                             </section>
                           )}
 
-                           <section id="section-blueprint" className="scroll-mt-28 flex w-full flex-col">
+                           <section id="section-blueprint" className="scroll-mt-28 flex w-full flex-col" onClick={() => { if (blueprintMode === "text") handleReadModeTap("content"); }}>
                              <SectionHeader title={t('VISUAL_BLUEPRINT')} actions={!isHistoryMode && (
                                <div role="group" aria-label={language === 'zh' ? '教案內容檢視' : 'Lesson content view'}
                                  className="flex items-center gap-0.5 rounded-lg border bg-muted/35 p-0.5">
@@ -1749,7 +1809,7 @@ function PlanEditorInner({
                           </section>
 
                           {!isScriptMode && (
-                            <section id="section-remarks" className="scroll-mt-28">
+                            <section id="section-remarks" className="scroll-mt-28" onClick={() => handleReadModeTap("openingClosingRemarks")}>
                               <SectionHeader title={t('OPENING_CLOSING') || "開場與結語"} icon={StickyNote} tag="REMARKS" />
                               {isHistoryMode ? (
                                 <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.openingClosingRemarks} newValue={previewPlan?.openingClosingRemarks} />
@@ -1772,7 +1832,7 @@ function PlanEditorInner({
                             </section>
                           )}
 
-                          <section id="section-notes" className="scroll-mt-28">
+                          <section id="section-notes" className="scroll-mt-28" onClick={() => handleReadModeTap("remarks")}>
                             <SectionHeader title="備註" icon={StickyNote} tag="OPERATIONAL NOTES" />
                             {isHistoryMode ? (
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.remarks} newValue={previewPlan?.remarks} />
@@ -1805,85 +1865,62 @@ function PlanEditorInner({
       </div>
 
 
-      {/* ── MOBILE BOTTOM TOOLBAR (100% Solid / Opaque, Fixed at Bottom) ── */}
-      {!showHistoryBar && <TooltipProvider delayDuration={200}>
-        <div
-          ref={mobileToolbarRef}
-          className={cn(
-            "md:hidden fixed bottom-0 inset-x-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-t border-stone-200/80 dark:border-white/10 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] select-none pt-1 px-2 pb-[max(0.4rem,env(safe-area-inset-bottom))] transition-all duration-300 ease-out",
-            isEditingMode
-              ? "translate-y-0 opacity-100 pointer-events-auto"
-              : "translate-y-full opacity-0 pointer-events-none"
-          )}
-        >
-          {isMobile && (
-            <MarkdownToolbar
-              mobile
-              onShowShortcuts={() => setIsShortcutsOpen(true)}
-              leading={
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingMode(false)}
-                    aria-label="完成編輯"
-                    className="flex h-11 items-center justify-center rounded-lg text-orange-700 dark:text-amber-400"
-                  >
-                    <Check className="size-5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={undo}
-                    disabled={!canUndo || isInteractionLocked}
-                    aria-label="復原"
-                    className="flex h-11 items-center justify-center rounded-lg text-stone-700 disabled:opacity-35 dark:text-stone-200"
-                  >
-                    <Undo2 className="size-5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={redo}
-                    disabled={!canRedo || isInteractionLocked}
-                    aria-label="重做"
-                    className="flex h-11 items-center justify-center rounded-lg text-stone-700 disabled:opacity-35 dark:text-stone-200"
-                  >
-                    <Redo2 className="size-5" aria-hidden="true" />
-                  </button>
-                </>
-              }
-              viewControls={
-                <div className="flex items-center gap-1">
-                  <Button type="button" variant="ghost" size="icon" className="size-11" aria-label="縮小頁面" onClick={handleZoomOut} disabled={pageZoom <= 0.3}>
-                    <ZoomOut className="size-5" />
-                  </Button>
-                  <button type="button" className="h-11 min-w-14 text-sm tabular-nums" aria-label="頁面縮放回到 100%" onClick={handleFitAll}>
-                    {Math.round(pageZoom * 100)}%
-                  </button>
-                  <Button type="button" variant="ghost" size="icon" className="size-11" aria-label="放大頁面" onClick={handleZoomIn} disabled={pageZoom >= 2}>
-                    <ZoomIn className="size-5" />
-                  </Button>
-                  <Button type="button" variant="ghost" className="ml-auto h-11 gap-2" onClick={() => setIsMobilePrintView(!isMobilePrintView)}>
-                    {isMobilePrintView ? <Smartphone className="size-4" /> : <FileText className="size-4" />}
-                    {isMobilePrintView ? "手機版面" : "列印版面"}
-                  </Button>
-                </div>
-              }
-            />
-          )}
-        </div>
-      </TooltipProvider>}
+      {/* ── MOBILE BOTTOM FORMAT BAR & SHEETS (Google Docs M3 Expressive) ── */}
+      {!showHistoryBar && (
+        <>
+          <MobileFormatBar
+            editor={activeEditor}
+            visible={isEditingMode && activeMobileSheet === null}
+            isFormatOpen={activeMobileSheet === "format"}
+            onOpenFormat={handleOpenMobileFormat}
+            onOpenTable={() => setActiveMobileSheet("table")}
+          />
+
+          <MobileFormatSheet
+            editor={activeEditor}
+            open={isEditingMode && activeMobileSheet === "format"}
+            initialView={formatSheetInitialView}
+            onClose={() => setActiveMobileSheet(null)}
+          />
+
+          <MobileInsertSheet
+            editor={activeEditor}
+            open={isEditingMode && activeMobileSheet === "insert"}
+            onClose={() => setActiveMobileSheet(null)}
+          />
+
+          <MobileTableSheet
+            editor={activeEditor}
+            open={isEditingMode && activeMobileSheet === "table"}
+            onClose={() => setActiveMobileSheet(null)}
+          />
+
+          <MobileOutlineSheet
+            open={activeMobileSheet === "outline"}
+            items={outlineItems}
+            activeSectionId={activeSectionId}
+            totalCharCount={totalCharCount}
+            propsCount={currentPlan.props?.length ?? 0}
+            onSelectSection={scrollToSection}
+            onClose={() => setActiveMobileSheet(null)}
+          />
+        </>
+      )}
 
       <ShortcutsDialog open={isShortcutsOpen} onOpenChange={setIsShortcutsOpen} />
 
-      {/* Floating Action Button (FAB) for entering edit mode on mobile (Google Docs mobile style) */}
+      {/* Floating Action Button (FAB) for entering edit mode on mobile (Google Docs M3 Expressive squircle) */}
       {!showHistoryBar && <Button
         type="button"
         variant="ghost"
         size="icon"
+        data-testid="mobile-edit-fab"
         onClick={() => setIsEditingMode(true)}
         title="進入編輯模式"
+        aria-label="進入編輯模式"
         className={cn(
-          "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[70] h-14 w-14 rounded-lg bg-orange-600 text-white dark:bg-amber-400 dark:text-[#0B1012] shadow-[0_10px_28px_rgba(234,88,12,0.32)] dark:shadow-[0_10px_28px_rgba(251,191,36,0.28)] border-none transition-all duration-300 ease-out md:hidden",
-          !isEditingMode && isFabVisible ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-8 opacity-0 pointer-events-none"
+          "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-2xl bg-orange-600 text-white dark:bg-amber-400 dark:text-[#0B1012] shadow-[0_10px_28px_rgba(234,88,12,0.34)] dark:shadow-[0_10px_28px_rgba(251,191,36,0.3)] border-none transition-all duration-300 ease-out active:scale-95 md:hidden",
+          !isEditingMode && isFabVisible && activeMobileSheet === null ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-8 opacity-0 pointer-events-none"
         )}
       >
         <Pencil className="h-5 w-5" />

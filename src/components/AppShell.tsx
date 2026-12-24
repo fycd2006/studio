@@ -300,10 +300,13 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       <InAppBrowserBanner variant="floating" />
       <PwaInstallPrompt suppressed={hasVersionUpdate && !isUpdateDismissed} />
 
-      {/* Main Content Area — pb-28 on all viewports for Fluid Glass bottom dock clearance */}
-      <main 
+      {/* Main Content Area — pb-28 on desktop / non-editor mobile for Fluid Glass bottom dock clearance */}
+      <main
         style={{ paddingTop: showBroadcast ? "32px" : "0px" }}
-        className="flex-1 min-w-0 w-full overflow-x-clip relative animate-in fade-in slide-in-from-bottom-5 duration-300 pb-28 transition-all"
+        className={cn(
+          "flex-1 min-w-0 w-full overflow-x-clip relative animate-in fade-in slide-in-from-bottom-5 duration-300 transition-all",
+          /^\/plans\/[^/]+$/.test(pathname) ? "pb-0 md:pb-28" : "pb-28",
+        )}
       >
         {children}
       </main>
