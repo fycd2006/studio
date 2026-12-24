@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { RotationTableData, LessonPlan, PropItem, Camp, Group } from "@/types/plan";
-import { campItemBlocks, UNASSIGNED_USAGE_LABEL, type CampItemEdit } from "@/lib/camp-items";
+import { campItemBlocks, type CampItemEdit } from "@/lib/camp-items";
 import type { CampUpdate } from "@/lib/plans-context";
 import { AdminTimer } from "@/components/AdminTimer";
 import { StationRotationView } from "@/components/StationRotationView";
@@ -10,13 +10,13 @@ import { stationAssignees } from "@/lib/rotation-personnel";
 import { TeamRotationView } from "@/components/TeamRotationView";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
-import { Clock, Table as TableIcon, Plus, Lock, Unlock, Undo2, Redo2, Package2, ZoomIn, ZoomOut, Maximize, MoreHorizontal, FileDown, Zap, Calendar, Pencil, Trash2, Users, Flag } from "lucide-react";
+import { Clock, Table as TableIcon, Plus, Lock, Unlock, Undo2, Redo2, Package2, ZoomIn, ZoomOut, Maximize, MoreHorizontal, FileDown, Zap, Calendar, Users, Flag } from "lucide-react";
 import { SmartRotationWizardModal } from "@/components/SmartRotationWizardModal";
 import { GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AdminDialog } from "@/components/AdminDialog";
 import { PlanPreviewDialog } from "@/components/PlanPreviewDialog";
-import { Checkbox } from "@/components/ui/checkbox";
+import { PropsConfirmList, PropsPurchaseList } from "@/components/PropsBoard";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -71,88 +71,52 @@ interface AdminSectionProps {
 
 type MainTab = 'timer' | 'tables' | 'props';
 
-/** 手機解鎖後，操作欄固定在右側，橫向捲動時新增與刪除都還在畫面上。
- *  用陰影畫左框線：border-collapse 的框線不會跟著 sticky 的格子移動。 */
-const MOBILE_ACTION_COL = "max-md:sticky max-md:right-0 max-md:w-12 max-md:min-w-12 max-md:px-1 max-md:bg-[#FAF8F5] dark:max-md:bg-[#12171A] max-md:shadow-[-1px_0_0_rgba(120,113,108,0.3)]";
-const MOBILE_ACTION_CELL = `${MOBILE_ACTION_COL} max-md:z-[5]`;
-/** 手機只留圖示，文字給螢幕報讀器。 */
-const MOBILE_ICON_BUTTON = "max-md:size-9 max-md:p-0";
-
-// Debounced Prop Input Component (hoisted to module scope to prevent remounting on parent re-renders)
-const PropInput = ({
-  value,
-  onChange,
-  disabled,
-  placeholder,
-  className,
-  testId,
-  onEditingEnd,
-}: {
-  value: string;
-  onChange: (val: string) => void;
-  disabled: boolean;
-  placeholder?: string;
-  className?: string;
-  /** 掛在實際承載值的那個元素上 —— 解鎖時是 textarea（值在 .value），
-   *  鎖定時是 div（值在文字內容）。兩種狀態同一個 testid。 */
-  testId?: string;
-  onEditingEnd?: () => void;
-}) => {
-  const [localValue, setLocalValue] = useState(value);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
-
-  const resize = useCallback(() => {
-    const el = textareaRef.current;
-    if (el) {
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!disabled) {
-      resize();
-    }
-  }, [localValue, disabled, resize]);
-
-  if (disabled) {
-    return (
-      <div data-testid={testId} className={cn("min-h-8 md:min-h-10 px-2 py-2 text-xs sm:text-sm text-slate-800 dark:text-slate-200 bg-transparent text-center font-fira-sans font-medium leading-normal flex items-center justify-center w-full", className)}>
-        <span className="w-full break-all whitespace-pre-wrap block text-center">
-          {value || ""}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <textarea
-      ref={textareaRef}
-      data-testid={testId}
-      value={localValue}
-      placeholder={placeholder}
-      autoFocus={Boolean(onEditingEnd)}
-      aria-label={onEditingEnd ? placeholder : undefined}
-      onChange={(e) => setLocalValue(e.target.value)}
-      onBlur={() => {
-        if (localValue !== value) {
-          onChange(localValue);
-        }
-        onEditingEnd?.();
-      }}
-      onInput={resize}
-      rows={1}
-      className={cn(
-        "w-full min-h-8 md:min-h-10 resize-none bg-transparent px-2 py-2 text-center text-xs sm:text-sm text-slate-800 dark:text-slate-200 placeholder:text-stone-400 dark:placeholder:text-stone-600 font-fira-sans font-medium rounded-none focus:outline-none focus:bg-blue-50/60 dark:focus:bg-blue-500/5 transition-all overflow-y-hidden leading-normal border-none whitespace-pre-wrap break-all",
-        className
-      )}
-    />
-  );
+/** 手機上點按鈕不一定會讓輸入框失焦，而道具欄位是失焦才存的。
+ *  鎖定、換分頁會把輸入框收掉，收掉前要先呼叫，字才不會不見。 */
+const commitActiveField = () => {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 };
+
+const PROPS_TABS = [
+  { id: 'activity', label: '活動道具' },
+  { id: 'teaching', label: '教學道具' },
+  { id: 'all-props', label: '全營期道具' },
+] as const;
+type PropsTab = (typeof PROPS_TABS)[number]['id'];
+
+/** 道具頁的分頁列：三個分頁等寬，底線會滑到目前這一頁。 */
+function PropsTabs({ value, onChange }: { value: PropsTab; onChange: (tab: PropsTab) => void }) {
+  const index = PROPS_TABS.findIndex(({ id }) => id === value);
+  return (
+    <div className="relative grid h-12 min-w-0 flex-1 grid-cols-3 font-headline md:h-14 md:max-w-sm">
+      {PROPS_TABS.map(({ id, label }) => (
+        <button
+          key={id}
+          type="button"
+          data-testid={`admin-props-tab-${id}`}
+          aria-pressed={id === value}
+          onClick={() => onChange(id)}
+          className={cn(
+            "cursor-pointer whitespace-nowrap text-center text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+            id === value
+              ? "font-bold text-foreground"
+              : "font-normal text-stone-600 hover:text-foreground dark:text-stone-400 dark:hover:text-foreground"
+          )}
+        >
+          {label}
+        </button>
+      ))}
+      <span
+        aria-hidden
+        data-testid="admin-props-tab-underline"
+        className="pointer-events-none absolute bottom-0 left-0 w-1/3 px-1.5 transition-transform duration-300 ease-out motion-reduce:transition-none md:px-6"
+        style={{ transform: `translateX(${index * 100}%)` }}
+      >
+        <span className="block h-[3px] bg-foreground" />
+      </span>
+    </div>
+  );
+}
 
 export function AdminSection({
   tables, onAddTable, onUpdateTable, onDeleteTable,
@@ -190,9 +154,10 @@ export function AdminSection({
   const compact = view !== "full";
   const compactTable = activeMainTab === "tables" && compact;
   const tableReadOnly = role !== "admin" || isLocked;
-  const [activePropsTab, setActivePropsTab] = useState<'activity' | 'teaching' | 'all-props'>('activity');
+  const [activePropsTab, setActivePropsTab] = useState<PropsTab>('activity');
   const [preview, setPreview] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null);
-  const [renamingPlanId, setRenamingPlanId] = useState<string | null>(null);
+  /** 正在編輯哪個營隊的營期其他物品。記營隊 id，換營隊就自動離開編輯。 */
+  const [editingItemsCampId, setEditingItemsCampId] = useState<string | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
 
   const handleWizardGenerate = useCallback(async (
@@ -394,50 +359,21 @@ export function AdminSection({
     ? plans.find(plan => plan.id === preview.id)
     : undefined;
 
+  /** 唯讀的教案名稱，按了開預覽。 */
   const renderPlanName = (plan: LessonPlan) => {
     const name = stripHtml(plan.activityName);
-    if (!isLocked && renamingPlanId === plan.id) {
-      return (
-        <PropInput
-          value={name}
-          placeholder={t('SUBJECT')}
-          onChange={(activityName) => onUpdatePlan(plan.id, { activityName })}
-          onEditingEnd={() => setRenamingPlanId(null)}
-          disabled={false}
-          className="font-normal"
-        />
-      );
-    }
-
     return (
       <button
         type="button"
         aria-haspopup="dialog"
         aria-label={name || t('SUBJECT')}
         onClick={event => setPreview({ id: plan.id, trigger: event.currentTarget })}
-        className={cn(
-          "max-w-full cursor-pointer whitespace-pre-wrap break-words rounded-sm underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-          !isLocked && "px-2 py-2",
-        )}
+        className="max-w-full cursor-pointer whitespace-pre-wrap break-words rounded-sm text-left underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         {name || '—'}
       </button>
     );
   };
-
-  const renderRenamePlan = (plan: LessonPlan) => (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      onClick={() => setRenamingPlanId(plan.id)}
-      className="size-7 max-md:size-9 shrink-0 rounded-md text-fg-muted"
-      aria-label={t('EDIT_NAME')}
-      title={t('EDIT_NAME')}
-    >
-      <Pencil aria-hidden className="size-3.5" />
-    </Button>
-  );
 
   const groupByCategory = (lessonPlans: LessonPlan[]) => {
     return lessonPlans.reduce((acc, plan) => {
@@ -451,54 +387,26 @@ export function AdminSection({
   const activityGroups = groupByCategory(activityPlans);
   const teachingGroups = groupByCategory(teachingPlans);
 
-  // Create flattened prop list for Activity and Teaching tables
-  type PropTableRow = { plan: LessonPlan; prop: PropItem | null };
-
-  const toPropRows = (targetPlans: LessonPlan[]): PropTableRow[] =>
-    targetPlans.flatMap((plan): PropTableRow[] => {
-      const props = plan.props || [];
-      if (props.length === 0) {
-        return [{ plan, prop: null }];
-      }
-      return props.map((prop) => ({ plan, prop }));
-    });
-
-  const activityPropsFlattened = toPropRows(activityPlans);
-  const teachingPropsFlattened = toPropRows(teachingPlans);
-
-  const handleUpdatePropItem = (planId: string, propId: string | null, updates: Partial<PropItem>) => {
+  /**
+   * 道具是一份教案裡的一個陣列，每次都整包寫回去。打完名稱馬上勾選時，兩次寫入
+   * 之間 `plans` 還沒更新；第二次要接著第一次的結果改，才不會把名稱蓋回舊的。
+   */
+  const pendingProps = useRef(new Map<string, PropItem[]>());
+  useEffect(() => { pendingProps.current.clear(); }, [plans]);
+  const editProps = (planId: string, edit: (current: PropItem[]) => PropItem[]) => {
     if (isLocked) return;
     const plan = plans.find(p => p.id === planId);
     if (!plan) return;
+    const next = edit(pendingProps.current.get(planId) ?? plan.props ?? []);
+    pendingProps.current.set(planId, next);
+    onUpdatePlan(planId, { props: next });
+  };
 
-    const currentProps = plan.props || [];
-    if (!propId) {
-      const newProp: PropItem = {
-        id: Math.random().toString(36).substr(2, 9),
-        name: '',
-        quantity: '1',
-        unit: '個',
-        remarks: '',
-        isFromClub: false,
-        isToPurchase: false,
-        ...updates
-      };
-      onUpdatePlan(planId, { props: [...currentProps, newProp] });
-      return;
-    }
-
-    const updatedProps = currentProps.map(p =>
-      p.id === propId ? { ...p, ...updates } : p
-    );
-
-    onUpdatePlan(planId, { props: updatedProps });
+  const handleUpdatePropItem = (planId: string, propId: string, updates: Partial<PropItem>) => {
+    editProps(planId, (current) => current.map(p => p.id === propId ? { ...p, ...updates } : p));
   };
 
   const handleAddPropToPlan = (planId: string) => {
-    if (isLocked) return;
-    const plan = plans.find(p => p.id === planId);
-    if (!plan) return;
-
     const newProp: PropItem = {
       id: Math.random().toString(36).substr(2, 9),
       name: '新道具',
@@ -509,17 +417,11 @@ export function AdminSection({
       isToPurchase: false
     };
 
-    onUpdatePlan(planId, { props: [...(plan.props || []), newProp] });
+    editProps(planId, (current) => [...current, newProp]);
   };
 
   const handleDeletePropFromPlan = (planId: string, propId: string) => {
-    if (isLocked) return;
-    const plan = plans.find(p => p.id === planId);
-    if (!plan) return;
-
-    onUpdatePlan(planId, {
-      props: (plan.props || []).filter(p => p.id !== propId)
-    });
+    editProps(planId, (current) => current.filter(p => p.id !== propId));
   };
 
   const activeCamp = camps.find(c => c.id === activeCampId);
@@ -539,596 +441,47 @@ export function AdminSection({
     onUpdateCampItems(activeCampId, edit);
   };
 
-  const renderPropTable = (title: string, propItems: PropTableRow[], targetPlans: LessonPlan[]) => {
-    // Group props by schedule category
-    const propGroups = propItems.reduce((acc, item) => {
-      const cat = item.plan.scheduledName || '未分類 / Uncategorized';
-      if (!acc[cat]) { acc[cat] = []; }
-      acc[cat].push(item);
-      return acc;
-    }, {} as Record<string, PropTableRow[]>);
+  const resolveMembers = (plan: LessonPlan) => resolvePersonnel(plan).members || '';
 
-    const colCount = isLocked ? 9 : 10;
+  const renderPurchaseList = (planGroups: Record<string, LessonPlan[]>) => (
+    <PropsPurchaseList
+      groups={planGroups}
+      locked={isLocked}
+      resolveMembers={resolveMembers}
+      renderPlanName={renderPlanName}
+      onUpdatePlan={onUpdatePlan}
+      onUpdateProp={handleUpdatePropItem}
+      onAddProp={handleAddPropToPlan}
+      onDeleteProp={handleDeletePropFromPlan}
+    />
+  );
 
+  /**
+   * 全營期道具是出發前拿來核對的總表：解鎖後只能勾選，版面跟鎖定時一樣。
+   * 教案的道具要改就到「活動道具」「教學道具」。營期其他物品只有這裡能改，
+   * 所以另外放一顆編輯鈕，按了才出現輸入框、新增和刪除。
+   */
+  const renderConfirmList = () => {
+    const editingItems = !isLocked && editingItemsCampId !== null && editingItemsCampId === activeCampId;
     return (
-      <div className="w-full bg-white/80 dark:bg-white/[0.02] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl overflow-hidden flex-1 flex flex-col shadow-xs my-2">
-        <div className={cn("w-full overflow-auto flex-1 min-h-0 sm:pr-0", isLocked && "pr-12")}>
-          <table className={cn("w-full md:min-w-[1000px] text-sm text-left border-collapse", isLocked ? "min-w-[760px]" : "min-w-[900px]")}>
-            <thead className="text-fg-muted text-[11px] font-mono uppercase tracking-[0.2em] sticky top-0 bg-[#FAF8F5]/90 dark:bg-[#12171A]/90 backdrop-blur-xl z-10 border-b border-stone-200/80 dark:border-white/10 text-center">
-              <tr>
-                <th className="w-[12%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('CATEGORY')}</th>
-                <th className="w-[14%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('SUBJECT')}</th>
-                <th className="w-[12%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('ASSIGNED_PERSONNEL')}</th>
-                <th className="w-[16%] px-4 py-3 min-w-[100px] border-r border-stone-200/80 dark:border-white/10">{t('PROP_NAME')}</th>
-                <th className="w-[8%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10 font-mono">Qty</th>
-                <th className="w-[8%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10 font-mono">Unit</th>
-                <th className="w-[16%] px-4 py-3 min-w-[100px] border-r border-stone-200/80 dark:border-white/10">{t('OP_REMARKS')}</th>
-                <th className="w-[7%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10">{t('PACKED')}</th>
-                <th className={cn("w-[7%] px-4 py-3 whitespace-nowrap", !isLocked && "border-r border-stone-200/80 dark:border-white/10")}>{t('CHECKED')}</th>
-                {!isLocked && <th className={cn("w-[10%] px-4 py-3 whitespace-nowrap text-center", MOBILE_ACTION_COL)}>操作</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {Object.keys(propGroups).length === 0 ? (
-                <tr><td colSpan={colCount} className="text-center py-12 text-fg-muted font-mono text-xs tracking-wider border-b border-stone-200/80 dark:border-white/10">目前沒有任何道具資料</td></tr>
-              ) : null}
-
-              {Object.entries(propGroups).map(([categoryName, items]) => {
-                // To merge rows correctly within a category, group by plan ID
-                const plansInGroup = items.reduce((acc, item) => {
-                  if (!acc[item.plan.id]) { acc[item.plan.id] = []; }
-                  acc[item.plan.id].push(item);
-                  return acc;
-                }, {} as Record<string, PropTableRow[]>);
-
-                return Object.entries(plansInGroup).map(([planId, planItems], pIndex) => (
-                  planItems.map((item, iIndex) => {
-                    const isFirstInGroup = pIndex === 0 && iIndex === 0;
-                    const isFirstInPlan = iIndex === 0;
-
-                    return (
-                      <tr key={`${item.plan.id}-${item.prop?.id ?? 'no-prop'}`} className={cn(
-                        "group hover:bg-stone-500/[0.03] dark:hover:bg-white/[0.02] transition-colors duration-200 border-b border-stone-200/60 dark:border-white/10 last:border-0",
-                        item.prop?.isFromClub && item.prop?.isToPurchase ? "bg-emerald-500/[0.06] dark:bg-emerald-500/10" : "bg-transparent"
-                      )}>
-                        {isFirstInGroup && (
-                          <td className={cn("font-mono text-xs text-foreground align-top border-r border-stone-200/80 dark:border-white/10 font-normal", isLocked ? "px-4 py-3" : "p-0")} rowSpan={items.length}>
-                            {isLocked ? (
-                              categoryName
-                            ) : (
-                              <PropInput
-                                value={item.plan.scheduledName || ''}
-                                placeholder="未分類"
-                                onChange={(v) => {
-                                  Object.keys(plansInGroup).forEach(pid => onUpdatePlan(pid, { scheduledName: v }));
-                                }}
-                                disabled={isLocked}
-                                className="font-mono text-xs font-normal text-foreground text-center"
-                              />
-                            )}
-                          </td>
-                        )}
-                        {isFirstInPlan && (
-                          <td className={cn("text-xs sm:text-sm text-foreground align-top border-r border-stone-200/80 dark:border-white/10 whitespace-pre-wrap break-all font-normal", isLocked ? "px-4 py-3" : "p-0")} rowSpan={planItems.length}>
-                            {renderPlanName(item.plan)}
-                          </td>
-                        )}
-                        {isFirstInPlan && (
-                          <td className={cn("text-xs sm:text-sm text-fg-muted align-top border-r border-stone-200/80 dark:border-white/10 whitespace-pre-wrap break-all", isLocked ? "px-4 py-3" : "p-0")} rowSpan={planItems.length}>
-                            {isLocked ? (
-                              resolvePersonnel(item.plan).members || '-'
-                            ) : (
-                              <PropInput
-                                value={stripHtml(item.plan.members)}
-                                placeholder="負責人"
-                                onChange={(v) => onUpdatePlan(item.plan.id, { members: v })}
-                                disabled={isLocked}
-                                className="text-fg-muted text-center"
-                              />
-                            )}
-                          </td>
-                        )}
-                        <td className={cn("align-middle border-r border-stone-200/80 dark:border-white/10", (item.prop || !isLocked) ? "p-0" : "px-2 py-2")}>
-                          {item.prop || !isLocked ? (
-                            <PropInput
-                              value={item.prop?.name || ''}
-                              placeholder="輸入道具名稱..."
-                              onChange={(v) => {
-                                if (!item.prop && !v.trim()) return;
-                                handleUpdatePropItem(item.plan.id, item.prop?.id ?? null, { name: v });
-                              }}
-                              disabled={isLocked}
-                              className="font-normal text-foreground text-center"
-                            />
-                          ) : (
-                            <div className="h-8 md:h-10 px-2 flex items-center justify-center text-xs text-fg-muted italic">無所需物品</div>
-                          )}
-                        </td>
-                        <td className={cn("align-middle border-r border-stone-200/80 dark:border-white/10", (item.prop || !isLocked) ? "p-0" : "px-2 py-2")}>
-                          {item.prop || !isLocked ? (
-                            <PropInput
-                              value={item.prop?.quantity || ''}
-                              placeholder="1"
-                              onChange={(v) => {
-                                if (!item.prop && !v.trim()) return;
-                                handleUpdatePropItem(item.plan.id, item.prop?.id ?? null, { quantity: v });
-                              }}
-                              disabled={isLocked}
-                              className="text-center font-mono text-foreground"
-                            />
-                          ) : (
-                            <div className="h-8 md:h-10 px-2 flex items-center justify-center text-fg-muted">-</div>
-                          )}
-                        </td>
-                        <td className={cn("align-middle border-r border-stone-200/80 dark:border-white/10", (item.prop || !isLocked) ? "p-0" : "px-2 py-2")}>
-                          {item.prop || !isLocked ? (
-                            <PropInput
-                              value={item.prop ? (item.prop.unit === 'custom' ? '' : item.prop.unit) : ''}
-                              placeholder="個"
-                              onChange={(v) => {
-                                if (!item.prop && !v.trim()) return;
-                                handleUpdatePropItem(item.plan.id, item.prop?.id ?? null, { unit: v });
-                              }}
-                              disabled={isLocked}
-                              className="text-center text-fg-muted font-mono text-xs"
-                            />
-                          ) : (
-                            <div className="h-8 md:h-10 px-2 flex items-center justify-center text-fg-muted">-</div>
-                          )}
-                        </td>
-                        <td className={cn("align-middle border-r border-stone-200/80 dark:border-white/10", (item.prop || !isLocked) ? "p-0" : "px-2 py-2")}>
-                          {item.prop || !isLocked ? (
-                            <PropInput
-                              value={item.prop?.remarks || ''}
-                              placeholder="備註"
-                              onChange={(v) => {
-                                if (!item.prop && !v.trim()) return;
-                                handleUpdatePropItem(item.plan.id, item.prop?.id ?? null, { remarks: v });
-                              }}
-                              disabled={isLocked}
-                              className="text-fg-muted text-center"
-                            />
-                          ) : (
-                            <div className="h-8 md:h-10 px-2 flex items-center justify-center text-fg-muted">-</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center align-middle border-r border-stone-200/80 dark:border-white/10">
-                          <div className="flex justify-center items-center h-full">
-                            <Checkbox
-                              checked={item.prop?.isFromClub || false}
-                              disabled={isLocked}
-                              onCheckedChange={(c) => {
-                                handleUpdatePropItem(item.plan.id, item.prop?.id ?? null, { isFromClub: c === true });
-                              }}
-                              className="h-5 w-5 rounded-md"
-                            />
-                          </div>
-                        </td>
-                        <td className={cn("px-4 py-3 text-center align-middle", !isLocked && "border-r border-stone-200/80 dark:border-white/10")}>
-                          <div className="flex justify-center items-center h-full">
-                            <Checkbox
-                              checked={item.prop?.isToPurchase || false}
-                              disabled={isLocked}
-                              onCheckedChange={(c) => {
-                                handleUpdatePropItem(item.plan.id, item.prop?.id ?? null, { isToPurchase: c === true });
-                              }}
-                              className="h-5 w-5 rounded-md"
-                            />
-                          </div>
-                        </td>
-                        {!isLocked && (
-                          <td className={cn("px-2 py-2 text-center align-middle whitespace-nowrap", MOBILE_ACTION_CELL)}>
-                            <div className="flex items-center justify-center gap-1 max-md:flex-col">
-                              {isFirstInPlan && renderRenamePlan(item.plan)}
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleAddPropToPlan(item.plan.id)}
-                                className={cn("h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-mono text-xs", MOBILE_ICON_BUTTON)}
-                                title="在此教案新增一項道具"
-                              >
-                                <Plus aria-hidden className="h-3.5 w-3.5 md:mr-0.5" /> <span className="max-md:sr-only">新增</span>
-                              </Button>
-                              {item.prop && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleDeletePropFromPlan(item.plan.id, item.prop!.id)}
-                                  className={cn("h-7 px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 font-mono text-xs", MOBILE_ICON_BUTTON)}
-                                  title="刪除此道具"
-                                >
-                                  <Trash2 aria-hidden className="size-3.5 md:hidden" />
-                                  <span className="max-md:sr-only">刪除</span>
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })
-                ));
-              })}
-
-              {/* Empty placeholder rows */}
-              {Array.from({ length: 25 }).map((_, i) => (
-                <tr key={`empty-${i}`} className="h-[46px] border-b border-stone-200/40 dark:border-white/[0.04] bg-transparent hover:bg-stone-500/[0.02] dark:hover:bg-white/[0.02]">
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className={cn("h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none", !isLocked && "border-r border-stone-200/40 dark:border-white/[0.04]")}>&nbsp;</td>
-                  {!isLocked && <td className="h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={colCount} className="px-4 py-3 bg-stone-500/[0.02] dark:bg-white/[0.01] border-t border-stone-200/80 dark:border-white/10">
-                  {!isLocked && (
-                    <Button
-                      onClick={() => {
-                        if (targetPlans.length > 0) {
-                          handleAddPropToPlan(targetPlans[targetPlans.length - 1].id);
-                        } else {
-                          toast({
-                            title: "尚無教案資料",
-                            description: `目前「${title}」尚無教案，請先於教案庫新增教案後再建立道具。`,
-                            variant: "destructive"
-                          });
-                        }
-                      }}
-                      size="sm"
-                      variant="ghost"
-                      className="w-full h-10 text-fg-muted hover:text-foreground hover:bg-stone-500/10 dark:hover:bg-white/5 transition-all gap-2 font-mono text-xs uppercase tracking-widest border-none"
-                    >
-                      <Plus className="h-4 w-4" /> 新增道具
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
-    );
-  };
-
-  const renderCombinedTable = () => {
-    // 畫面上共用一個分類格的那幾塊。具名群組在前（照每個分類第一筆出現的順序），
-    // 還沒分類的**每一筆自己一塊**、一律排在最後 —— 所以「新增的物品落在表格最
-    // 下面、而且有自己的分類格」是從資料推導出來的，不是某個 handler 記得要做的
-    // 事（issue #11 ①）。規則在 src/lib/camp-items.ts。
-    const blocks = campItemBlocks(campItems);
-    const colCount = isLocked ? 6 : 7;
-
-    const renderCombinedPlanRows = (
-      groupPlans: Record<string, LessonPlan[]>,
-      rowKeyPrefix: string,
-      accentClass: string
-    ) =>
-      Object.entries(groupPlans).map(([categoryName, catePlans]) =>
-        catePlans.map((plan, pIndex) => (
-          <tr
-            key={`${rowKeyPrefix}-${plan.id}`}
-            className={cn(
-              "group hover:bg-stone-500/[0.03] dark:hover:bg-white/[0.02] transition-colors duration-200 border-b border-stone-200/60 dark:border-white/10 last:border-0",
-              plan.isPreDepartureChecked && plan.isPropsPacked ? "bg-emerald-500/[0.06] dark:bg-emerald-500/10" : "bg-transparent"
-            )}
-          >
-            {pIndex === 0 && (
-              <td
-                className={cn(
-                  "font-mono text-xs text-foreground align-top border-r border-stone-200/80 dark:border-white/10 break-all font-normal",
-                  isLocked ? "px-4 py-3" : "p-0"
-                )}
-                rowSpan={catePlans.length}
-              >
-                {isLocked ? (
-                  categoryName
-                ) : (
-                  <PropInput
-                    value={plan.scheduledName || ''}
-                    placeholder="未分類"
-                    onChange={(v) => {
-                      catePlans.forEach(p => onUpdatePlan(p.id, { scheduledName: v }));
-                    }}
-                    disabled={isLocked}
-                    className="font-mono text-xs font-normal text-foreground text-center"
-                  />
-                )}
-              </td>
-            )}
-            <td
-              className={cn(
-                "text-xs sm:text-sm text-foreground align-top border-r border-stone-200/80 dark:border-white/10 text-center whitespace-pre-wrap break-all font-normal",
-                isLocked ? "px-4 py-3" : "p-0"
-              )}
-            >
-              {renderPlanName(plan)}
-            </td>
-            <td
-              className={cn(
-                "text-xs sm:text-sm text-fg-muted align-top border-r border-stone-200/80 dark:border-white/10 text-center whitespace-pre-wrap break-all",
-                isLocked ? "px-4 py-3" : "p-0"
-              )}
-            >
-              {isLocked ? (
-                resolvePersonnel(plan).members || '-'
-              ) : (
-                <PropInput
-                  value={stripHtml(plan.members)}
-                  placeholder="負責人"
-                  onChange={(v) => onUpdatePlan(plan.id, { members: v })}
-                  disabled={isLocked}
-                  className="text-fg-muted text-center"
-                />
-              )}
-            </td>
-            <td className="px-3 py-2 text-foreground text-xs sm:text-sm border-r border-stone-200/80 dark:border-white/10 break-all align-middle">
-              {isLocked ? (
-                plan.props.length > 0 ? (
-                  <ul className="space-y-1.5 list-none">
-                    {plan.props.map(prop => (
-                      <li key={prop.id} className="flex items-center gap-1.5 flex-wrap">
-                        <span className="w-1.5 h-1.5 rounded-full bg-stone-300 dark:bg-stone-600 shrink-0" />
-                        <span className="font-normal text-foreground break-all">{prop.name}</span>
-                        <span className={cn("font-mono px-1 text-[11px] shrink-0 font-medium", accentClass)}>
-                          × {prop.quantity} {prop.unit === 'custom' ? '' : prop.unit}
-                        </span>
-                        {prop.remarks && <span className="text-fg-muted ml-1 text-[11px] break-all">({prop.remarks})</span>}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <span className="text-fg-muted italic text-xs">無所需物品</span>
-                )
-              ) : (
-                <div className="space-y-1.5">
-                  {plan.props.length === 0 && (
-                    <div className="text-fg-muted italic text-xs py-1">無所需物品（點擊右側「+ 新增」建立道具）</div>
-                  )}
-                  {plan.props.map(prop => (
-                    <div
-                      key={prop.id}
-                      className="grid grid-cols-[1fr_44px_44px] md:grid-cols-[1fr_56px_52px_1fr_auto] items-center gap-1 bg-stone-500/[0.03] dark:bg-white/[0.03] rounded-lg px-1.5 py-0.5 border border-stone-200/60 dark:border-white/10"
-                    >
-                      <PropInput
-                        value={prop.name}
-                        placeholder="道具名稱"
-                        onChange={(v) => handleUpdatePropItem(plan.id, prop.id, { name: v })}
-                        disabled={isLocked}
-                        className="text-left font-normal text-foreground min-h-7 md:min-h-8 py-1 px-1.5"
-                      />
-                      <PropInput
-                        value={prop.quantity}
-                        placeholder="數量"
-                        onChange={(v) => handleUpdatePropItem(plan.id, prop.id, { quantity: v })}
-                        disabled={isLocked}
-                        className="text-center font-mono text-foreground min-h-7 md:min-h-8 py-1 px-1"
-                      />
-                      <PropInput
-                        value={prop.unit === 'custom' ? '' : prop.unit}
-                        placeholder="單位"
-                        onChange={(v) => handleUpdatePropItem(plan.id, prop.id, { unit: v })}
-                        disabled={isLocked}
-                        className="text-center font-mono text-xs text-fg-muted min-h-7 md:min-h-8 py-1 px-1"
-                      />
-                      <PropInput
-                        value={prop.remarks || ''}
-                        placeholder="備註"
-                        onChange={(v) => handleUpdatePropItem(plan.id, prop.id, { remarks: v })}
-                        disabled={isLocked}
-                        className="max-md:col-span-2 text-left text-fg-muted min-h-7 md:min-h-8 py-1 px-1.5"
-                      />
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeletePropFromPlan(plan.id, prop.id)}
-                        className={cn("h-6 px-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 font-mono text-[11px]", MOBILE_ICON_BUTTON)}
-                        title="刪除此道具"
-                      >
-                        <Trash2 aria-hidden className="size-3.5 md:hidden" />
-                        <span className="max-md:sr-only">刪除</span>
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </td>
-            <td className="px-4 py-3 text-center align-middle border-r border-stone-200/80 dark:border-white/10">
-              <div className="flex justify-center items-center h-full">
-                <Checkbox checked={plan.isPropsPacked || false} disabled={isLocked} onCheckedChange={(c) => onUpdatePlan(plan.id, { isPropsPacked: c === true })} className="h-5 w-5 rounded-md" />
-              </div>
-            </td>
-            <td className="px-4 py-3 text-center align-middle border-r border-stone-200/80 dark:border-white/10">
-              <div className="flex justify-center flex-col items-center h-full">
-                <Checkbox checked={plan.isPreDepartureChecked || false} disabled={isLocked} onCheckedChange={(c) => onUpdatePlan(plan.id, { isPreDepartureChecked: c === true })} className="h-5 w-5 rounded-md" />
-              </div>
-            </td>
-            {!isLocked && (
-              <td className={cn("px-2 py-2 text-center align-middle whitespace-nowrap", MOBILE_ACTION_CELL)}>
-                <div className="flex items-center justify-center gap-1 max-md:flex-col">
-                  {renderRenamePlan(plan)}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleAddPropToPlan(plan.id)}
-                    className={cn("h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-mono text-xs", MOBILE_ICON_BUTTON)}
-                    title="在此教案新增道具"
-                  >
-                    <Plus aria-hidden className="h-3.5 w-3.5 md:mr-0.5" /> <span className="max-md:sr-only">新增</span>
-                  </Button>
-                </div>
-              </td>
-            )}
-          </tr>
-        ))
-      );
-
-    return (
-      <div className="w-full bg-white/80 dark:bg-white/[0.02] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl overflow-hidden flex-1 flex flex-col shadow-xs my-2">
-        <div className={cn("w-full overflow-auto flex-1 min-h-0 sm:pr-0", isLocked && "pr-12")}>
-          <table className={cn("w-full md:min-w-[1000px] text-sm text-left border-collapse", isLocked ? "min-w-[760px]" : "min-w-[960px]")}>
-            <thead className="text-fg-muted text-[11px] font-mono uppercase tracking-[0.2em] sticky top-0 z-10 bg-[#FAF8F5]/90 dark:bg-[#12171A]/90 backdrop-blur-xl border-b border-stone-200/80 dark:border-white/10 text-center">
-              <tr>
-                <th className="w-[16%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('PROP_USAGE')}</th>
-                <th className="w-[16%] px-4 py-3 min-w-[100px] border-r border-stone-200/80 dark:border-white/10">{t('PROP_NAME')}</th>
-                <th className="w-[16%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('ASSIGNED_PERSONNEL')}</th>
-                <th className="w-[28%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('MATERIALS')}</th>
-                <th className="w-[12%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10">{t('PACKED')}</th>
-                <th className="w-[12%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10">{t('CHECKED')}</th>
-                {!isLocked && <th className={cn("w-[10%] px-4 py-3 text-center", MOBILE_ACTION_COL)}>操作</th>}
-              </tr>
-            </thead>
-
-            {/* 1. 活動組 */}
-            <tbody>
-              <tr>
-                <td colSpan={colCount} className="px-4 py-3 font-mono text-xs uppercase tracking-widest text-orange-600 dark:text-orange-400 bg-orange-500/5 dark:bg-orange-500/10 border-b border-stone-200/80 dark:border-white/10 font-medium">
-                  // 01. 活動組 // 教案道具確認
-                </td>
-              </tr>
-              {Object.keys(activityGroups).length === 0 ? (
-                <tr><td colSpan={colCount} className="text-center py-6 text-fg-muted font-mono text-xs border-b border-stone-200/80 dark:border-white/10">目前沒有活動組資料</td></tr>
-              ) : renderCombinedPlanRows(activityGroups, 'act', 'text-orange-600 dark:text-orange-400')}
-            </tbody>
-
-            {/* 2. 教學組 */}
-            <tbody>
-              <tr>
-                <td colSpan={colCount} className="px-4 py-3 font-mono text-xs uppercase tracking-widest text-blue-600 dark:text-blue-400 bg-blue-500/5 dark:bg-blue-500/10 border-b border-stone-200/80 dark:border-white/10 font-medium">
-                  // 02. 教學組 // 教案道具確認
-                </td>
-              </tr>
-              {Object.keys(teachingGroups).length === 0 ? (
-                <tr><td colSpan={colCount} className="text-center py-6 text-fg-muted font-mono text-xs border-b border-stone-200/80 dark:border-white/10">目前沒有教學組資料</td></tr>
-              ) : renderCombinedPlanRows(teachingGroups, 'tch', 'text-blue-600 dark:text-blue-400')}
-            </tbody>
-
-            {/* 3. 營期物品 */}
-            <tbody data-testid="camp-items-body">
-              <tr>
-                <td colSpan={colCount} className="px-4 py-3 font-mono text-xs uppercase tracking-widest text-emerald-600 dark:text-emerald-400 bg-emerald-500/5 dark:bg-emerald-500/10 border-b border-stone-200/80 dark:border-white/10 font-medium">
-                  // 03. 營期其他物品 // 物資統籌確認
-                </td>
-              </tr>
-              {blocks.length === 0 ? (
-                <tr><td colSpan={colCount} className="text-center py-4 text-fg-muted font-mono text-xs border-b border-stone-200/80 dark:border-white/10">目前沒有營期物品資料</td></tr>
-              ) : blocks.map((block) => (
-                block.items.map((item, pIndex) => (
-                  <tr key={`cmp-${item.id}`} data-testid={`camp-item-row-${item.id}`} className={cn(
-                    "group hover:bg-stone-500/[0.03] dark:hover:bg-white/[0.02] transition-colors duration-200 border-b border-stone-200/60 dark:border-white/10 last:border-0",
-                    item.isChecked && item.isPacked ? "bg-emerald-500/[0.06] dark:bg-emerald-500/10" : "bg-transparent"
-                  )}>
-                    {pIndex === 0 && (
-                      <td data-testid={`camp-item-usage-${block.items[0].id}`} className={cn("font-mono text-xs text-foreground align-top border-r border-stone-200/80 dark:border-white/10 break-all font-normal", isLocked ? "px-4 py-3" : "p-0")} rowSpan={block.items.length}>
-                        {isLocked ? (
-                          block.usage ?? UNASSIGNED_USAGE_LABEL
-                        ) : (
-                          <PropInput
-                            value={block.usage ?? ''}
-                            placeholder={UNASSIGNED_USAGE_LABEL}
-                            // 改分類吃**整個 block** —— 「只改群組的一部分」在型別上
-                            // 不存在，而且這裡只寫一次，不是對每一筆各寫一次。
-                            onChange={(v) => editCampItems({ kind: 'assign-usage', block, usage: v })}
-                            disabled={isLocked}
-                            className="font-normal text-foreground text-center"
-                          />
-                        )}
-                      </td>
-                    )}
-                    <td className="p-0 align-middle border-r border-stone-200/80 dark:border-white/10">
-                      <PropInput
-                        value={item.name}
-                        onChange={(v) => editCampItems({ kind: 'patch', itemId: item.id, patch: { name: v } })}
-                        disabled={isLocked}
-                        className="font-normal text-foreground text-center"
-                        testId={`camp-item-name-${item.id}`}
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-fg-muted align-middle border-r border-stone-200/80 dark:border-white/10 text-center">
-                      -
-                    </td>
-                    <td className="px-4 py-3 text-xs text-fg-muted align-middle border-r border-stone-200/80 dark:border-white/10 text-center">
-                      -
-                    </td>
-                    <td className="px-4 py-3 text-center align-middle border-r border-stone-200/80 dark:border-white/10">
-                      <div className="flex justify-center items-center h-full">
-                        <Checkbox
-                          checked={item.isPacked || false}
-                          disabled={isLocked}
-                          onCheckedChange={(c) => editCampItems({ kind: 'patch', itemId: item.id, patch: { isPacked: c === true } })}
-                          className="h-5 w-5 rounded-md"
-                        />
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-center align-middle border-r border-stone-200/80 dark:border-white/10">
-                      <div className="flex justify-center items-center h-full">
-                        <Checkbox
-                          checked={item.isChecked || false}
-                          disabled={isLocked}
-                          onCheckedChange={(c) => editCampItems({ kind: 'patch', itemId: item.id, patch: { isChecked: c === true } })}
-                          className="h-5 w-5 rounded-md"
-                        />
-                      </div>
-                    </td>
-                    {!isLocked && (
-                      <td className={cn("px-4 py-3 text-center align-middle", MOBILE_ACTION_CELL)}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          data-testid={`camp-item-delete-${item.id}`}
-                          onClick={() => editCampItems({ kind: 'remove', itemId: item.id })}
-                          className={cn("h-7 px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 md:opacity-0 md:group-hover:opacity-100 transition-opacity font-mono text-xs", MOBILE_ICON_BUTTON)}
-                        >
-                          <Trash2 aria-hidden className="size-3.5 md:hidden" />
-                          <span className="max-md:sr-only">刪除</span>
-                        </Button>
-                      </td>
-                    )}
-                  </tr>
-                ))
-              ))}
-
-              {/* Empty placeholder rows */}
-              {Array.from({ length: 25 }).map((_, i) => (
-                <tr key={`empty-combined-${i}`} className="h-[46px] border-b border-stone-200/40 dark:border-white/[0.04] bg-transparent hover:bg-stone-500/[0.02] dark:hover:bg-white/[0.02]">
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  <td className="border-r border-stone-200/40 dark:border-white/[0.04] h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>
-                  {!isLocked && <td className="h-[46px] min-h-[46px] p-0 m-0 leading-none text-transparent select-none">&nbsp;</td>}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={colCount} className="px-4 py-3 bg-stone-500/[0.02] dark:bg-white/[0.01] border-t border-stone-200/80 dark:border-white/10">
-                  {!isLocked && (
-                    <Button
-                      data-testid="camp-items-add"
-                      // id 在呼叫端產生，camp-items.ts 才能保持是純函式
-                      onClick={() => editCampItems({ kind: 'add', id: Math.random().toString(36).slice(2, 11) })}
-                      size="sm"
-                      variant="ghost"
-                      className="w-full h-10 text-fg-muted hover:text-foreground hover:bg-stone-500/10 dark:hover:bg-white/5 transition-all gap-2 font-mono text-xs uppercase tracking-widest border-none"
-                    >
-                      <Plus className="h-4 w-4" /> 新增道具
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
+      <PropsConfirmList
+        activityGroups={activityGroups}
+        teachingGroups={teachingGroups}
+        // 具名群組在前，還沒分類的每一筆自己一塊、一律排在最後（issue #11 ①，規則在 camp-items.ts）
+        blocks={campItemBlocks(campItems)}
+        locked={isLocked}
+        editingItems={editingItems}
+        onToggleEditingItems={() => {
+          commitActiveField();
+          setEditingItemsCampId(editingItems ? null : activeCampId);
+        }}
+        resolveMembers={resolveMembers}
+        renderPlanName={renderPlanName}
+        onUpdatePlan={onUpdatePlan}
+        onEditItems={editCampItems}
+        // id 在這裡產生，camp-items.ts 才能保持是純函式
+        onAddItem={() => editCampItems({ kind: 'add', id: Math.random().toString(36).slice(2, 11) })}
+      />
     );
   };
 
@@ -1138,11 +491,11 @@ export function AdminSection({
         <div className={cn("w-full pt-14 sm:pt-16 pb-8 md:pb-12 transition-all duration-300 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pt-14 sm:pt-16 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
           <Tabs value={activeMainTab} onValueChange={handleMainTabChange} className={cn("w-full flex flex-col items-stretch flex-1", activeMainTab === 'props' ? "space-y-0" : "space-y-4 sm:space-y-6")}>
 
-            <ActionBar position="top" title="操作列" className="scrollbar-hide">
+            <ActionBar position="top" title={activeMainTab === 'props' ? undefined : "操作列"} tone={activeMainTab === 'props' ? "plain" : "warm"} className="scrollbar-hide">
                 <div data-testid="admin-action-bar" className="flex w-full items-center justify-between gap-1.5 sm:gap-3 flex-nowrap min-w-0">
                   
                   {/* Left Cluster: Lock & Contextual Controls */}
-                  <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                  <div className={cn("flex items-center gap-1.5 sm:gap-2.5", activeMainTab === 'props' ? "min-w-0 flex-1" : "shrink-0")}>
                     {!compactTable && (role === 'admin' || activeMainTab !== 'timer') && (
                     <Button
                       data-testid="admin-lock-toggle"
@@ -1153,26 +506,34 @@ export function AdminSection({
                           if (role === 'admin') setIsLocked(false);
                           else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
                         } else {
+                          commitActiveField();
                           setIsLocked(true);
+                          setEditingItemsCampId(null);
                         }
                       }}
                       className={cn(
-                        "h-8 sm:h-9 px-2.5 sm:px-3 rounded-md font-mono text-xs gap-1.5 transition-all cursor-pointer",
+                        "h-8 sm:h-9 px-2 sm:px-3 rounded-md font-mono text-xs gap-1.5 transition-all cursor-pointer",
                         isLocked
                           ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 border border-rose-500/20"
-                          : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20"
+                          : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20",
+                        activeMainTab === 'props' && cn(
+                          "size-9 shrink-0 rounded-[10px] bg-transparent px-0 font-headline sm:h-9 sm:w-auto sm:px-3.5 sm:text-[0.8125rem]",
+                          isLocked
+                            ? "border-stone-300 text-stone-700 hover:bg-stone-200/60 dark:border-white/15 dark:text-stone-300 dark:hover:bg-white/10"
+                            : "border-orange-600 text-orange-800 hover:bg-orange-500/10 dark:border-orange-400 dark:text-orange-400"
+                        )
                       )}
                       title={isLocked ? "點擊解鎖編輯" : "點擊鎖定"}
                     >
-                      <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", isLocked ? "bg-rose-500" : "bg-emerald-500 animate-pulse")} />
+                      {activeMainTab !== 'props' && <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", isLocked ? "bg-rose-500" : "bg-emerald-500 animate-pulse")} />}
                       {isLocked ? <Lock className="h-3.5 w-3.5 shrink-0" /> : <Unlock className="h-3.5 w-3.5 shrink-0" />}
                       <span className="hidden sm:inline font-medium">{isLocked ? "已鎖定" : "可編輯"}</span>
                     </Button>
                     )}
 
                     {/* 分隔線只有在它右邊真的有東西時才畫 —— 計時頁右邊是空的 */}
-                    {activeMainTab !== 'timer' && !compactTable && (
-                      <div className={cn(actionBarTheme.separator, "mx-0.5")} />
+                    {activeMainTab === 'tables' && !compactTable && (
+                      <div className={cn(actionBarTheme.separator, "mx-0.5 hidden sm:block")} />
                     )}
 
                     {/* Tables: Day selector + Wizard + Add table */}
@@ -1220,25 +581,15 @@ export function AdminSection({
                       </div>
                     )}
 
-                    {/* Props: Sub-tabs */}
                     {activeMainTab === 'props' && (
-                      <div className="flex items-center gap-1 p-0.5 sm:p-1 bg-stone-200/60 dark:bg-white/10 rounded-lg border border-stone-300/60 dark:border-white/10">
-                        {(['activity', 'teaching', 'all-props'] as const).map((tab) => (
-                          <button
-                            key={tab}
-                            data-testid={`admin-props-tab-${tab}`}
-                            onClick={() => setActivePropsTab(tab)}
-                            className={cn(
-                              "px-2.5 sm:px-3.5 py-1 rounded-md text-xs font-mono tracking-wider transition-all cursor-pointer whitespace-nowrap",
-                              activePropsTab === tab
-                                ? "bg-white dark:bg-white/20 text-orange-600 dark:text-orange-400 font-semibold shadow-xs"
-                                : "text-stone-600 hover:text-foreground dark:text-stone-400"
-                            )}
-                          >
-                            {tab === 'activity' ? '活動道具' : tab === 'teaching' ? '教學道具' : '全營期道具'}
-                          </button>
-                        ))}
-                      </div>
+                      <PropsTabs
+                        value={activePropsTab}
+                        onChange={(tab) => {
+                          commitActiveField();
+                          setActivePropsTab(tab);
+                          setEditingItemsCampId(null);
+                        }}
+                      />
                     )}
                   </div>
 
@@ -1310,7 +661,11 @@ export function AdminSection({
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-8 px-2.5 sm:px-3.5 rounded-md font-mono text-xs tracking-wider uppercase bg-stone-200/80 dark:bg-white/15 hover:bg-stone-300 dark:hover:bg-white/20 gap-1.5 text-foreground cursor-pointer"
+                          className={cn(
+                            "h-8 px-2.5 sm:px-3.5 rounded-md font-mono text-xs tracking-wider uppercase bg-stone-200/80 dark:bg-white/15 hover:bg-stone-300 dark:hover:bg-white/20 gap-1.5 text-foreground cursor-pointer",
+                            activeMainTab === 'props' && "h-9 rounded-[10px] bg-transparent font-headline tracking-normal hover:bg-stone-200/60 dark:bg-transparent dark:hover:bg-white/10 sm:border sm:border-stone-300 sm:text-[0.8125rem] dark:sm:border-white/15"
+                          )}
+                          aria-label="匯出"
                           title="匯出"
                           data-testid="admin-export-trigger"
                         >
@@ -1420,7 +775,7 @@ export function AdminSection({
                 )}
               </TabsContent>
 
-              <TabsContent value="props" className="m-0 data-[state=active]:flex flex-col flex-1 min-h-0 pb-0">
+              <TabsContent value="props" className="m-0 data-[state=active]:flex flex-col flex-1 min-h-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
                 <div
                   className="w-full flex-1 flex flex-col"
                   style={{ touchAction: 'pan-x pan-y' }}
@@ -1432,10 +787,10 @@ export function AdminSection({
                     className="w-full flex-1 flex flex-col origin-top-left"
                     style={{ zoom }}
                   >
-                    <div className={cn("transition-opacity duration-300 flex-1 flex flex-col", isLocked ? "opacity-90" : "opacity-100")}>
-                      {activePropsTab === 'activity' && renderPropTable('活動組', activityPropsFlattened, activityPlans)}
-                      {activePropsTab === 'teaching' && renderPropTable('教學組', teachingPropsFlattened, teachingPlans)}
-                      {activePropsTab === 'all-props' && renderCombinedTable()}
+                    <div className="flex-1 flex flex-col">
+                      {activePropsTab === 'activity' && renderPurchaseList(activityGroups)}
+                      {activePropsTab === 'teaching' && renderPurchaseList(teachingGroups)}
+                      {activePropsTab === 'all-props' && renderConfirmList()}
                     </div>
                   </div>
                 </div>

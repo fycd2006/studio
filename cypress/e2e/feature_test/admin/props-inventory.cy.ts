@@ -1,5 +1,8 @@
 /**
- * 行政中心 — 全營期道具（`// 03. 營期其他物品`）
+ * 行政中心 — 全營期道具（營期其他物品）
+ *
+ * 2026-12-24 起這張總表解鎖後只能勾選；新增、改名、刪除要先按「營期其他物品」標題旁的編輯鈕
+ * （P5），所以下面的編輯測試都從 `openAllProps()` 進入編輯狀態。
  *
  * 守的業務行為（GitHub issue #11 的 ① 與 ③）：
  *   ① 按「新增道具」，新的一列要出現在**最下面**，而且要有**自己的**分類格 ——
@@ -12,25 +15,24 @@
  * 所以「同一個 tick 裡對每一筆各寫一次」必然互相覆蓋，最後一次贏。
  * 對應實作：`src/lib/camp-items.ts`（唯一知道這個陣列長什麼樣的地方）、
  *          `src/lib/plans-context.tsx` 的 `updateCampItems`（唯一的寫入者）、
- *          `src/components/AdminSection.tsx` 的 `renderCombinedTable`（渲染）。
+ *          `src/components/PropsBoard.tsx` 的 `PropsConfirmList`（渲染）。
  *
  * ⚠️ 這支的斷言都走 `[data-testid^="camp-item-row-"]` / `^="camp-item-usage-"`，
- *    **一律帶尾巴的連字號**。寫成 `^="camp-item"` 會連 tfoot 的 `camp-items-add`
- *    一起撈到。那張表另外有 25 列手寫的佔位空列（它們刻意沒有 testid），所以
- *    任何 `tr` 的計數都是錯的。
+ *    **一律帶尾巴的連字號**。寫成 `^="camp-item"` 會連 `camp-items-add`、
+ *    `camp-items-edit` 一起撈到。
  *
  * ⚠️ 分類格的值要用 `usageOf()` 讀，不要用 `contain.text`：解鎖之後值在
  *    `textarea.value` 裡，DOM 的文字是空的 —— 於是 `not.contain.text('文具組')`
  *    在壞掉的世界裡也會通過，是一句永遠不會紅的填充物。
  *
- * ⚠️ `activePropsTab` 是本地 state，不在 URL 裡（AdminSection.tsx:150），
+ * ⚠️ `activePropsTab` 是本地 state，不在 URL 裡（AdminSection.tsx），
  *    所以 `cy.reload()` 會彈回「活動道具」並重新鎖上 —— 驗持久化要重跑 openAllProps()。
  *
  * ⚠️ 改完分類之後**先 `cy.dbDocsUntil` 再驗畫面**，順序不可以對調。寫入是
  *    fire-and-forget，`blur()` 之後畫面有一小段仍然是**寫入前**的樣子 ——
- *    合併格還是三列高，而 PropInput 的 textarea 還留著使用者剛打的字。
+ *    分類格底下還是三項，而 PropInput 的 textarea 還留著使用者剛打的字。
  *    那個瞬間的畫面**與正確結果長得一模一樣**，所以畫面斷言放在前面會在壞掉的
- *    世界裡也通過（實測：把 assign-usage 改成只改最後一筆，P2 的 rowspan 與
+ *    世界裡也通過（實測：把 assign-usage 改成只改最後一筆，P2 的項數與
  *    分類格斷言全部照樣綠，只有資料庫那一層紅）。先等寫入落地，畫面斷言才有意義。
  *
  * 尚未涵蓋（測不到）：Excel 匯出的內容（repo 沒有讀 xlsx 的測試基礎設施，
@@ -75,6 +77,11 @@ const usageOf = (cell: HTMLElement): string => {
 const rows = () =>
   cy.getByTestId('camp-items-body').find('[data-testid^="camp-item-row-"]');
 
+/** 這一格分類底下有幾項。 */
+const expectItemsUnder = (firstItemId: string, n: number) =>
+  cy.getByTestId(`camp-item-usage-${firstItemId}`).parent()
+    .find('[data-testid^="camp-item-row-"]').should('have.length', n);
+
 const usageCells = () =>
   cy.getByTestId('camp-items-body').find('[data-testid^="camp-item-usage-"]');
 
@@ -95,11 +102,12 @@ const expectUsageCells = (expected: string[], msg: string) =>
     expect($cells.toArray().map(usageOf), msg).to.deep.eq(expected);
   });
 
-/** 切到「全營期道具」並解鎖（鎖的預設是 true，AdminSection.tsx:147）。 */
+/** 切到「全營期道具」、解鎖（預設是鎖著的），再按「營期其他物品」的編輯鈕。 */
 const openAllProps = () => {
   cy.getByTestId('admin-props-tab-all-props').click();
   cy.getByTestId('admin-lock-toggle').click();
-  // 自證：真的解鎖了。沒有這一句的話，後面所有 `find('textarea')` 都會紅在
+  cy.getByTestId('camp-items-edit').click();
+  // 自證：真的進入編輯了。沒有這一句的話，後面所有 `find('textarea')` 都會紅在
   // 「找不到元素」上，而那個訊息看起來像 testid 打錯。
   cy.getByTestId('camp-items-add').should('exist');
 };
@@ -138,7 +146,7 @@ describe('行政中心 — 全營期道具', () => {
   beforeEach(() => {
     cy.resetDb();
     cy.clearCookies();
-    // 這張表很寬：視窗太窄時第一欄會被擠出可視範圍，點擊會紅在「被遮住」上。
+    // 這支測電腦版的寬度；手機版面在 props-mobile-layout.cy.ts。
     cy.viewport(1440, 900);
     cy.setupCampScenario({ campName: 'E2E 道具營隊', campItems: SEED_ITEMS }).then((s) => {
       scenario = s;
@@ -166,9 +174,9 @@ describe('行政中心 — 全營期道具', () => {
     );
 
     const { scissors, mat, tape } = ids();
-    cy.getByTestId(`camp-item-usage-${scissors}`).should('have.attr', 'rowspan', '3');
-    cy.getByTestId(`camp-item-usage-${mat}`).should('have.attr', 'rowspan', '1');
-    cy.getByTestId(`camp-item-usage-${tape}`).should('have.attr', 'rowspan', '1');
+    expectItemsUnder(scissors, 3);
+    expectItemsUnder(mat, 1);
+    expectItemsUnder(tape, 1);
   });
 
   it('P1 · 新增道具落在最下面，而且可以只給它一個分類（issue #11 ①）', () => {
@@ -193,8 +201,8 @@ describe('行政中心 — 全營期道具', () => {
         const newId = String(testid).replace('camp-item-row-', '');
 
         // 使用者視角 2：它有**自己的**分類格。這一句才是 ① 的核心 ——
-        // 今天那一列根本沒有第一欄（被上面的合併格佔住），所以這個 testid 不存在。
-        cy.getByTestId(`camp-item-usage-${newId}`).should('have.attr', 'rowspan', '1');
+        // 壞掉的時候那一列會併進別人的分類，這個 testid 就不存在。
+        expectItemsUnder(newId, 1);
 
         typeUsage(newId, '器材組');
 
@@ -268,7 +276,7 @@ describe('行政中心 — 全營期道具', () => {
 
     // 使用者視角：三列仍然共用**一格**。③ 壞掉的時候只有最後一筆（便利貼）會變，
     // 於是多出一格 —— 一個群組被拆成兩個。
-    cy.getByTestId(`camp-item-usage-${scissors}`).should('have.attr', 'rowspan', '3');
+    expectItemsUnder(scissors, 3);
     expectUsageCells(
       ['器材組', '', ''],
       '文具組三筆要一起變成器材組，不能只改到最後一樣',
@@ -312,7 +320,7 @@ describe('行政中心 — 全營期道具', () => {
       '清空分類之後五筆全都沒分類，照資料本來的順序各自一列',
     );
     expectUsageCells(['', '', '', '', ''], '五筆各有自己的分類格');
-    cy.getByTestId(`camp-item-usage-${marker}`).should('have.attr', 'rowspan', '1');
+    expectItemsUnder(marker, 1);
 
     // 空字串，不是 undefined ——「欄位不見了」跟「欄位是空的」在上面那個
     // predicate 裡長得一樣（`undefined === ''` 是 false，但欄位被刪掉時
@@ -336,19 +344,14 @@ describe('行政中心 — 全營期道具', () => {
     cy.visitApp('/admin?tab=props', { campId: scenario.campId });
     openAllProps();
 
-    // 刪除鈕是 `opacity-0 group-hover:opacity-100`：點得到但過不了 `be.visible`，
-    // 而 `trigger('mouseover')` 不會產生 CSS `:hover`。`{ force: true }` 是本專案
-    // 禁止的（會讓「真的被遮住」也一起變綠），所以用 cypress-real-events。
-    cy.getByTestId(`camp-item-row-${scissors}`).realHover();
     cy.getByTestId(`camp-item-delete-${scissors}`).click();
 
     cy.getByTestId(`camp-item-row-${scissors}`).should('not.exist');
     // 白板筆遞補成群組第一列，分類格仍然是文具組、橫跨剩下的兩列
-    cy.getByTestId(`camp-item-usage-${marker}`)
-      .should('have.attr', 'rowspan', '2')
-      .and(($cell) => {
-        expect(usageOf($cell[0]), '分類格仍然是文具組').to.eq('文具組');
-      });
+    expectItemsUnder(marker, 2);
+    cy.getByTestId(`camp-item-usage-${marker}`).should(($cell) => {
+      expect(usageOf($cell[0]), '分類格仍然是文具組').to.eq('文具組');
+    });
 
     cy.dbDocsUntil<CampDoc>(
       'camps',
@@ -360,26 +363,50 @@ describe('行政中心 — 全營期道具', () => {
     );
   });
 
-  it('P5 · 鎖定時沒有任何編輯控制項，解鎖後才出現', () => {
-    // 黑白名單成對寫：只驗「解鎖後看得到」不會抓到「用藏起來的方式假修」，
-    // 而只驗 `not.exist` 也可能是 testid 打錯 —— 兩邊都要有對照。
+  it('P5 · 解鎖後只能勾選；按編輯鈕才能新增、改名、刪除，按完成或重新鎖定就收起來', () => {
     const { scissors } = ids();
+    const expectEditing = (on: boolean) => {
+      const chain = on ? 'exist' : 'not.exist';
+      // 這一列一定要在：排除「整張表沒載入」造成的假通過
+      cy.getByTestId(`camp-item-row-${scissors}`).should('exist');
+      cy.getByTestId('camp-items-add').should(chain);
+      cy.getByTestId(`camp-item-delete-${scissors}`).should(chain);
+      cy.getByTestId('camp-items-body').find('textarea').should(chain);
+    };
 
     cy.loginAs('admin');
     cy.visitApp('/admin?tab=props', { campId: scenario.campId });
     cy.getByTestId('admin-props-tab-all-props').click();
 
-    // 白名單：這張表真的渲染出來了（排除「整頁沒載入」造成的假通過）
-    cy.getByTestId(`camp-item-row-${scissors}`).should('exist');
-    // 黑名單：鎖著的時候三樣都不該有
-    cy.getByTestId('camp-items-add').should('not.exist');
-    cy.getByTestId(`camp-item-delete-${scissors}`).should('not.exist');
-    cy.getByTestId(`camp-item-usage-${scissors}`).find('textarea').should('not.exist');
+    expectEditing(false);
+    cy.getByTestId('camp-items-edit').should('not.exist');
 
     cy.getByTestId('admin-lock-toggle').click();
+    cy.getByTestId('camp-items-edit').should('exist');
+    expectEditing(false);
 
-    cy.getByTestId('camp-items-add').should('exist');
-    cy.getByTestId(`camp-item-delete-${scissors}`).should('exist');
-    cy.getByTestId(`camp-item-usage-${scissors}`).find('textarea').should('exist');
+    cy.getByTestId('camp-items-edit').click();
+    expectEditing(true);
+
+    // 名稱打到一半直接按「完成」，字不可以掉
+    cy.getByTestId(`camp-item-name-${scissors}`).clear().type('安全剪刀').should('have.value', '安全剪刀');
+    cy.getByTestId('camp-items-edit').click();
+    expectEditing(false);
+    cy.dbDocsUntil<CampDoc>(
+      'camps',
+      (docs) => docs.find((d) => d.id === scenario.campId)?.campItems
+        ?.find((i) => i.id === scissors)?.name === '安全剪刀',
+      { reason: '按「完成」之前打的名稱要存進資料庫' },
+    );
+    cy.getByTestId(`camp-item-name-${scissors}`).should('have.text', '安全剪刀');
+
+    // 編輯到一半鎖上再解鎖，要回到只能勾選
+    cy.getByTestId('camp-items-edit').click();
+    expectEditing(true);
+    cy.getByTestId('admin-lock-toggle').click();
+    expectEditing(false);
+    cy.getByTestId('admin-lock-toggle').click();
+    cy.getByTestId('camp-items-edit').should('exist');
+    expectEditing(false);
   });
 });

@@ -10,6 +10,7 @@ interface ActionBarProps {
   children: React.ReactNode;
   title?: string;
   className?: string;
+  /** plain：電腦版也是貼齊頁首的一整條，不是浮起來的卡片。 */
   tone?: "warm" | "plain";
   position?: "bottom" | "top";
 }
@@ -63,6 +64,8 @@ export function ActionBar({ children, title, className, tone = "warm", position 
     };
   }, [position]);
 
+  const isPlain = tone === "plain";
+
   return (
     <div
       ref={ref}
@@ -70,10 +73,18 @@ export function ActionBar({ children, title, className, tone = "warm", position 
         position === "top"
           ? "max-md:sticky max-md:top-14 max-md:inset-x-0 max-md:z-[35] max-md:py-2 max-md:px-3 max-md:bg-[#FAF8F5]/90 max-md:dark:bg-[#0B1012]/90 max-md:backdrop-blur-xl max-md:border-b max-md:border-stone-200/80 max-md:dark:border-white/10 md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-all duration-300"
           : "max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:top-auto max-md:z-[35] max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-md:pt-1 max-md:px-2 max-md:bg-white/95 max-md:dark:bg-[#0B1012]/95 max-md:backdrop-blur-2xl max-md:border-t max-md:border-stone-200/80 max-md:dark:border-white/10 max-md:shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-all duration-300",
+        isPlain && "bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 max-md:bg-[#FAF8F5] max-md:dark:bg-[#0B1012] max-md:py-0 md:top-[3.75rem] md:z-[30] md:mb-0 md:px-0 md:py-0",
         className
       )}
     >
-      <div className="max-w-6xl mx-auto max-md:w-full md:glass-pill rounded-xl px-1.5 sm:px-5 py-0.5 sm:py-1.5 flex items-center justify-between gap-1 sm:gap-3 md:shadow-lg md:border md:border-white/40 md:dark:border-white/10">
+      <div
+        className={cn(
+          "mx-auto flex items-center justify-between gap-1 sm:gap-3 max-md:w-full",
+          isPlain
+            ? "max-w-[90rem] md:px-10"
+            : "max-w-6xl md:bg-[#FAF8F5]/95 md:dark:bg-[#14191C]/95 md:backdrop-blur-xl rounded-xl px-1.5 sm:px-5 py-0.5 sm:py-1.5 md:shadow-lg md:border md:border-white/40 md:dark:border-white/10"
+        )}
+      >
         {/* Architectural Title Specification (Hidden on mobile, shown on desktop) */}
         {title && (
           <div className="hidden lg:flex items-center gap-2 architectural-tag whitespace-nowrap pl-1">
