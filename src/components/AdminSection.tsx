@@ -10,7 +10,7 @@ import { stationAssignees } from "@/lib/rotation-personnel";
 import { TeamRotationView } from "@/components/TeamRotationView";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
-import { Clock, Table as TableIcon, Plus, Lock, Unlock, Undo2, Redo2, Package2, ZoomIn, ZoomOut, Maximize, MoreHorizontal, FileDown, Zap, Calendar, Pencil, Users, Flag } from "lucide-react";
+import { Clock, Table as TableIcon, Plus, Lock, Unlock, Undo2, Redo2, Package2, ZoomIn, ZoomOut, Maximize, MoreHorizontal, FileDown, Zap, Calendar, Pencil, Trash2, Users, Flag } from "lucide-react";
 import { SmartRotationWizardModal } from "@/components/SmartRotationWizardModal";
 import { GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -70,6 +70,13 @@ interface AdminSectionProps {
 }
 
 type MainTab = 'timer' | 'tables' | 'props';
+
+/** 手機解鎖後，操作欄固定在右側，橫向捲動時新增與刪除都還在畫面上。
+ *  用陰影畫左框線：border-collapse 的框線不會跟著 sticky 的格子移動。 */
+const MOBILE_ACTION_COL = "max-md:sticky max-md:right-0 max-md:w-12 max-md:min-w-12 max-md:px-1 max-md:bg-[#FAF8F5] dark:max-md:bg-[#12171A] max-md:shadow-[-1px_0_0_rgba(120,113,108,0.3)]";
+const MOBILE_ACTION_CELL = `${MOBILE_ACTION_COL} max-md:z-[5]`;
+/** 手機只留圖示，文字給螢幕報讀器。 */
+const MOBILE_ICON_BUTTON = "max-md:size-9 max-md:p-0";
 
 // Debounced Prop Input Component (hoisted to module scope to prevent remounting on parent re-renders)
 const PropInput = ({
@@ -424,7 +431,7 @@ export function AdminSection({
       variant="ghost"
       size="icon"
       onClick={() => setRenamingPlanId(plan.id)}
-      className="size-7 shrink-0 rounded-md text-fg-muted"
+      className="size-7 max-md:size-9 shrink-0 rounded-md text-fg-muted"
       aria-label={t('EDIT_NAME')}
       title={t('EDIT_NAME')}
     >
@@ -545,8 +552,8 @@ export function AdminSection({
 
     return (
       <div className="w-full bg-white/80 dark:bg-white/[0.02] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl overflow-hidden flex-1 flex flex-col shadow-xs my-2">
-        <div className="w-full overflow-auto flex-1 min-h-0 pr-12 sm:pr-0">
-          <table className="w-full min-w-[760px] md:min-w-[1000px] text-sm text-left border-collapse">
+        <div className={cn("w-full overflow-auto flex-1 min-h-0 sm:pr-0", isLocked && "pr-12")}>
+          <table className={cn("w-full md:min-w-[1000px] text-sm text-left border-collapse", isLocked ? "min-w-[760px]" : "min-w-[900px]")}>
             <thead className="text-fg-muted text-[11px] font-mono uppercase tracking-[0.2em] sticky top-0 bg-[#FAF8F5]/90 dark:bg-[#12171A]/90 backdrop-blur-xl z-10 border-b border-stone-200/80 dark:border-white/10 text-center">
               <tr>
                 <th className="w-[12%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('CATEGORY')}</th>
@@ -558,7 +565,7 @@ export function AdminSection({
                 <th className="w-[16%] px-4 py-3 min-w-[100px] border-r border-stone-200/80 dark:border-white/10">{t('OP_REMARKS')}</th>
                 <th className="w-[7%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10">{t('PACKED')}</th>
                 <th className={cn("w-[7%] px-4 py-3 whitespace-nowrap", !isLocked && "border-r border-stone-200/80 dark:border-white/10")}>{t('CHECKED')}</th>
-                {!isLocked && <th className="w-[10%] px-4 py-3 whitespace-nowrap text-center">操作</th>}
+                {!isLocked && <th className={cn("w-[10%] px-4 py-3 whitespace-nowrap text-center", MOBILE_ACTION_COL)}>操作</th>}
               </tr>
             </thead>
             <tbody>
@@ -710,27 +717,28 @@ export function AdminSection({
                           </div>
                         </td>
                         {!isLocked && (
-                          <td className="px-2 py-2 text-center align-middle whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1">
+                          <td className={cn("px-2 py-2 text-center align-middle whitespace-nowrap", MOBILE_ACTION_CELL)}>
+                            <div className="flex items-center justify-center gap-1 max-md:flex-col">
                               {isFirstInPlan && renderRenamePlan(item.plan)}
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleAddPropToPlan(item.plan.id)}
-                                className="h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-mono text-xs"
+                                className={cn("h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-mono text-xs", MOBILE_ICON_BUTTON)}
                                 title="在此教案新增一項道具"
                               >
-                                <Plus className="h-3.5 w-3.5 mr-0.5" /> 新增
+                                <Plus aria-hidden className="h-3.5 w-3.5 md:mr-0.5" /> <span className="max-md:sr-only">新增</span>
                               </Button>
                               {item.prop && (
                                 <Button
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleDeletePropFromPlan(item.plan.id, item.prop!.id)}
-                                  className="h-7 px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 font-mono text-xs"
+                                  className={cn("h-7 px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 font-mono text-xs", MOBILE_ICON_BUTTON)}
                                   title="刪除此道具"
                                 >
-                                  刪除
+                                  <Trash2 aria-hidden className="size-3.5 md:hidden" />
+                                  <span className="max-md:sr-only">刪除</span>
                                 </Button>
                               )}
                             </div>
@@ -887,7 +895,7 @@ export function AdminSection({
                   {plan.props.map(prop => (
                     <div
                       key={prop.id}
-                      className="grid grid-cols-[1fr_56px_52px_1fr_auto] items-center gap-1 bg-stone-500/[0.03] dark:bg-white/[0.03] rounded-lg px-1.5 py-0.5 border border-stone-200/60 dark:border-white/10"
+                      className="grid grid-cols-[1fr_44px_44px] md:grid-cols-[1fr_56px_52px_1fr_auto] items-center gap-1 bg-stone-500/[0.03] dark:bg-white/[0.03] rounded-lg px-1.5 py-0.5 border border-stone-200/60 dark:border-white/10"
                     >
                       <PropInput
                         value={prop.name}
@@ -915,16 +923,17 @@ export function AdminSection({
                         placeholder="備註"
                         onChange={(v) => handleUpdatePropItem(plan.id, prop.id, { remarks: v })}
                         disabled={isLocked}
-                        className="text-left text-fg-muted min-h-7 md:min-h-8 py-1 px-1.5"
+                        className="max-md:col-span-2 text-left text-fg-muted min-h-7 md:min-h-8 py-1 px-1.5"
                       />
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDeletePropFromPlan(plan.id, prop.id)}
-                        className="h-6 px-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 font-mono text-[11px]"
+                        className={cn("h-6 px-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 font-mono text-[11px]", MOBILE_ICON_BUTTON)}
                         title="刪除此道具"
                       >
-                        刪除
+                        <Trash2 aria-hidden className="size-3.5 md:hidden" />
+                        <span className="max-md:sr-only">刪除</span>
                       </Button>
                     </div>
                   ))}
@@ -942,17 +951,17 @@ export function AdminSection({
               </div>
             </td>
             {!isLocked && (
-              <td className="px-2 py-2 text-center align-middle whitespace-nowrap">
-                <div className="flex items-center justify-center gap-1">
+              <td className={cn("px-2 py-2 text-center align-middle whitespace-nowrap", MOBILE_ACTION_CELL)}>
+                <div className="flex items-center justify-center gap-1 max-md:flex-col">
                   {renderRenamePlan(plan)}
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => handleAddPropToPlan(plan.id)}
-                    className="h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-mono text-xs"
+                    className={cn("h-7 px-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-mono text-xs", MOBILE_ICON_BUTTON)}
                     title="在此教案新增道具"
                   >
-                    <Plus className="h-3.5 w-3.5 mr-0.5" /> 新增
+                    <Plus aria-hidden className="h-3.5 w-3.5 md:mr-0.5" /> <span className="max-md:sr-only">新增</span>
                   </Button>
                 </div>
               </td>
@@ -963,8 +972,8 @@ export function AdminSection({
 
     return (
       <div className="w-full bg-white/80 dark:bg-white/[0.02] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl overflow-hidden flex-1 flex flex-col shadow-xs my-2">
-        <div className="w-full overflow-auto flex-1 min-h-0 pr-12 sm:pr-0">
-          <table className="w-full min-w-[760px] md:min-w-[1000px] text-sm text-left border-collapse">
+        <div className={cn("w-full overflow-auto flex-1 min-h-0 sm:pr-0", isLocked && "pr-12")}>
+          <table className={cn("w-full md:min-w-[1000px] text-sm text-left border-collapse", isLocked ? "min-w-[760px]" : "min-w-[960px]")}>
             <thead className="text-fg-muted text-[11px] font-mono uppercase tracking-[0.2em] sticky top-0 z-10 bg-[#FAF8F5]/90 dark:bg-[#12171A]/90 backdrop-blur-xl border-b border-stone-200/80 dark:border-white/10 text-center">
               <tr>
                 <th className="w-[16%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('PROP_USAGE')}</th>
@@ -973,7 +982,7 @@ export function AdminSection({
                 <th className="w-[28%] px-4 py-3 border-r border-stone-200/80 dark:border-white/10">{t('MATERIALS')}</th>
                 <th className="w-[12%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10">{t('PACKED')}</th>
                 <th className="w-[12%] px-4 py-3 whitespace-nowrap border-r border-stone-200/80 dark:border-white/10">{t('CHECKED')}</th>
-                {!isLocked && <th className="w-[10%] px-4 py-3 text-center">操作</th>}
+                {!isLocked && <th className={cn("w-[10%] px-4 py-3 text-center", MOBILE_ACTION_COL)}>操作</th>}
               </tr>
             </thead>
 
@@ -1069,15 +1078,16 @@ export function AdminSection({
                       </div>
                     </td>
                     {!isLocked && (
-                      <td className="px-4 py-3 text-center align-middle">
+                      <td className={cn("px-4 py-3 text-center align-middle", MOBILE_ACTION_CELL)}>
                         <Button
                           variant="ghost"
                           size="sm"
                           data-testid={`camp-item-delete-${item.id}`}
                           onClick={() => editCampItems({ kind: 'remove', itemId: item.id })}
-                          className="h-7 px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-opacity font-mono text-xs"
+                          className={cn("h-7 px-2 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 md:opacity-0 md:group-hover:opacity-100 transition-opacity font-mono text-xs", MOBILE_ICON_BUTTON)}
                         >
-                          刪除
+                          <Trash2 aria-hidden className="size-3.5 md:hidden" />
+                          <span className="max-md:sr-only">刪除</span>
                         </Button>
                       </td>
                     )}
