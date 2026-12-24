@@ -447,8 +447,9 @@ export function AdminSection({
 
   const resolveMembers = (plan: LessonPlan) => resolvePersonnel(plan).members || '';
 
-  const renderPurchaseList = (planGroups: Record<string, LessonPlan[]>) => (
+  const renderPurchaseList = (group: "activity" | "teaching", planGroups: Record<string, LessonPlan[]>) => (
     <PropsPurchaseList
+      group={group}
       groups={planGroups}
       locked={isLocked}
       resolveMembers={resolveMembers}
@@ -1011,8 +1012,8 @@ export function AdminSection({
                     style={{ zoom }}
                   >
                     <div className="flex-1 flex flex-col">
-                      {activePropsTab === 'activity' && renderPurchaseList(activityGroups)}
-                      {activePropsTab === 'teaching' && renderPurchaseList(teachingGroups)}
+                      {activePropsTab === 'activity' && renderPurchaseList("activity", activityGroups)}
+                      {activePropsTab === 'teaching' && renderPurchaseList("teaching", teachingGroups)}
                       {activePropsTab === 'all-props' && renderConfirmList()}
                     </div>
                   </div>
