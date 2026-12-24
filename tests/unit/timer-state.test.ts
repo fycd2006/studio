@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { deriveSnapshot, dueMilestones } from "../../src/lib/timer-state";
+import type { UserSettings } from "../../src/types/plan";
+
+const TARGET = 1_800_000_000_000;
+const settings = (value: Partial<UserSettings>) => ({ duration: 600, ...value }) as UserSettings;
+
+describe("計時器狀態", () => {
+  it("設定還沒載入時是 loading，不會被當成時間到", () => {
+    assert.equal(deriveSnapshot(null, 0).phase, "loading");
+  });
+
+  it("一輪跑完後，再按開始會用設定時長起算（issue #10）", () => {
+    const stopped = deriveSnapshot(settings({ isRunning: false, timeLeft: 0, targetEndTime: TARGET }), 0);
+    const stillFlagged = deriveSnapshot(settings({ isRunning: true, timeLeft: 0, targetEndTime: TARGET }), 0);
+    for (const snapshot of [stopped, stillFlagged]) {
+      assert.equal(snapshot.phase, "finished");
+      assert.equal(snapshot.nextSeedSeconds, 600);
+    }
+  });
+
+  it("暫停後續跑，從剩下的秒數起算", () => {
+    const paused = deriveSnapshot(settings({ isRunning: false, timeLeft: 42, targetEndTime: 0 }), 0);
+    assert.equal(paused.phase, "idle");
+    assert.equal(paused.nextSeedSeconds, 42);
+  });
+});
+
+describe("響鈴時機", () => {
+  const due = (value: Partial<Parameters<typeof dueMilestones>[0]>) =>
+    dueMilestones({
+      targetEndTime: TARGET, durationSeconds: 600, remaining: 0, now: TARGET, claimed: new Set(), ...value,
+    }).map((m) => m.id);
+
+  it("剩餘秒數一讀到 0 就響，即使離截止時刻還有 999 毫秒", () => {
+    assert.ok(due({ now: TARGET - 999 }).includes("timeup"));
+  });
+
+  it("響過就不再響", () => {
+    assert.ok(!due({ claimed: new Set(["timeup"]) }).includes("timeup"));
+  });
+
+  it("半小時後才打開網站的人，不會被早就結束的一輪嚇到", () => {
+    assert.deepEqual(due({ now: TARGET + 30 * 60_000 }), []);
+  });
+
+  it("新的一輪剛開始時，上一輪殘留的 0 秒不會誤觸響鈴", () => {
+    assert.deepEqual(due({ remaining: 0, now: TARGET - 30_000 }), []);
+  });
+});

@@ -38,10 +38,19 @@ EMU_PID=""
 DEV_PID=""
 STARTED_EMU=0
 
+# Windows 的 kill 只停得掉 npx 那一層，真正的 server 會留著占住 port，要連子程序一起停
+stop() {
+  if [[ -r "/proc/$1/winpid" ]]; then
+    taskkill //F //T //PID "$(cat "/proc/$1/winpid")" > /dev/null 2>&1 || true
+  else
+    kill "$1" 2>/dev/null || true
+  fi
+}
+
 cleanup() {
   local code=$?
-  if [[ -n "$DEV_PID" ]]; then kill "$DEV_PID" 2>/dev/null || true; fi
-  if [[ "$STARTED_EMU" == "1" && -n "$EMU_PID" ]]; then kill "$EMU_PID" 2>/dev/null || true; fi
+  if [[ -n "$DEV_PID" ]]; then stop "$DEV_PID"; fi
+  if [[ "$STARTED_EMU" == "1" && -n "$EMU_PID" ]]; then stop "$EMU_PID"; fi
   exit $code
 }
 trap cleanup EXIT INT TERM
@@ -92,6 +101,20 @@ NEXT_PUBLIC_FIREBASE_APP_ID="1:000000000000:web:e2e0000000000000000000" \
   npx next dev --port "$APP_PORT" > "$DEV_LOG" 2>&1 &
 DEV_PID=$!
 wait_for "dev server" "http://localhost:${APP_PORT}/login" 120 "$DEV_LOG"
+
+# next dev 第一次造訪才編譯。冷快取時（CI 每次都是）單一頁面實測要 49 秒，超過 Cypress
+# 的 15 秒逾時，會紅成 ESOCKETTIMEDOUT，看起來像頁面壞了。所以先把每個路由都敲過一次。
+echo "• 預熱路由…"
+warm_start=$SECONDS
+while IFS= read -r file; do
+  route="$(dirname "${file#src/app}" | sed 's/\[[^]]*\]/warmup/g')"
+  curl -s -o /dev/null --max-time 180 "http://localhost:${APP_PORT}${route}" || true
+done < <(find src/app -name page.tsx -o -name route.ts)
+echo "✔ 預熱完成（$((SECONDS - warm_start))s）"
+
+# Firestore 是獨立的 java 程序，emulator 主程式掛了它還活著，但 Auth 會跟著消失。
+# 不在這裡擋下來，每條測試都會停在登入頁，看起來像「登入壞了」。
+wait_for "Auth emulator" "http://${EMU_HOST}:${AUTH_PORT}/" 10 "$EMU_LOG"
 
 # ── 3. Cypress ──────────────────────────────────────────────────────────
 export CYPRESS_BASE_URL="http://localhost:${APP_PORT}"

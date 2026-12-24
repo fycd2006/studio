@@ -237,6 +237,24 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     waitPurposeInDb(text, `目標欄位應該先落地成「${text}」，否則後面存的版本內容會不確定`);
   };
 
+  /**
+   * 等教案不再被寫入，才能拿它當「之前」的基準。
+   *
+   * 存完具名版本後約 0.6 秒，編輯器還會補一筆內容相同、只有 updatedAt 不同的寫入
+   * （探針 2026-12-23：6 次都有，與預覽無關）。太早拍快照會把那一筆算到預覽頭上。
+   */
+  const waitPlanSettled = (previous?: number, attempt = 1) => {
+    cy.dbDocs<PlanDoc>('lessonPlans').then((docs) => {
+      const current = docs.find((d) => d.id === target())!.updatedAt;
+      if (current === previous) return;
+      if (attempt > 6) throw new Error('教案一直有新的寫入，停不下來 —— 可能有寫入迴圈');
+      // 輪詢間隔（反模式 8 允許的那一類），要比兩段 debounce 加起來的 0.75 秒長
+      // eslint-disable-next-line cypress/no-unnecessary-waiting
+      cy.wait(1500, { log: false });
+      cy.then(() => waitPlanSettled(current, attempt + 1));
+    });
+  };
+
   const newestFirst = (docs: VersionDoc[]) => [...docs].sort((a, b) => b.createdAt - a.createdAt);
 
   /** 等到 patch 型版本累積到 n 筆（每按一次返回 +1），回傳**由舊到新**的 patch 清單 */
@@ -494,6 +512,7 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     ).then((versions) => {
       const base = versions.find((v) => v.name === '基準版')!;
       closeSidebar();
+      waitPlanSettled();
 
       cy.dbDocs<PlanDoc>('lessonPlans').then((before) => {
         const snapshotBefore = before.find((d) => d.id === target())!;

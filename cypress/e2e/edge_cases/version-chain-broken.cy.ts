@@ -11,6 +11,9 @@
  * 變成什麼都沒做，而呼叫端不 await 也不看結果就跳「已還原版本」。
  * 使用者看到成功提示、內容卻停在原地，只會以為「這個版本本來就長這樣」。
  *
+ * 2026-11-24 改版後擋得更早：重建不出來的版本在**預覽**時就說「無法開啟此版本」，還原鈕也停用，
+ * 所以畫面上已經走不到「還原失敗」那個提示。
+ *
  * ── 為什麼要繞過 UI 造資料 ─────────────────────────────────────
  *
  * 產品端刪 snapshot 時會先把下一筆 patch 實體化成 snapshot，讓鏈接得回去
@@ -91,8 +94,17 @@ describe('版本鏈斷掉時的還原 (edge_cases)', () => {
   };
 
   const closeSidebar = () => {
-    cy.getByTestId('version-sidebar-overlay').click();
+    cy.getByTestId('version-sidebar-close').click();
     cy.getByTestId('version-sidebar').should('not.exist');
+  };
+
+  // 自動存檔預設收合，要展開才看得到那一列
+  const showAutoSaves = () => {
+    cy.getByTestId('version-sidebar').then(($sidebar) => {
+      for (const group of $sidebar.find('[data-testid="version-auto-group"][aria-expanded="false"]').toArray()) {
+        cy.wrap(group).click();
+      }
+    });
   };
 
   const saveNamedVersion = (name: string) => {
@@ -114,7 +126,7 @@ describe('版本鏈斷掉時的還原 (edge_cases)', () => {
     waitPurposeInDb(text, `目標欄位應該先落地成「${text}」`);
   };
 
-  it('基準快照被繞過 UI 刪掉之後，按還原要說「還原失敗」，而且目前的內容一個字都不能動', () => {
+  it('基準快照被繞過 UI 刪掉之後，那個版本要說打不開、不能還原，而且目前的內容一個字都不能動', () => {
     // ① 先用畫面操作建出一條真的版本鏈：手動存檔（snapshot）→ 改內容 → 離開（patch）
     openEditor();
     typePurpose(V1);
@@ -167,34 +179,29 @@ describe('版本鏈斷掉時的還原 (edge_cases)', () => {
       });
     });
 
-    // ④ 按還原
+    // ④ 打開基準不見了的那個版本
     cy.then(() => {
       openSidebar();
+      showAutoSaves();
       cy.getByTestId(`version-row-${orphanId}`).click();
-      cy.getByTestId('editor-history-banner').should('be.visible');
-      closeSidebar();
-      cy.getByTestId('editor-version-restore').click();
     });
 
-    // ⑤ 使用者視角：要看到失敗，而且不可以看到「已還原版本」
-    cy.toastText().should((text) => {
-      expect(text, '要明講還原失敗').to.include('還原失敗');
-      expect(text, '不可以同時／改成說成功').to.not.include('已還原版本');
-    });
+    // ⑤ 使用者視角：明講打不開，而且還原鈕按不下去（不能拿半套內容去覆蓋現況）
+    cy.contains('[role="alert"]', '無法開啟此版本').should('be.visible');
+    cy.getByTestId('editor-version-restore').should('be.visible').and('be.disabled');
 
-    // ⑥ 失敗時要留在歷史模式，讓使用者可以取消或換一個版本 ——
-    //    不能一邊說失敗一邊把畫面切回去，那會讓人以為還是還原了
+    // ⑥ 要留在歷史模式，讓使用者可以取消或換一個版本
     cy.getByTestId('editor-history-banner').should('be.visible');
 
-    // ⑦ 目前的內容一個字都不能被動到 —— 還原失敗最糟的結果就是「順手把現況覆蓋掉」。
+    // ⑦ 目前的內容一個字都不能被動到 —— 最糟的結果就是「順手把現況覆蓋掉」。
     //    刻意用「跟按下去之前完全相等」而不是「包含 V3」：後者在內容被接上一段舊版
     //    文字的時候也會過。
     cy.dbDocsUntil<PlanDoc>(
       'lessonPlans',
       (docs) => purposeInDb(docs) === purposeBeforeRestore,
-      { attempts: 6, reason: '還原失敗之後，資料庫裡的目標欄位必須跟按下去之前一模一樣' },
+      { attempts: 6, reason: '打開壞掉的版本之後，資料庫裡的目標欄位必須跟之前一模一樣' },
     ).then((docs) => {
-      expect(purposeInDb(docs), '還原失敗不該改動目前的內容').to.eq(purposeBeforeRestore);
+      expect(purposeInDb(docs), '打不開的版本不該改動目前的內容').to.eq(purposeBeforeRestore);
       expect(purposeInDb(docs), '尤其不該被換成更早的版本內容').to.not.include(V1);
     });
 

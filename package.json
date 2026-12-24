@@ -1,6 +1,6 @@
 {
   "name": "camp-plan-studio",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -8,10 +8,13 @@
     "start": "next start",
     "lint": "next lint",
     "release": "node scripts/generate-changelog.js",
-    "e2e": "./scripts/e2e.sh",
-    "e2e:open": "./scripts/e2e.sh --open",
+    "e2e": "bash scripts/e2e.sh",
+    "e2e:open": "bash scripts/e2e.sh --open",
     "e2e:emu": "firebase emulators:start --only auth,firestore --project camp-plan-studio-test",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p cypress/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p cypress/tsconfig.json",
+    "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/register.mjs --test tests/unit/*.test.ts",
+    "check:docs": "node scripts/check-docs.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",

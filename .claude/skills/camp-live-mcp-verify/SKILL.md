@@ -19,7 +19,8 @@ description: Use for browser-MCP (claude-in-chrome) 人眼可見驗證 of 北科
 |---|---|---|
 | 線上站（正式） | https://ntutcdcamp.vercel.app/ | 已部署，直接開 |
 | 設計稿原型 | http://localhost:5173 | `cd figma-design && npm run dev`（Vite） |
-| 本機正式站 | http://localhost:3000 | `npm run dev`（**需要 `.env.local`**，否則 Firebase 初始化直接 throw） |
+| 本機正式站（只看不寫） | http://localhost:3000 | `npm run dev`。讀 `.env.local`，**連的是真的 Firebase** |
+| 本機測試站（可以造資料） | http://localhost:3100 | `npm run e2e:open`，連本機 emulator，全是假資料 |
 
 - 設計稿原型是**獨立的 Vite + React 18 專案**（`figma-design/`），不在主專案的 tsconfig 裡
   （根 `tsconfig.json` 的 `exclude` 有它），所以改它不會影響正式站的 build。
@@ -61,7 +62,7 @@ options:
 |---|---|
 | 導航、截圖、觀察、讀頁面、跑 `getComputedStyle` | ❌ 在**線上站**輸入密碼登入 |
 | 在**設計稿原型**用它自己的示範帳號進去（`admin`／`crew`，無真密碼） | ❌ 建立帳號 |
-| 在**本機 dev server**（localhost）用專案自己的測試帳密 | ❌ 任何會寄出 / 發布 / 付款的動作 |
+| 在**本機測試站**（3100，連 emulator）用專案自己的測試帳密 | ❌ 任何會寄出 / 發布 / 付款的動作 |
 | 讀 localStorage、回報目前狀態 | ❌ 把使用者登出（見坑 4） |
 
 ---
@@ -69,7 +70,8 @@ options:
 ## 不可以對線上站做的事
 
 1. **不可以寫入正式資料庫。** 線上站的 Firestore 是真的。要造資料來比對畫面
-   → 在 **local + emulator** 造（`npm run e2e:emu` + `npm run dev`），不要在線上站建教案。
+   → 用 `npm run e2e:open` 起的測試站（3100）造。不要在線上站建教案，**也不要用 `npm run dev`**：
+   它就算開著 emulator，連的還是真的 Firebase。
 2. **不可以把使用者登出。** 線上站是已登入狀態；登出之後要再登入就得請使用者打密碼。
    `/login` 在已登入時會被 `auth-context` 導走 → **這一頁沒辦法在線上站看**，
    改成對 `src/app/login/page.tsx` 原始碼逐條比（上一輪就是這樣做的）。
@@ -116,8 +118,8 @@ JSON.stringify({ fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: 
 
 ### C. 比對需要資料
 
-線上站的**正式資料庫目前是空的**（0 筆教案、0 筆道具、沒有輪替表）。
-所以資料驅動的畫面只能比空狀態，沒辦法逐列比對。要比有資料的畫面：
+2026-10 比對時，線上站的正式資料庫是空的（0 筆教案、0 筆道具、沒有輪替表），
+資料驅動的畫面只能比空狀態。**現在可能已經有真實資料，先看一眼再決定怎麼比。** 要自己造資料比的話：
 
 - 教案列表 / 編輯器 / 道具表 → 在 **local + emulator** 造資料再比（見 `camp-cypress-test-fe` 的
   `cy.setupCampScenario`，或直接用 `scripts/e2e.sh` 起環境後手動操作）。
@@ -197,7 +199,7 @@ JSON.stringify({ fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: 
 - 在線上站點任何東西之前，**重新截一張圖確認座標**（視窗大小一變，上一張圖的座標就錯了）。
 - 優先用 `ref_*`（`find` / `read_page filter=interactive`）而不是座標。
 - 開始比對前先記下線上站的 localStorage 快照；收尾比對一次，動到的還原回去並在回報裡說明。
-  本專案會被 UI 寫到的 key：`camp-audio-unlocked`、`camp-user-nickname`、`app_lang`、
+  本專案會被 UI 寫到的 key：`camp-audio-unlocked`、`app_lang`、
   `lastSeenReleaseId`、`activeCampId`、`plan-editor-topbar-collapsed`、`app_history_logs`。
 
 ### 坑 5：`browser_batch` 偶發 domain 權限錯
@@ -212,8 +214,8 @@ JSON.stringify({ fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: 
 
 ### 坑 7：線上站的某些頁面根本看不到
 
-- `/login`：已登入會被導走（`auth-context.tsx:35`）→ 只能對原始碼比。
-- 教案編輯器：正式資料庫沒有任何教案 → 開不了任何一份。要比就在 local 造資料。
+- `/login`：已登入會被 `src/lib/auth-context.tsx` 導走→ 只能對原始碼比。
+- 教案編輯器：正式資料庫沒有教案時開不了任何一份。要比就在測試站（3100）造資料。
 
 這兩種情況**要在回報裡講清楚是「對原始碼比」還是「沒比到」**，不要讓它看起來像已經比過了。
 
@@ -224,13 +226,9 @@ JSON.stringify({ fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: 
 不是每次進這份 skill 都是比設計稿。使用者說「驗 LOCAL 代碼庫修的是否正常」時，
 要做的是**在真的瀏覽器裡照著使用者的操作順序走一遍**，而不是再跑一次 cypress。
 
-環境（不要用 `npm run dev`，那需要 `.env.local` 且會連到真的 Firebase）：
-
-```bash
-# emulator + 指向 emulator 的 dev server（port 3100），參數照 scripts/e2e.sh
-npx firebase emulators:start --only auth,firestore --project camp-plan-studio-test &
-NEXT_PUBLIC_USE_FIREBASE_EMULATOR=1 NEXT_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1 NEXT_PUBLIC_FIREBASE_EMULATOR_FIRESTORE_PORT=8080 NEXT_PUBLIC_FIREBASE_EMULATOR_AUTH_PORT=9099 NEXT_PUBLIC_FIREBASE_API_KEY=demo-e2e-api-key ... npx next dev --port 3100 &
-```
+環境：`npm run e2e:open`。它會起 emulator 與指向 emulator 的 dev server，再開 Cypress 視窗。
+視窗開著時，用瀏覽器進 http://localhost:3100 操作；關掉視窗就會全部停掉。
+不要用 `npm run dev`，那會連到真的 Firebase。
 
 造資料與查資料用 node + `firebase-admin`，`FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`
 就會打到 emulator。**查資料庫是這類驗證的重點** —— 這個產品的寫入是 fire-and-forget，
@@ -258,7 +256,7 @@ cypress 抓不到是因為測試都寫成「打字 → 存版本」，永遠有�
 這條指令會覆蓋掉上一輪基於線框圖審查做的 UX 改良決定 —— 實例：
 
 > 計時分頁那張「解鎖行政控制」的虛線卡片，第二輪是當成 UX 修正**加上去**的；
-> 第三輪使用者再次說「改設計稿」，就依線上站 `AdminSection.tsx:851`
+> 第三輪使用者再次說「改設計稿」，就依線上站 `src/components/AdminSection.tsx`
 > （計時分頁不渲染操作列）**移除**。移除處留了註解記下原因與怎麼復原。
 
 **規則**

@@ -11,11 +11,9 @@ import 'cypress-real-events';
 /**
  * app 端丟出來的 uncaught exception 一律記下來（但**不吞**）。
  *
- * 為什麼需要：`src/components/FirebaseErrorListener.tsx` 是全站掛著的隱形元件，
- * 收到任何 Firestore permission error 就 `throw` 在 render 裡 —— 整個 client
- * tree 會爆掉。爆掉之後的外觀是「router 不跳轉」「列表不出現」這類**指不到原因**
- * 的訊息，而 Cypress 只會把 exception 歸給當下那條測試。記下來才能把兩件事對上。
- * 見 skill「尚未定案的間歇失敗」。
+ * 為什麼需要：整個 client tree 爆掉之後的外觀是「router 不跳轉」「列表不出現」這類
+ * **指不到原因**的訊息，而 Cypress 只會把 exception 歸給當下那條測試。
+ * 記下來才能把兩件事對上。見 camp-cypress-test-fe 技能的 references/flaky.md。
  */
 const appExceptions: { test: string; message: string; pathname: string }[] = [];
 
