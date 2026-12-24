@@ -159,6 +159,7 @@ export function AdminSection({
   /** 正在編輯哪個營隊的營期其他物品。記營隊 id，換營隊就自動離開編輯。 */
   const [editingItemsCampId, setEditingItemsCampId] = useState<string | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
   const handleWizardGenerate = useCallback(async (
     schedule: GeneratedSchedule,
@@ -425,6 +426,9 @@ export function AdminSection({
   };
 
   const activeCamp = camps.find(c => c.id === activeCampId);
+  const activeTable = filteredTables.find(t => t.id === selectedTableId) ?? filteredTables[0] ?? null;
+  const activeTables = activeTable ? [activeTable] : [];
+  const initialRoundIndex = activeCamp?.activeRoundIndex ?? 0;
   const campItems = activeCamp?.campItems || [];
 
   /**
@@ -491,12 +495,13 @@ export function AdminSection({
         <div className={cn("w-full pt-14 sm:pt-16 pb-8 md:pb-12 transition-all duration-300 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pt-14 sm:pt-16 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
           <Tabs value={activeMainTab} onValueChange={handleMainTabChange} className={cn("w-full flex flex-col items-stretch flex-1", activeMainTab === 'props' ? "space-y-0" : "space-y-4 sm:space-y-6")}>
 
+            {activeMainTab !== 'tables' && (
             <ActionBar position="top" title={activeMainTab === 'props' ? undefined : "操作列"} tone={activeMainTab === 'props' ? "plain" : "warm"} className="scrollbar-hide">
                 <div data-testid="admin-action-bar" className="flex w-full items-center justify-between gap-1.5 sm:gap-3 flex-nowrap min-w-0">
                   
                   {/* Left Cluster: Lock & Contextual Controls */}
                   <div className={cn("flex items-center gap-1.5 sm:gap-2.5", activeMainTab === 'props' ? "min-w-0 flex-1" : "shrink-0")}>
-                    {!compactTable && (role === 'admin' || activeMainTab !== 'timer') && (
+                    {(role === 'admin' || activeMainTab !== 'timer') && (
                     <Button
                       data-testid="admin-lock-toggle"
                       variant="ghost"
@@ -531,56 +536,6 @@ export function AdminSection({
                     </Button>
                     )}
 
-                    {/* 分隔線只有在它右邊真的有東西時才畫 —— 計時頁右邊是空的 */}
-                    {activeMainTab === 'tables' && !compactTable && (
-                      <div className={cn(actionBarTheme.separator, "mx-0.5 hidden sm:block")} />
-                    )}
-
-                    {/* Tables: Day selector + Wizard + Add table */}
-                    {activeMainTab === 'tables' && (
-                      <div className="flex items-center gap-1.5 sm:gap-2">
-                        {/* Day Selector */}
-                        <div className="flex items-center gap-1 bg-stone-200/60 dark:bg-white/10 rounded-lg px-2 py-0.5 border border-stone-300/60 dark:border-white/10">
-                          <Calendar className="h-3.5 w-3.5 text-orange-500 shrink-0" />
-                          <Select value={selectedDay} onValueChange={setSelectedDay}>
-                            <SelectTrigger aria-label="闖關日期" className="h-7 w-16 sm:w-20 border-0 bg-transparent shadow-none font-mono text-xs text-foreground focus:ring-0 p-0 text-center font-medium">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent className="rounded-lg border border-stone-200/80 dark:border-white/10 shadow-2xl bg-white dark:bg-[#14191C] font-mono text-xs p-1">
-                              {dayOptions.map(d => (
-                                <SelectItem key={d} value={d} className="rounded-lg text-xs cursor-pointer">{d}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        {!compact && !tableReadOnly && (
-                          <>
-                            <Button
-                              onClick={() => setIsWizardOpen(true)}
-                              size="sm"
-                              className="rounded-md font-mono text-xs uppercase tracking-wider gap-1.5 h-8 px-2.5 sm:px-3.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-xs cursor-pointer transition-all hover:scale-[1.02] active:scale-[0.98]"
-                            >
-                              <Zap className="h-3.5 w-3.5 fill-white shrink-0" />
-                              <span className="hidden sm:inline">智能排關</span>
-                              <span className="sm:hidden">排關</span>
-                            </Button>
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => onAddTable(selectedDay)}
-                              className="rounded-md font-mono text-xs uppercase tracking-wider gap-1 h-8 px-2.5 sm:px-3 border-stone-300 dark:border-white/10 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-white/5 shadow-2xs cursor-pointer"
-                              title="新增空白輪替表"
-                            >
-                              <Plus className="h-3.5 w-3.5 shrink-0" />
-                              <span className="hidden sm:inline">空白表</span>
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    )}
-
                     {activeMainTab === 'props' && (
                       <PropsTabs
                         value={activePropsTab}
@@ -595,67 +550,9 @@ export function AdminSection({
 
                   {/* Right Cluster: Tools & Export */}
                   <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
-                    {/* Tables: Undo / Redo & Zoom */}
-                    {activeMainTab === 'tables' && !compact && (
-                      <>
-                        <div className="hidden sm:flex items-center bg-stone-200/60 dark:bg-white/10 rounded-lg p-0.5 border border-stone-300/60 dark:border-white/10">
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            onClick={onUndoTable} 
-                            disabled={!canUndoTable || tableReadOnly}
-                            className="h-7 w-7 rounded-md text-foreground hover:bg-white dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                            title="復原 (Undo)"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            onClick={onRedoTable} 
-                            disabled={!canRedoTable || tableReadOnly}
-                            className="h-7 w-7 rounded-md text-foreground hover:bg-white dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                            title="重做 (Redo)"
-                          >
-                            <Redo2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-
-                        {/* Zoom Dropdown (Desktop) */}
-                        <div className="hidden sm:block">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button 
-                                variant="ghost" 
-                                size="sm" 
-                                className="h-8 px-2.5 rounded-md font-mono text-xs uppercase tracking-wider gap-1 bg-stone-200/60 dark:bg-white/10 border border-stone-300/60 dark:border-white/10 hover:bg-stone-300/80 dark:hover:bg-white/15"
-                                title="縮放表格"
-                              >
-                                <ZoomIn className="h-3.5 w-3.5 text-stone-600 dark:text-stone-300" />
-                                <span>{Math.round(zoom * 100)}%</span>
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" sideOffset={6} className="w-36 bg-white dark:bg-[#14191C] border border-stone-200/80 dark:border-white/10 shadow-2xl rounded-lg p-1 font-mono text-xs">
-                              <DropdownMenuItem onClick={handleZoomIn} disabled={zoom >= 2} className="cursor-pointer gap-2 py-1.5 rounded-md">
-                                <ZoomIn className="h-3.5 w-3.5" /> 放大 (+10%)
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={handleZoomOut} disabled={zoom <= 0.3} className="cursor-pointer gap-2 py-1.5 rounded-md">
-                                <ZoomOut className="h-3.5 w-3.5" /> 縮小 (-10%)
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={handleFitAll} className="cursor-pointer gap-2 py-1.5 rounded-md">
-                                <Maximize className="h-3.5 w-3.5" /> 重設 (100%)
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-
-                        <div className={cn(actionBarTheme.separator, "hidden sm:block mx-0.5")} />
-                      </>
-                    )}
-
                     {/* Export Dropdown —— 匯出的內容是輪替表與道具（handleExportExcel），
                         計時頁沒有可匯出的東西 */}
-                    {activeMainTab !== 'timer' && !compactTable && (
+                    {activeMainTab !== 'timer' && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -680,20 +577,6 @@ export function AdminSection({
                         <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer font-medium text-xs py-2 px-3 rounded-md hover:bg-stone-100 dark:hover:bg-white/5 transition-colors">
                           列印 / Print
                         </DropdownMenuItem>
-                        {/* On mobile, also expose Undo/Redo/Zoom in the dropdown */}
-                        {activeMainTab === 'tables' && (
-                          <div className="sm:hidden border-t border-stone-200 dark:border-white/10 mt-1 pt-1">
-                            <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable || tableReadOnly} className="cursor-pointer font-medium text-xs py-1.5 px-3 rounded-md gap-2">
-                              <Undo2 className="h-3.5 w-3.5" /> 復原 (Undo)
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable || tableReadOnly} className="cursor-pointer font-medium text-xs py-1.5 px-3 rounded-md gap-2">
-                              <Redo2 className="h-3.5 w-3.5" /> 重做 (Redo)
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={handleFitAll} className="cursor-pointer font-medium text-xs py-1.5 px-3 rounded-md gap-2">
-                              <Maximize className="h-3.5 w-3.5" /> 縮放重設 (100%)
-                            </DropdownMenuItem>
-                          </div>
-                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                     )}
@@ -701,6 +584,7 @@ export function AdminSection({
 
                 </div>
             </ActionBar>
+            )}
 
             <div className="w-full flex-1 relative">
               <TabsContent value="timer" className="m-0 h-full w-full">
@@ -716,61 +600,400 @@ export function AdminSection({
                 />
               </TabsContent>
 
-              <TabsContent value="tables" className="m-0 data-[state=active]:flex flex-col space-y-4 pb-32">
-                <div role="group" aria-label="闖關表視圖" className="mx-auto grid w-full max-w-2xl grid-cols-3 gap-1 rounded-xl border border-stone-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] p-1 backdrop-blur-md shadow-xs sm:w-auto">
-                  {rotationViews.map(option => {
-                    const Icon = option.id === "full" ? TableIcon : option.id === "team" ? Users : Flag;
-                    const active = view === option.id;
-                    return (
-                      <Button key={option.id} type="button" variant="ghost" size="sm" aria-pressed={active}
-                        onClick={() => setRotationView({ scope: viewScope, view: option.id })}
-                        className={cn(
-                          "h-10 min-w-0 gap-1.5 rounded-lg px-2 text-xs sm:px-4 transition-all",
-                          active
-                            ? "bg-white dark:bg-white/15 text-orange-600 dark:text-orange-400 font-semibold shadow-xs border border-stone-200/80 dark:border-white/10"
-                            : "text-fg-muted hover:text-foreground",
-                        )}>
-                        <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{option.label}</span>
-                      </Button>
-                    );
-                  })}
-                </div>
-                {view === "station" ? (
-                  <StationRotationView key={teamPreferenceKey} tables={filteredTables} plans={plans} />
-                ) : view === "team" ? (
-                  <TeamRotationView key={teamPreferenceKey} tables={filteredTables} storageKey={teamPreferenceKey} />
-                ) : (
-                  <div
-                    className="w-full flex flex-col space-y-12"
-                    style={{ touchAction: 'pan-x pan-y' }}
-                    onTouchStart={handleTouchStart}
-                    onTouchMove={handleTouchMove}
-                    onTouchEnd={handleTouchEnd}
-                  >
-                    <div
-                      className="w-full space-y-12 origin-top-left"
-                      style={{ zoom }}
-                    >
-                      {filteredTables.length > 0 ? (
-                        filteredTables.map((table) => (
-                          <AdminRotationTable
-                            key={table.id}
-                            table={table}
-                            isReadOnly={tableReadOnly}
-                            onUpdate={(updates) => onUpdateTable(table.id, updates)}
-                            onDelete={() => onDeleteTable(table.id)}
-                          />
-                        ))
-                      ) : (
-                        <div className="flex flex-col items-center justify-center py-24 text-center space-y-4">
-                          <div className="w-14 h-14 rounded-lg bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 flex items-center justify-center text-fg-muted shadow-xs">
-                            <TableIcon className="h-6 w-6" />
+              <TabsContent value="tables" className="m-0 data-[state=active]:flex flex-col space-y-3.5 pb-28">
+                {/* Site-Native v4 Single-Row Page Header */}
+                <div data-testid="admin-action-bar" className="mx-auto w-full max-w-[960px] pt-2 sm:pt-3">
+                  {/* Desktop */}
+                  <div className="hidden md:flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2.5 min-w-[200px]">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="闖關日期"
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] px-2.5 font-mono text-xs font-medium text-foreground hover:bg-stone-900/[0.08] dark:hover:bg-white/10 transition-colors cursor-pointer"
+                          >
+                            <Calendar className="size-3.5 text-orange-500" aria-hidden="true" />
+                            <span>{selectedDay}</span>
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" sideOffset={6} className="w-48 rounded-lg border-none bg-white dark:bg-[#14191C] shadow-2xl p-1.5">
+                          <div className="px-2.5 py-1 text-[11px] font-mono tracking-widest uppercase text-muted-foreground flex items-center gap-1.5 mb-0.5">
+                            <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
+                            <span>切換日期 DAY</span>
                           </div>
-                          <p className="text-xs font-mono text-fg-muted tracking-widest uppercase">目前無輪替表資料</p>
-                        </div>
+                          {dayOptions.map(d => {
+                            const count = tables.filter(t => (t.day || "Day 1") === d).length;
+                            const active = selectedDay === d;
+                            return (
+                              <DropdownMenuItem
+                                key={d}
+                                onSelect={() => {
+                                  setSelectedDay(d);
+                                  setSelectedTableId(null);
+                                }}
+                                className={cn(
+                                  "flex items-center justify-between rounded-md px-2.5 py-2 text-xs cursor-pointer font-mono",
+                                  active && "bg-orange-500 text-white focus:bg-orange-500 focus:text-white",
+                                )}
+                              >
+                                <span>{d}</span>
+                                <span className={cn("text-[11px]", active ? "text-white/85" : "text-muted-foreground")}>
+                                  {count > 0 ? `${count} 張` : "尚無"}
+                                </span>
+                              </DropdownMenuItem>
+                            );
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <span className="truncate text-sm text-muted-foreground">
+                        {activeTable?.title || "尚未排程"}
+                      </span>
+                    </div>
+
+                    {/* Signature Underline Tabs */}
+                    <div role="group" aria-label="闖關表視圖" className="inline-flex items-center gap-6 shrink-0">
+                      {rotationViews.map(option => {
+                        const active = view === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setRotationView({ scope: viewScope, view: option.id })}
+                            className={cn(
+                              "relative py-1.5 text-sm whitespace-nowrap transition-colors cursor-pointer",
+                              active ? "font-bold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            <span>{option.label}</span>
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute bottom-0 inset-x-0 h-[3px] rounded-sm bg-orange-500 shadow-[0_1px_6px_rgba(249,115,22,0.45)]"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-1.5 min-w-[200px]">
+                      {(!compactTable || role === 'admin') && (
+                        <Button
+                          data-testid="admin-lock-toggle"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            if (isLocked) {
+                              if (role === 'admin') setIsLocked(false);
+                              else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
+                            } else {
+                              setIsLocked(true);
+                            }
+                          }}
+                          className={cn(
+                            "h-8 px-2.5 rounded-md font-mono text-xs gap-1.5 transition-all cursor-pointer",
+                            isLocked
+                              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
+                              : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20",
+                          )}
+                          title={isLocked ? "點擊解鎖編輯" : "點擊鎖定"}
+                        >
+                          <span className={cn("size-1.5 rounded-full shrink-0", isLocked ? "bg-rose-500" : "bg-emerald-500 animate-pulse")} />
+                          {isLocked ? <Lock className="size-3.5 shrink-0" /> : <Unlock className="size-3.5 shrink-0" />}
+                          <span>{isLocked ? "已鎖定" : "可編輯"}</span>
+                        </Button>
+                      )}
+
+                      {role === 'admin' && !tableReadOnly && (
+                        <Button
+                          onClick={() => setIsWizardOpen(true)}
+                          size="sm"
+                          className="h-8 rounded-md px-3 font-mono text-xs uppercase tracking-wider gap-1 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white shadow-[0_4px_14px_rgba(249,115,22,0.28)] cursor-pointer"
+                        >
+                          <Zap className="size-3.5 fill-white shrink-0" />
+                          <span>智能排關</span>
+                        </Button>
+                      )}
+
+                      {(!compactTable || role === 'admin') && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] hover:bg-stone-900/10 dark:hover:bg-white/10 text-foreground cursor-pointer"
+                              title="更多與匯出"
+                              aria-label="更多與匯出"
+                              data-testid="admin-export-trigger"
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" sideOffset={6} className="w-48 rounded-lg border-none bg-white dark:bg-[#14191C] shadow-2xl p-1.5">
+                            <div className="px-2.5 py-1 text-[11px] font-mono tracking-widest uppercase text-muted-foreground flex items-center gap-1.5 mb-0.5">
+                              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
+                              <span>表格操作 ACTIONS</span>
+                            </div>
+                            {role === 'admin' && !tableReadOnly && (
+                              <>
+                                <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                  <Plus className="size-3.5" /> 新增空白表
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                  <Undo2 className="size-3.5" /> 復原 (Undo)
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                  <Redo2 className="size-3.5" /> 重做 (Redo)
+                                </DropdownMenuItem>
+                                <div className="my-1 mx-2 h-px bg-stone-200/70 dark:bg-white/10" />
+                              </>
+                            )}
+                            <DropdownMenuItem onSelect={handleExportExcel} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                              <FileDown className="size-3.5" /> 匯出 Excel (.xlsx)
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                              <TableIcon className="size-3.5" /> 列印 / Print
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       )}
                     </div>
+                  </div>
+
+                  {/* Mobile */}
+                  <div className="md:hidden space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label="闖關日期"
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] px-2.5 font-mono text-xs font-medium text-foreground cursor-pointer"
+                            >
+                              <Calendar className="size-3.5 text-orange-500" aria-hidden="true" />
+                              <span>{selectedDay}</span>
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start" sideOffset={6} className="w-44 rounded-lg border-none bg-white dark:bg-[#14191C] shadow-2xl p-1.5">
+                            <div className="px-2.5 py-1 text-[11px] font-mono tracking-widest uppercase text-muted-foreground flex items-center gap-1.5 mb-0.5">
+                              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
+                              <span>切換日期</span>
+                            </div>
+                            {dayOptions.map(d => {
+                              const count = tables.filter(t => (t.day || "Day 1") === d).length;
+                              const active = selectedDay === d;
+                              return (
+                                <DropdownMenuItem
+                                  key={d}
+                                  onSelect={() => {
+                                    setSelectedDay(d);
+                                    setSelectedTableId(null);
+                                  }}
+                                  className={cn(
+                                    "flex items-center justify-between rounded-md px-2.5 py-2 text-xs cursor-pointer font-mono",
+                                    active && "bg-orange-500 text-white focus:bg-orange-500 focus:text-white",
+                                  )}
+                                >
+                                  <span>{d}</span>
+                                  <span className={cn("text-[11px]", active ? "text-white/85" : "text-muted-foreground")}>
+                                    {count > 0 ? `${count} 張` : "尚無"}
+                                  </span>
+                                </DropdownMenuItem>
+                              );
+                            })}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {activeTable?.title || "尚未排程"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {(!compactTable || role === 'admin') && (
+                          <Button
+                            data-testid="admin-lock-toggle-mobile"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isLocked) {
+                                if (role === 'admin') setIsLocked(false);
+                                else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
+                              } else {
+                                setIsLocked(true);
+                              }
+                            }}
+                            className={cn(
+                              "size-8 rounded-md cursor-pointer",
+                              isLocked
+                                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+                            )}
+                            aria-label={isLocked ? "點擊解鎖編輯" : "點擊鎖定"}
+                          >
+                            {isLocked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+                          </Button>
+                        )}
+                        {role === 'admin' && !tableReadOnly && (
+                          <Button
+                            onClick={() => setIsWizardOpen(true)}
+                            size="sm"
+                            className="h-8 rounded-md px-2.5 font-mono text-xs gap-1 bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-[0_4px_14px_rgba(249,115,22,0.28)] cursor-pointer"
+                          >
+                            <Zap className="size-3.5 fill-white" />
+                            <span>排關</span>
+                          </Button>
+                        )}
+                        {(!compactTable || role === 'admin') && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-8 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] text-foreground cursor-pointer"
+                                aria-label="更多與匯出"
+                              >
+                                <MoreHorizontal className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" sideOffset={6} className="w-44 rounded-lg border-none bg-white dark:bg-[#14191C] shadow-2xl p-1.5">
+                              {role === 'admin' && !tableReadOnly && (
+                                <>
+                                  <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                    <Plus className="size-3.5" /> 新增空白表
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                    <Undo2 className="size-3.5" /> 復原 (Undo)
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                    <Redo2 className="size-3.5" /> 重做 (Redo)
+                                  </DropdownMenuItem>
+                                  <div className="my-1 mx-2 h-px bg-stone-200/70 dark:bg-white/10" />
+                                </>
+                              )}
+                              <DropdownMenuItem onSelect={handleExportExcel} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                <FileDown className="size-3.5" /> 匯出 Excel (.xlsx)
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                <TableIcon className="size-3.5" /> 列印 / Print
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                    </div>
+
+                    <div role="group" aria-label="闖關表視圖" className="grid grid-cols-3 border-b border-stone-200/70 dark:border-white/10">
+                      {rotationViews.map(option => {
+                        const active = view === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setRotationView({ scope: viewScope, view: option.id })}
+                            className={cn(
+                              "relative py-2 text-center text-sm whitespace-nowrap transition-colors cursor-pointer",
+                              active ? "font-bold text-foreground" : "font-medium text-muted-foreground",
+                            )}
+                          >
+                            <span>{option.label}</span>
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute bottom-0 inset-x-5 h-[3px] rounded-sm bg-orange-500 shadow-[0_1px_6px_rgba(249,115,22,0.45)]"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Multi-Table Switcher Strip (only shown when day has > 1 table) */}
+                {filteredTables.length > 1 && (
+                  <div className="mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+                    {filteredTables.map(item => {
+                      const active = activeTable?.id === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedTableId(item.id)}
+                          className={cn(
+                            "h-7 shrink-0 rounded-md px-3 text-xs font-medium transition-colors cursor-pointer",
+                            active
+                              ? "bg-stone-900 text-[#FAF8F5] dark:bg-[#F8FAFC] dark:text-[#0B1012]"
+                              : "bg-stone-900/[0.05] dark:bg-white/[0.06] text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {item.title || "闖關表"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {view === "station" ? (
+                  <StationRotationView
+                    key={teamPreferenceKey}
+                    tables={activeTables}
+                    plans={plans}
+                    initialRoundIndex={initialRoundIndex}
+                  />
+                ) : view === "team" ? (
+                  <TeamRotationView
+                    key={teamPreferenceKey}
+                    tables={activeTables}
+                    storageKey={teamPreferenceKey}
+                    initialRoundIndex={initialRoundIndex}
+                  />
+                ) : activeTable ? (
+                  <AdminRotationTable
+                    key={activeTable.id}
+                    table={activeTable}
+                    isReadOnly={tableReadOnly}
+                    initialRoundIndex={initialRoundIndex}
+                    onUpdate={(updates) => onUpdateTable(activeTable.id, updates)}
+                    onDelete={() => onDeleteTable(activeTable.id)}
+                  />
+                ) : (
+                  <div className="mx-auto w-full max-w-md rounded-xl border-none bg-white dark:bg-[#14191C] shadow-sm px-6 py-14 text-center space-y-4">
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-widest uppercase text-muted-foreground">
+                      <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
+                      <span>NO SCHEDULE</span>
+                    </div>
+                    <h2 className="text-lg font-medium text-foreground">{selectedDay} 尚未建立闖關表</h2>
+                    <p className="text-xs text-muted-foreground">
+                      {!tableReadOnly
+                        ? "使用智能排關一鍵產生無衝突賽程，或建立空白表手動調整。"
+                        : "目前尚無輪替表資料。"}
+                    </p>
+                    {!tableReadOnly && (
+                      <div className="flex items-center justify-center gap-2 pt-1">
+                        <Button
+                          onClick={() => setIsWizardOpen(true)}
+                          size="sm"
+                          className="h-9 rounded-md px-4 font-mono text-xs gap-1.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-[0_4px_14px_rgba(249,115,22,0.28)] cursor-pointer"
+                        >
+                          <Zap className="size-3.5 fill-white" />
+                          <span>智能排關</span>
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => onAddTable(selectedDay)}
+                          className="h-9 rounded-md px-4 font-mono text-xs cursor-pointer"
+                        >
+                          <Plus className="size-3.5" />
+                          <span>空白表</span>
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
               </TabsContent>
