@@ -20,10 +20,11 @@ import { DeleteColumnIcon, DeleteRowIcon } from "./icons";
 interface MenuItem { label: string; run: () => unknown; disabled?: boolean; danger?: boolean }
 
 /** 表格的動作自己算一步，不和剛剛打的字併在一起復原。 */
-const ownStep = (editor: Editor) => editor.chain().focus().command(({ tr }) => {
-  closeHistory(tr);
-  return true;
-});
+const ownStep = (editor: Editor, focus = true) =>
+  (focus ? editor.chain().focus() : editor.chain()).command(({ tr }) => {
+    closeHistory(tr);
+    return true;
+  });
 
 function tableActions(editor: Editor): MenuItem[][] {
   const chain = () => ownStep(editor);
@@ -223,9 +224,13 @@ const TEMPLATES = {
 };
 
 /** 插入寫好標題的表格，游標停在標題下面第一格。整個動作只算一步復原。 */
-export function insertTableTemplate(editor: Editor, name: keyof typeof TEMPLATES) {
+export function insertTableTemplate(
+  editor: Editor,
+  name: keyof typeof TEMPLATES,
+  options?: { focus?: boolean },
+) {
   const headers = TEMPLATES[name];
-  const chain = ownStep(editor).insertTable({ rows: 4, cols: headers.length, withHeaderRow: true });
+  const chain = ownStep(editor, options?.focus ?? true).insertTable({ rows: 4, cols: headers.length, withHeaderRow: true });
   for (const header of headers) chain.insertContent(header).goToNextCell();
   return chain.run();
 }

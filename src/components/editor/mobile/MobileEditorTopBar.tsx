@@ -75,7 +75,13 @@ export function MobileEditorTopBar({
   };
 
   const renderMoreMenu = () => (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open && typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -145,7 +151,6 @@ export function MobileEditorTopBar({
         <button
           type="button"
           data-testid="mobile-editor-done"
-          onPointerDown={preventFocusLoss}
           onClick={onDoneEditing}
           aria-label="完成編輯"
           className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-orange-600 px-4 text-white shadow-xs transition-transform active:scale-95 dark:bg-amber-400 dark:text-[#0B1012]"
@@ -185,7 +190,6 @@ export function MobileEditorTopBar({
             variant="ghost"
             size="icon"
             data-testid="mobile-editor-insert"
-            onPointerDown={preventFocusLoss}
             onClick={onToggleInsert}
             aria-label="插入內容"
             aria-pressed={activeSheet === "insert"}

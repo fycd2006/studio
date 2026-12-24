@@ -150,7 +150,11 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
       const available = !editor.isDestroyed && editor.isEditable &&
         (direction === "undo" ? undoDepth(editor.state) : redoDepth(editor.state)) > 0;
       if (available) {
-        editor.commands.focus(undefined, { scrollIntoView: false });
+        const shouldFocus =
+          editor.isFocused || (typeof window !== "undefined" && window.innerWidth >= 768);
+        if (shouldFocus) {
+          editor.commands.focus(undefined, { scrollIntoView: false });
+        }
         editor.commands[direction]();
         if (from.current.length < size) break;
       }
