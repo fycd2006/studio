@@ -222,7 +222,7 @@ export function O2RichEditor({
       attributes: {
         "data-rich-text-editor": "true",
         class:
-          "tiptap w-full max-w-none outline-none focus:outline-none focus-visible:outline-none px-3 py-2 text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)]",
+          "tiptap w-full max-w-none outline-none focus:outline-none focus-visible:outline-none px-3 py-2 text-base md:text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)] scroll-mb-24",
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved || readOnlyRef.current) return false;
@@ -351,6 +351,9 @@ export function O2RichEditor({
       ) {
         return;
       }
+      if (typeof document !== "undefined" && document.querySelector('[data-mobile-sheet-open="true"]')) {
+        return;
+      }
       setIsFocused(false);
       flushPendingInputRef.current();
       onBlurProp?.();
@@ -369,13 +372,13 @@ export function O2RichEditor({
     };
     dom.addEventListener(OPEN_IMAGE, openImageDialog);
     dom.addEventListener(READ_PENDING_HTML, readPendingHtml);
-    const unregister = registerEditor(editor);
+    const unregister = registerEditor(editor, fieldName);
     return () => {
       dom.removeEventListener(OPEN_IMAGE, openImageDialog);
       dom.removeEventListener(READ_PENDING_HTML, readPendingHtml);
       unregister();
     };
-  }, [editor, registerEditor]);
+  }, [editor, registerEditor, fieldName]);
 
   useEffect(() => {
     if (!editor) return;
@@ -516,7 +519,7 @@ export function O2RichEditor({
                   placeholder="https://example.com/image.jpg"
                   value={imageUrlInput}
                   onChange={(e) => setImageUrlInput(e.target.value)}
-                  className="h-9 text-xs"
+                  className="h-9 text-base sm:text-xs"
                 />
                 <Button type="submit" size="sm" className="h-9 shrink-0 px-3 text-xs">
                   {editor?.isActive("image") ? "替換" : "插入"}
