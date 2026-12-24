@@ -127,8 +127,8 @@ function addPropsSheet(XLSX: XLSXModule, wb: any, sheetName: string, lessonPlans
           "數量": "",
           "單位": "",
           "備註": "",
-          "已打包": plan.isPropsPacked ? "✓" : "",
-          "已確認": plan.isPreDepartureChecked ? "✓" : "",
+          "社團已有": "",
+          "待購買": "",
         });
         continue;
       }
@@ -141,8 +141,8 @@ function addPropsSheet(XLSX: XLSXModule, wb: any, sheetName: string, lessonPlans
           "數量": prop.quantity,
           "單位": prop.unit === "custom" ? "" : prop.unit,
           "備註": prop.remarks || "",
-          "已打包": prop.isFromClub ? "✓" : "",
-          "已確認": prop.isToPurchase ? "✓" : "",
+          "社團已有": prop.isFromClub ? "✓" : "",
+          "待購買": prop.isToPurchase ? "✓" : "",
         });
       }
     }
@@ -179,8 +179,8 @@ function addCampItemsSheet(XLSX: XLSXModule, wb: any, sheetName: string, items: 
       rows.push({
         "用途": block.usage ?? UNASSIGNED_USAGE_LABEL,
         "物品名稱": item.name,
-        "已打包": item.isPacked ? "✓" : "",
-        "已確認": item.isChecked ? "✓" : "",
+        "第一次確認": item.isPacked ? "✓" : "",
+        "第二次確認": item.isChecked ? "✓" : "",
       });
     }
   }

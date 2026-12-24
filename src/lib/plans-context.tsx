@@ -758,14 +758,20 @@ export function PlansProvider({ children }: { children: ReactNode }) {
    * 排除掉）。那個限制換來的是：「同一個 tick 裡改群組裡的每一筆」這種寫法
    * 在型別上不存在，所以 issue #11 ③ 寫不回來。
    */
+  // 剛寫出去、快照還沒回來的 campItems。打完名稱馬上勾選時，第二次編輯要接著
+  // 第一次的結果改，否則整個陣列會用舊資料寫回去，把名稱蓋掉。
+  const pendingCampItems = useRef(new Map<string, readonly CampItem[]>());
+  useEffect(() => { pendingCampItems.current.clear(); }, [campsData]);
+
   const updateCampItems = useCallback((campId: string, edit: CampItemEdit) => {
     if (!db) return;
     const camp = camps.find(c => c.id === campId);
     if (!camp) return;
-    const current = camp.campItems ?? [];
+    const current = pendingCampItems.current.get(campId) ?? camp.campItems ?? [];
     const next = applyCampItemEdit(current, edit);
     // 沒變就不寫。PropInput 是 onBlur 才送出的，而點進點出不改字是常態。
     if (next === current) return;
+    pendingCampItems.current.set(campId, next);
     updateDocumentNonBlocking(doc(db, 'camps', campId), { campItems: next });
   }, [db, camps]);
 
