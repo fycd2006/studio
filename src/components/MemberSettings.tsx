@@ -32,7 +32,7 @@ import { useToast } from "@/hooks/use-toast";
 type MemberFilter = "all" | "admin" | "crew" | "disabled" | "no-real-name";
 
 const cardClass =
-  "overflow-hidden rounded-xl border border-stone-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.03] backdrop-blur-md text-card-foreground shadow-xs";
+  "overflow-hidden rounded-[28px] bg-white text-card-foreground ring-1 ring-foreground/[0.05] shadow-[0_1px_2px_rgba(37,30,25,0.05),0_10px_28px_-18px_rgba(37,30,25,0.14)] dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_40px_-24px_rgba(0,0,0,0.78)]";
 
 export function MemberSettings() {
   const { user, firestore } = useFirebase();
@@ -289,7 +289,7 @@ export function MemberSettings() {
         {/* Identity Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3.5">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-orange-500 to-amber-500 text-lg font-semibold text-white shadow-xs">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-tonal-primary-soft text-lg font-semibold text-tonal-on-primary-soft">
               {initials}
             </div>
             <div className="min-w-0">
@@ -312,7 +312,7 @@ export function MemberSettings() {
                   realNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
                   realNameInputRef.current?.focus();
                 }}
-                className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer"
+                className="rounded-full bg-tonal-primary-soft px-3 py-1 text-xs font-medium text-tonal-on-primary-soft transition-opacity hover:opacity-90 cursor-pointer"
               >
                 補填本名以啟用關主智慧搜尋 →
               </button>
@@ -354,6 +354,7 @@ export function MemberSettings() {
                 placeholder="請輸入真實姓名"
                 value={realName}
                 onChange={(e) => setRealName(e.target.value)}
+                className="border-transparent bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
               />
               <p className="text-[11px] font-normal text-muted-foreground">
                 僅供關主搜尋配對與管理員識別，不會顯示於教案或匯出檔
@@ -367,6 +368,7 @@ export function MemberSettings() {
                 maxLength={40}
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
+                className="border-transparent bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
               />
               <p className="text-[11px] font-normal text-muted-foreground">
                 顯示於教案、闖關表與協作紀錄，修改後會自動同步
@@ -376,10 +378,12 @@ export function MemberSettings() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="submit"
-              variant={profileDirty && profileValid ? "default" : "outline"}
+              variant={profileDirty && profileValid ? "default" : "ghost"}
               className={cn(
-                "h-10 gap-1.5",
-                profileDirty && profileValid && "bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-xs hover:from-orange-600 hover:to-orange-700",
+                "h-10 gap-1.5 rounded-full",
+                profileDirty && profileValid
+                  ? "bg-tonal-primary text-tonal-on-primary hover:bg-tonal-primary/90"
+                  : "bg-tonal-ok-soft text-tonal-on-ok-soft disabled:opacity-100",
               )}
               disabled={profileBusy || !profileDirty || !profileValid}
             >
@@ -392,7 +396,7 @@ export function MemberSettings() {
                 <span>儲存變更</span>
               ) : (
                 <>
-                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <Check className="size-3.5 text-current" aria-hidden="true" />
                   <span>已同步</span>
                 </>
               )}
@@ -483,7 +487,7 @@ export function MemberSettings() {
                   <label
                     key={group.id}
                     className={cn(
-                      "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-all",
+                      "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-colors",
                       checked
                         ? "border-orange-500/50 bg-orange-500/10 font-medium text-foreground"
                         : "border-stone-200/80 dark:border-white/10 bg-background/70 hover:border-orange-500/40",
@@ -595,7 +599,7 @@ export function MemberSettings() {
             <div className="flex items-center gap-2">
               <Users className="size-4 text-orange-500" aria-hidden="true" />
               <h3 className="text-sm font-semibold text-foreground">成員管理</h3>
-              <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
                 {members.length} 位成員
               </span>
             </div>

@@ -61,7 +61,7 @@ export function ResponsiveActivitySelectV3({
               }
             }}
             className={`
-              relative flex w-full items-center justify-between rounded-lg px-4 py-4 text-left font-bold transition-all duration-200 outline-none
+              relative flex w-full items-center justify-between rounded-lg px-4 py-4 text-left font-bold transition-colors duration-200 outline-none
               focus-visible:ring-2 focus-visible:ring-orange-500
               ${isSelected 
                 ? "bg-orange-100/50 text-orange-600 dark:bg-amber-900/40 dark:text-amber-400" 

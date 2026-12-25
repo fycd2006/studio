@@ -207,8 +207,16 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
     return <LogoLoader page />;
   }
 
+  const showTopAtmosphere = pathname !== "/" && !pathname.startsWith("/plans/");
+
   return (
-    <div className="w-full bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground font-sans transition-colors min-h-screen flex flex-col">
+    <div
+      className={cn(
+        "w-full bg-background text-foreground font-sans transition-colors min-h-screen flex flex-col",
+        showTopAtmosphere &&
+          "bg-no-repeat bg-top bg-[length:100%_360px] bg-[radial-gradient(ellipse_75%_60%_at_50%_-20%,rgba(194,65,12,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_68%_55%_at_50%_-18%,rgba(255,181,138,0.12),transparent_70%)]",
+      )}
+    >
       {/* Fluid Glass Minimalist Top Header & Floating Bottom Capsule Nav */}
       <TransparentNavbar groups={planData.groups} />
 
@@ -216,7 +224,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       {showBroadcast && (
         <div className="fixed top-14 inset-x-0 z-[69] h-8 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 text-white flex items-center shadow-md select-none">
           <div className="flex-1 overflow-hidden relative h-full flex items-center">
-            <div className="animate-marquee font-bold text-xs tracking-widest uppercase">
+            <div className="animate-marquee font-semibold text-xs">
               📢 【值星公告】 {broadcastText}
             </div>
           </div>
@@ -242,7 +250,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
             className="pointer-events-none fixed inset-x-3 z-[70] sm:inset-x-6"
             style={{ top: showBroadcast ? "96px" : "68px" }}
           >
-            <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded-2xl border border-orange-500/25 bg-white/92 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)] backdrop-blur-xl dark:bg-[#14191C]/92 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] sm:px-4 sm:py-3">
+            <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded-[24px] border border-orange-500/25 bg-[#FAF8F5]/95 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)] backdrop-blur-xl dark:bg-[#161B1E]/95 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] sm:px-4 sm:py-3">
               <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/12 text-orange-600 dark:text-orange-400">
                 <Sparkles className="size-4" aria-hidden="true" />
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-orange-500 ring-2 ring-white dark:ring-[#14191C]" />
@@ -253,7 +261,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                     有新版本可用
                   </p>
                   {latestVersion && (
-                    <span className="shrink-0 rounded-md bg-orange-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                    <span className="shrink-0 rounded-md bg-orange-500/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orange-600 dark:text-orange-400">
                       v{latestVersion}
                     </span>
                   )}
@@ -278,7 +286,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                       window.location.reload();
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-all hover:from-orange-600 hover:to-orange-700 active:scale-[0.98] disabled:opacity-70"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-tonal-primary px-4 py-2 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 active:scale-[0.98] disabled:opacity-70"
                 >
                   <RefreshCw className={cn("size-3.5", isReloading && "animate-spin")} aria-hidden="true" />
                   {isReloading ? "更新中…" : t('REFRESH_NOW')}
@@ -305,7 +313,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
         style={{ paddingTop: showBroadcast ? "32px" : "0px" }}
         className={cn(
           "flex-1 min-w-0 w-full overflow-x-clip relative",
-          /^\/plans\/[^/]+$/.test(pathname) ? "pb-0 md:pb-28" : "pb-28",
+          /^\/plans\/[^/]+$/.test(pathname) ? "pb-0" : "pb-28",
         )}
       >
         {children}

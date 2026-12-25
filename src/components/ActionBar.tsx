@@ -71,8 +71,8 @@ export function ActionBar({ children, title, className, tone = "warm", position 
       ref={ref}
       className={cn(
         position === "top"
-          ? "max-md:sticky max-md:top-14 max-md:inset-x-0 max-md:z-[35] max-md:py-2 max-md:px-3 max-md:bg-[#FAF8F5]/90 max-md:dark:bg-[#0B1012]/90 max-md:backdrop-blur-xl max-md:border-b max-md:border-stone-200/80 max-md:dark:border-white/10 md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-all duration-300"
-          : "max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:top-auto max-md:z-[35] max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-md:pt-1 max-md:px-2 max-md:bg-white/95 max-md:dark:bg-[#0B1012]/95 max-md:backdrop-blur-2xl max-md:border-t max-md:border-stone-200/80 max-md:dark:border-white/10 max-md:shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-all duration-300",
+          ? "max-md:sticky max-md:top-14 max-md:inset-x-0 max-md:z-[35] max-md:py-2 max-md:px-3 max-md:bg-[#FAF8F5]/90 max-md:dark:bg-[#0B1012]/90 max-md:backdrop-blur-xl max-md:border-b max-md:border-stone-200/80 max-md:dark:border-white/10 md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-colors duration-300"
+          : "max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:top-auto max-md:z-[35] max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-md:pt-1 max-md:px-2 max-md:bg-white/95 max-md:dark:bg-[#0B1012]/95 max-md:backdrop-blur-2xl max-md:border-t max-md:border-stone-200/80 max-md:dark:border-white/10 max-md:shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-colors duration-300",
         isPlain && "bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 max-md:bg-[#FAF8F5] max-md:dark:bg-[#0B1012] max-md:py-0 md:top-[3.75rem] md:z-[30] md:mb-0 md:px-0 md:py-0",
         className
       )}
@@ -87,7 +87,7 @@ export function ActionBar({ children, title, className, tone = "warm", position 
       >
         {/* Architectural Title Specification (Hidden on mobile, shown on desktop) */}
         {title && (
-          <div className="hidden lg:flex items-center gap-2 architectural-tag whitespace-nowrap pl-1">
+          <div className="hidden lg:flex items-center gap-2 text-xs font-medium text-fg-muted whitespace-nowrap pl-1">
             <span className="w-1.5 h-1.5 rounded-full bg-primary inline-block" />
             {title}
           </div>

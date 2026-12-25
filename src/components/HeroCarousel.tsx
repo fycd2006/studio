@@ -88,7 +88,7 @@ export function HeroCarousel() {
     return (
       <div className="w-full h-full flex flex-col items-center justify-center space-y-4 bg-stone-100 dark:bg-slate-800/50">
         <ImageIcon className="w-10 h-10 text-stone-300 dark:text-slate-600" />
-        <span className="text-[10px] font-black uppercase tracking-widest text-stone-400 dark:text-slate-500">No Highlights Found</span>
+        <span className="text-xs font-medium text-fg-muted">No Highlights Found</span>
       </div>
     );
   }

@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect, useRef } from "react";
 import { LessonPlan } from "@/types/plan";
 import { generateRotationSchedule, GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { TonalPillButton } from "@/components/ui/studio-primitives";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -208,13 +208,13 @@ export function SmartRotationWizardModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl max-h-[85vh] flex flex-col p-0 overflow-hidden rounded-xl studio-sheet shadow-2xl">
+      <DialogContent className="max-w-xl max-h-[85vh] flex flex-col p-0 overflow-hidden rounded-[28px] border-none bg-surface-container shadow-2xl">
         {/* ── Header ── */}
-        <DialogHeader className="px-5 pt-5 pb-3">
-          <DialogTitle className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Zap className="w-4 h-4 text-primary" />
+        <DialogHeader className="px-6 pt-5 pb-3">
+          <DialogTitle className="text-base font-semibold text-foreground flex items-center gap-2">
+            <Zap className="w-4 h-4 text-tonal-primary" aria-hidden="true" />
             <span>智能排關</span>
-            <span className="architectural-tag text-muted-foreground font-normal normal-case tracking-normal">
+            <span className="text-xs text-muted-foreground font-normal tabular-nums">
               {checkedCount} 關 · {teamCount} 隊
             </span>
           </DialogTitle>
@@ -223,18 +223,18 @@ export function SmartRotationWizardModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="border-t hairline-divider" />
+        <div className="border-t border-foreground/[0.08]" />
 
         {/* ── Body ── */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 no-scrollbar">
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4 no-scrollbar">
 
           {/* Parameters Row */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {/* Day */}
             <div className="space-y-1">
-              <span className="architectural-tag text-[10px]">天數</span>
+              <span className="text-xs font-medium text-muted-foreground">天數</span>
               <Select value={day} onValueChange={setDay}>
-                <SelectTrigger className="h-8 rounded-lg text-xs bg-background border-border text-foreground cursor-pointer">
+                <SelectTrigger className="h-9 rounded-full text-xs bg-surface-container-high border-none text-foreground cursor-pointer">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -247,9 +247,9 @@ export function SmartRotationWizardModal({
 
             {/* Category */}
             <div className="space-y-1">
-              <span className="architectural-tag text-[10px]">教案類型</span>
+              <span className="text-xs font-medium text-muted-foreground">教案類型</span>
               <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger className="h-8 rounded-lg text-xs bg-background border-border text-foreground cursor-pointer">
+                <SelectTrigger className="h-9 rounded-full text-xs bg-surface-container-high border-none text-foreground cursor-pointer">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -265,44 +265,48 @@ export function SmartRotationWizardModal({
 
             {/* Team Count */}
             <div className="space-y-1">
-              <span className="architectural-tag text-[10px]">小隊數</span>
+              <span className="text-xs font-medium text-muted-foreground">小隊數</span>
               <div className="flex items-center gap-1">
-                <Button
-                  type="button" variant="outline" size="icon"
-                  className="h-8 w-7 rounded-lg shrink-0"
+                <TonalPillButton
+                  variant="tonal"
+                  size="icon"
+                  className="h-9 w-8 shrink-0"
                   disabled={teamCount <= 2}
+                  aria-label="減少小隊數"
                   onClick={() => setTeamCount((prev) => Math.max(2, prev - 2))}
                 >
-                  <Minus className="w-3 h-3" />
-                </Button>
-                <div className="flex-1 text-center text-xs font-bold py-1.5 bg-background rounded-xl border border-border text-foreground">
+                  <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                </TonalPillButton>
+                <div className="flex-1 text-center text-xs font-semibold tabular-nums py-2 bg-surface-container-high rounded-full text-foreground">
                   {teamCount}
                 </div>
-                <Button
-                  type="button" variant="outline" size="icon"
-                  className="h-8 w-7 rounded-lg shrink-0"
+                <TonalPillButton
+                  variant="tonal"
+                  size="icon"
+                  className="h-9 w-8 shrink-0"
                   disabled={teamCount >= 16}
+                  aria-label="增加小隊數"
                   onClick={() => setTeamCount((prev) => prev + 2)}
                 >
-                  <Plus className="w-3 h-3" />
-                </Button>
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                </TonalPillButton>
               </div>
             </div>
 
             {/* Station Count */}
             <div className="space-y-1">
-              <span className="architectural-tag text-[10px]">關卡數</span>
+              <span className="text-xs font-medium text-muted-foreground">關卡數</span>
               <Select
                 value={String(checkedCount || targetStationCount)}
                 onValueChange={(val) => handleStationCountChange(parseInt(val, 10))}
               >
-                <SelectTrigger className="h-8 rounded-lg text-xs bg-background border-border text-foreground cursor-pointer">
+                <SelectTrigger className="h-9 rounded-full text-xs bg-surface-container-high border-none text-foreground cursor-pointer">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {[2, 3, 4, 5, 6].map((num) => (
+                  {[1, 2, 3, 4, 5, 6].map((num) => (
                     <SelectItem key={num} value={String(num)} disabled={num > stationItems.length} className="text-xs">
-                      {num} 關{num === 4 ? " ☕" : ""}
+                      {num} 關
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -310,9 +314,9 @@ export function SmartRotationWizardModal({
             </div>
           </div>
 
-          {/* Optimization hint — single subtle line */}
-          <p className="text-[10px] text-muted-foreground architectural-tag normal-case tracking-normal leading-relaxed">
-            <Sparkles className="w-3 h-3 inline-block mr-1 text-primary align-[-2px]" />
+          {/* Optimization hint */}
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            <Sparkles className="w-3.5 h-3.5 inline-block mr-1 text-tonal-primary align-[-2px]" aria-hidden="true" />
             自動最佳化：① 競爭隊伍不同 ② 零重複闖關 ③ 關主隔關輪休
           </p>
 
@@ -320,18 +324,18 @@ export function SmartRotationWizardModal({
           <Input
             value={tableTitle}
             onChange={(e) => setTableTitle(e.target.value)}
-            className="h-8 rounded-lg text-xs bg-background border-border text-foreground"
+            className="h-9 rounded-full text-xs bg-surface-container-high border-none text-foreground px-4"
             placeholder="闖關表標題"
           />
 
-          {/* ── 第一輪輪空選擇 (Round 1 BYE / Rest Selection) ── */}
+          {/* ── 第一輪輪空選擇 ── */}
           {maxRestCount > 0 ? (
-            <div className="rounded-xl border border-border/80 studio-sheet p-3 space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="rounded-2xl bg-surface-container-high/70 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <Coffee className="w-3.5 h-3.5 text-amber-500" />
+                  <Coffee className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                   <span className="text-xs font-semibold text-foreground">第一輪輪空關卡</span>
-                  <span className="text-[10px] text-muted-foreground architectural-tag normal-case tracking-normal">
+                  <span className="text-xs text-muted-foreground">
                     自由指定第 1 輪休息關卡
                   </span>
                 </div>
@@ -340,17 +344,17 @@ export function SmartRotationWizardModal({
                     <button
                       type="button"
                       onClick={() => setFirstRoundRestPlanIds([])}
-                      className="text-[10px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      className="text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                     >
                       清空
                     </button>
                   )}
                   <span
                     className={cn(
-                      "text-[10px] px-2 py-0.5 rounded-sm font-medium transition-colors",
+                      "text-xs px-2.5 py-0.5 rounded-full font-medium tabular-nums transition-colors",
                       firstRoundRestPlanIds.length >= maxRestCount
-                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                        : "bg-muted text-muted-foreground"
+                        ? "bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                        : "bg-surface-container text-muted-foreground",
                     )}
                   >
                     已選 {firstRoundRestPlanIds.length} / 上限 {maxRestCount} 關
@@ -359,7 +363,6 @@ export function SmartRotationWizardModal({
                 </div>
               </div>
 
-              {/* Station chips */}
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {checkedStations.map((item, idx) => {
                   const isResting = firstRoundRestPlanIds.includes(item.planId);
@@ -373,54 +376,46 @@ export function SmartRotationWizardModal({
                       disabled={isDisabled}
                       onClick={() => handleToggleRestStation(item.planId)}
                       className={cn(
-                        "text-xs px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 text-left",
+                        "text-xs px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 text-left",
                         isResting
-                          ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200 font-medium shadow-2xs cursor-pointer"
+                          ? "bg-amber-500/20 text-amber-900 dark:text-amber-100 font-medium cursor-pointer"
                           : isDisabled
-                          ? "opacity-40 border-border/60 bg-muted/30 text-muted-foreground cursor-not-allowed"
-                          : "bg-background border-border hover:border-primary/40 hover:bg-accent/50 text-foreground cursor-pointer"
+                            ? "opacity-40 bg-surface-container text-muted-foreground cursor-not-allowed"
+                            : "bg-surface-container hover:bg-surface-container-hover text-foreground cursor-pointer",
                       )}
                       title={isDisabled ? `已達第一輪輪空上限 (${maxRestCount} 關)` : undefined}
                     >
-                      <span className="w-4 h-4 rounded-sm flex items-center justify-center text-[10px] font-bold shrink-0 bg-black/5 dark:bg-white/10">
-                        {idx + 1}
-                      </span>
+                      <span className="tabular-nums font-semibold opacity-70">{idx + 1}</span>
                       <span className="truncate max-w-[130px]">{item.name}</span>
-                      {isResting ? (
-                        <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold shrink-0 ml-0.5">
-                          輪空 ✓
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-muted-foreground/60 shrink-0">
-                          出賽
-                        </span>
-                      )}
+                      <span className={cn("text-xs shrink-0", isResting ? "font-semibold" : "text-muted-foreground")}>
+                        {isResting ? "輪空" : "出賽"}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {firstRoundRestPlanIds.length === 0
                   ? `* 未選取時，系統將自動指定後續 ${maxRestCount} 關輪休。`
                   : firstRoundRestPlanIds.length < maxRestCount
-                  ? `* 尚可指定 ${maxRestCount - firstRoundRestPlanIds.length} 關，未指定名額由系統自動指派。`
-                  : `* 已選滿 ${maxRestCount} 關，第一輪由上述標記關卡輪空休息。`}
+                    ? `* 尚可指定 ${maxRestCount - firstRoundRestPlanIds.length} 關，未指定名額由系統自動指派。`
+                    : `* 已選滿 ${maxRestCount} 關，第一輪由上述標記關卡輪空休息。`}
               </p>
             </div>
           ) : (
-            <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2 flex items-center justify-between text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <Coffee className="w-3.5 h-3.5 text-muted-foreground/70" />
+            <div className="rounded-2xl bg-surface-container-high/60 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Coffee className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 第一輪輪空：所有關卡全開出賽（{teamCount} 隊同時對抗）
               </span>
-              <span className="architectural-tag text-[9px]">全開運作</span>
+              <span className="text-xs font-medium text-foreground whitespace-nowrap shrink-0">全開運作</span>
             </div>
           )}
 
           {/* ── Stations Checklist ── */}
           <div className="space-y-2">
             {stationItems.length === 0 ? (
-              <div className="p-6 text-center border border-dashed border-border rounded-lg">
+              <div className="p-6 text-center rounded-2xl bg-surface-container-high/60">
                 <p className="text-xs text-muted-foreground">此分類無活動教案</p>
               </div>
             ) : (
@@ -434,39 +429,37 @@ export function SmartRotationWizardModal({
                   <div
                     key={item.planId}
                     className={cn(
-                      "rounded-xl border transition-all duration-150",
+                      "rounded-2xl p-3.5 transition-opacity duration-150 motion-reduce:transition-none",
                       item.checked
-                        ? "studio-sheet shadow-2xs p-3"
-                        : "opacity-40 border-border/50 p-3"
+                        ? "bg-surface-container-high"
+                        : "opacity-45 bg-surface-container-high/50",
                     )}
                   >
-                    {/* Row: checkbox + name */}
                     <div className="flex items-center gap-2.5">
                       <Checkbox
                         id={`s-${item.planId}`}
                         checked={item.checked}
                         onCheckedChange={() => handleToggleCheck(idx)}
-                        className="rounded-md data-[state=checked]:bg-primary data-[state=checked]:border-primary"
+                        className="rounded-md data-[state=checked]:bg-tonal-primary data-[state=checked]:border-tonal-primary"
                       />
                       <label htmlFor={`s-${item.planId}`} className="text-xs font-semibold text-foreground cursor-pointer truncate flex-1">
                         {item.name}
                       </label>
                       {item.checked && firstRoundRestPlanIds.includes(item.planId) && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 architectural-tag normal-case tracking-normal font-semibold">
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold">
                           第 1 輪輪空
                         </span>
                       )}
                       {hasChanges && item.checked && (
-                        <span className="text-[9px] text-emerald-600 dark:text-emerald-400 architectural-tag normal-case tracking-normal">已修改</span>
+                        <span className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">已修改</span>
                       )}
                     </div>
 
-                    {/* Editable fields (only when checked) */}
                     {item.checked && (
-                      <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2.5 border-t hairline-divider">
-                        <div className="space-y-0.5">
-                          <span className="text-[9px] text-muted-foreground flex items-center gap-1">
-                            <MapPin className="w-2.5 h-2.5" />地點
+                      <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2.5 border-t border-foreground/[0.08]">
+                        <div className="space-y-1">
+                          <span className="text-xs text-muted-foreground flex items-center gap-1">
+                            <MapPin className="w-3 h-3" aria-hidden="true" />地點
                           </span>
                           <Input
                             data-testid={`rotation-location-${item.planId}`}
@@ -474,36 +467,36 @@ export function SmartRotationWizardModal({
                             onChange={(e) => handleStationFieldChange(idx, "location", e.target.value)}
                             placeholder="地點"
                             className={cn(
-                              "h-7 text-[11px] rounded-lg bg-background border-border",
-                              item.location !== item.originalLocation && "border-emerald-500/50"
+                              "h-8 text-xs rounded-full bg-background border-none px-3",
+                              item.location !== item.originalLocation && "ring-1 ring-emerald-500/60",
                             )}
                           />
                         </div>
-                        <div className="space-y-0.5">
-                          <span className="text-[9px] text-primary flex items-center gap-1">
-                            <User className="w-2.5 h-2.5" />主關主
+                        <div className="space-y-1">
+                          <span className="text-xs text-tonal-primary flex items-center gap-1">
+                            <User className="w-3 h-3" aria-hidden="true" />主關主
                           </span>
                           <Input
                             value={item.lead}
                             onChange={(e) => handleStationFieldChange(idx, "lead", e.target.value)}
                             placeholder="負責人"
                             className={cn(
-                              "h-7 text-[11px] rounded-lg bg-background border-border",
-                              item.lead !== item.originalLead && "border-emerald-500/50"
+                              "h-8 text-xs rounded-full bg-background border-none px-3",
+                              item.lead !== item.originalLead && "ring-1 ring-emerald-500/60",
                             )}
                           />
                         </div>
-                        <div className="space-y-0.5">
-                          <span className="text-[9px] text-muted-foreground flex items-center gap-1">
-                            <UserPlus className="w-2.5 h-2.5" />副關主
+                        <div className="space-y-1">
+                          <span className="text-xs text-muted-foreground flex items-center gap-1">
+                            <UserPlus className="w-3 h-3" aria-hidden="true" />副關主
                           </span>
                           <Input
                             value={item.assistant}
                             onChange={(e) => handleStationFieldChange(idx, "assistant", e.target.value)}
                             placeholder="副手"
                             className={cn(
-                              "h-7 text-[11px] rounded-lg bg-background border-border",
-                              item.assistant !== item.originalAssistant && "border-emerald-500/50"
+                              "h-8 text-xs rounded-full bg-background border-none px-3",
+                              item.assistant !== item.originalAssistant && "ring-1 ring-emerald-500/60",
                             )}
                           />
                         </div>
@@ -517,23 +510,27 @@ export function SmartRotationWizardModal({
         </div>
 
         {/* ── Footer ── */}
-        <div className="border-t hairline-divider" />
-        <div className="px-5 py-3 flex items-center justify-end gap-2">
-          <Button
-            type="button" variant="ghost" onClick={onClose} disabled={isSubmitting}
-            className="rounded-md text-xs h-8 px-4"
+        <div className="border-t border-foreground/[0.08]" />
+        <div className="px-6 py-3.5 flex items-center justify-end gap-2">
+          <TonalPillButton
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            disabled={isSubmitting}
           >
             取消
-          </Button>
-          <Button
+          </TonalPillButton>
+          <TonalPillButton
             data-testid="rotation-generate"
-            type="button" onClick={handleGenerate}
+            variant="primary"
+            size="sm"
+            onClick={handleGenerate}
             disabled={isSubmitting || checkedCount === 0}
-            className="rounded-md text-xs font-medium h-8 px-5 bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 btn-tactile cursor-pointer"
+            className="px-5"
           >
-            <Zap className="w-3 h-3" />
-            {isSubmitting ? "生成中..." : "生成"}
-          </Button>
+            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isSubmitting ? "生成中..." : "生成"}</span>
+          </TonalPillButton>
         </div>
       </DialogContent>
     </Dialog>

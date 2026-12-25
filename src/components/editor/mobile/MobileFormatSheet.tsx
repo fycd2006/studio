@@ -232,7 +232,7 @@ export function MobileFormatSheet({
                 >
                   <Minus className="h-4 w-4" />
                 </button>
-                <span className="min-w-8 text-center font-mono text-sm font-semibold tabular-nums">
+                <span className="min-w-8 text-center text-sm font-semibold tabular-nums">
                   {currentSize}
                 </span>
                 <button

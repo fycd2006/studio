@@ -105,7 +105,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
           aria-label="安裝崇德營隊工作室 App"
           className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[65] md:inset-x-auto md:bottom-24 md:right-6 md:w-[380px]"
         >
-          <div className="rounded-2xl border border-stone-200/80 bg-white/95 p-4 shadow-[0_16px_40px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95 dark:shadow-[0_16px_40px_rgba(0,0,0,0.5)]">
+          <div className="rounded-[28px] border border-foreground/[0.08] bg-[#FAF8F5]/95 p-4 shadow-[0_16px_40px_rgba(0,0,0,0.14)] backdrop-blur-xl dark:bg-[#161B1E]/95 dark:shadow-[0_16px_40px_rgba(0,0,0,0.5)]">
             <div className="flex items-start gap-3">
               <div className="size-11 shrink-0 overflow-hidden rounded-xl border border-stone-200/70 bg-stone-50 dark:border-white/10 dark:bg-white/5">
                 <img
@@ -139,7 +139,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                 {env.isIOS ? (
                   <>
                     <div className="flex items-center gap-2">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 text-[11px] font-semibold tabular-nums text-orange-600 dark:text-orange-400">
                         1
                       </span>
                       <span className="flex flex-wrap items-center gap-1">
@@ -148,7 +148,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 text-[11px] font-semibold tabular-nums text-orange-600 dark:text-orange-400">
                         2
                       </span>
                       <span className="flex flex-wrap items-center gap-1">
@@ -161,13 +161,13 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                 ) : (
                   <>
                     <div className="flex items-center gap-2">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 text-[11px] font-semibold tabular-nums text-orange-600 dark:text-orange-400">
                         1
                       </span>
                       <span>點選瀏覽器右上角「⋮」選單</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-orange-500/15 text-[11px] font-semibold tabular-nums text-orange-600 dark:text-orange-400">
                         2
                       </span>
                       <span>選擇「安裝應用程式」或「加到主畫面」</span>
@@ -193,7 +193,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                   size="sm"
                   disabled={installing}
                   onClick={() => void handleNativeInstall()}
-                  className="h-8 gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3.5 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700"
+                  className="h-8 gap-1.5 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                 >
                   <Download className="size-3.5" aria-hidden="true" />
                   {installing ? "安裝中…" : "立即安裝 App"}
@@ -203,7 +203,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                   type="button"
                   size="sm"
                   onClick={() => (showSteps ? snoozeDismiss() : setShowSteps(true))}
-                  className="h-8 gap-1 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3.5 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700"
+                  className="h-8 gap-1 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                 >
                   {showSteps ? (
                     "我知道了"

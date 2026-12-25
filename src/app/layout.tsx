@@ -7,7 +7,7 @@ import { AppSplash } from '@/components/AppSplash';
 import { FeedbackDiagnostics } from '@/components/FeedbackDiagnostics';
 import { ICON_DIR, startupImages } from '@/lib/app-icons';
 import Script from 'next/script';
-import { Inter, Space_Grotesk, Fira_Code, Fira_Sans } from 'next/font/google';
+import { Inter, Space_Grotesk } from 'next/font/google';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -19,19 +19,6 @@ const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
   display: 'swap',
   variable: '--font-space-grotesk',
-});
-
-const firaCode = Fira_Code({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-fira-code',
-});
-
-const firaSans = Fira_Sans({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  display: 'swap',
-  variable: '--font-fira-sans',
 });
 
 export const metadata: Metadata = {
@@ -70,7 +57,7 @@ export default function RootLayout({
  <link key={href} rel="apple-touch-startup-image" href={href} media={media} />
  ))}
  </head>
- <body className={`${inter.variable} ${spaceGrotesk.variable} ${firaCode.variable} ${firaSans.variable} font-body antialiased`} suppressHydrationWarning>
+ <body className={`${inter.variable} ${spaceGrotesk.variable} font-body antialiased`} suppressHydrationWarning>
  <AppSplash />
  <ThemeProvider>
  <FeedbackDiagnostics />

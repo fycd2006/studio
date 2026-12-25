@@ -20,7 +20,7 @@ const PROBLEMS: Record<PlanLinkProblem, { icon: typeof Lock; title: string; desc
   offline: { icon: WifiOff, title: "目前連不上網路", description: "這台裝置還沒存過這份教案，連上網路後就能打開。" },
 };
 
-const ACTION_CLASS = "inline-flex items-center gap-2 min-h-11 px-5 py-2.5 rounded-md text-xs font-mono font-medium uppercase tracking-wider text-foreground bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/10 border border-stone-200/90 dark:border-white/15 transition-all shadow-xs cursor-pointer";
+const ACTION_CLASS = "inline-flex items-center gap-2 min-h-11 px-5 py-2.5 rounded-full text-sm font-medium text-foreground bg-surface-container hover:bg-surface-container-high transition-colors cursor-pointer";
 
 export default function PlanEditorPage() {
  const { id } = useParams() as { id: string };

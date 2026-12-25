@@ -459,7 +459,7 @@ function O2RichEditorImpl({
     <div ref={containerRef} className="w-full space-y-1.5 text-left">
       {label && (
         <div className="flex items-center px-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-stone-500 dark:text-slate-400">
+          <label className="text-xs font-medium text-stone-500 dark:text-slate-400">
             {label}
           </label>
         </div>
@@ -468,7 +468,7 @@ function O2RichEditorImpl({
       <div
         style={{ "--editor-min-height": minHeight } as React.CSSProperties}
         className={cn(
-          "group relative overflow-visible rounded-xl border transition-all duration-150",
+          "group relative overflow-visible rounded-xl border transition-colors duration-150",
           readOnly
             ? "border-transparent bg-transparent"
             : isFocused

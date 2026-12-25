@@ -1,6 +1,6 @@
-"use client"
+"use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/auth-context";
@@ -9,58 +9,79 @@ import { usePlans } from "@/hooks/use-plans";
 import { useTheme } from "next-themes";
 import { useTranslation } from "@/lib/i18n-context";
 import {
-  Moon,
-  Sun,
   User,
   Layout,
   LogOut,
   ShieldAlert,
-  Globe,
+  SlidersHorizontal,
   Clock,
   MessageSquareWarning,
+  ChevronRight,
+  ArrowLeft,
+  Check,
   X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { Button } from "@/components/ui/button";
+import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import { cn } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
 import { useSearchParams } from "next/navigation";
 import { MemberSettings } from "@/components/MemberSettings";
 import type { VersionHistoryEntry } from "@/data/version-history";
 
 const WorkspaceSettings = dynamic(
   () => import("@/components/WorkspaceSettings").then((mod) => mod.WorkspaceSettings),
-  { ssr: false }
+  { ssr: false },
 );
 const VersionReleaseNotes = dynamic(
   () => import("@/components/VersionReleaseNotes").then((mod) => mod.VersionReleaseNotes),
-  { ssr: false }
+  { ssr: false },
 );
 const FeedbackSettings = dynamic(
   () => import("@/components/FeedbackSettings").then((mod) => mod.FeedbackSettings),
-  { ssr: false }
+  { ssr: false },
 );
 
+type SettingsSectionId = "account" | "workspace" | "preferences" | "feedback";
+
+// Mount ONLY desktop rail OR mobile master/detail so data-testid="settings-tab-*" stays unique.
+const desktopMq = "(min-width: 768px)";
+function subscribeDesktop(listener: () => void) {
+  const query = window.matchMedia(desktopMq);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
+const getIsDesktop = () => window.matchMedia(desktopMq).matches;
+function useDesktopSettings() {
+  return useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
+}
+
 export default function SettingsPage() {
-  const { role, logout, memberNicknames, nicknameIndex } = useAuth();
-  const {
-    camps, activeCampId, deleteCamp,
-    plans, tables
-  } = usePlans();
+  const isDesktop = useDesktopSettings();
+  const { role, member, logout, memberNicknames, nicknameIndex } = useAuth();
+  const { camps, activeCampId, deleteCamp, plans, tables } = usePlans();
   const { theme, setTheme } = useTheme();
   const { language, setLanguage, t } = useTranslation();
   const { toast } = useToast();
   const searchParams = useSearchParams();
 
-
-  const [isDeleting, setIsDeleting] = useState<boolean | "downloading">(false);
+  const [activeTab, setActiveTab] = useState<SettingsSectionId>("account");
+  const [mobileDetail, setMobileDetail] = useState<SettingsSectionId | null>(null);
   const [isAddingProject, setIsAddingProject] = useState(false);
-  const [deleteInput, setDeleteInput] = useState("");
 
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
   const [versionHistory, setVersionHistory] = useState<VersionHistoryEntry[]>([]);
-  const [currentVersion, setCurrentVersion] = useState(process.env.NEXT_PUBLIC_APP_VERSION || "dev");
-  const [activeTab, setActiveTab] = useState<"account" | "workspace" | "preferences" | "versions" | "feedback" | "danger">("account");
+  const [currentVersion, setCurrentVersion] = useState(
+    process.env.NEXT_PUBLIC_APP_VERSION || "dev",
+  );
+
+  const [isDangerModalOpen, setIsDangerModalOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState<false | "downloading">(false);
+  const [deleteInput, setDeleteInput] = useState("");
+
+  const activeCamp = camps.find((c) => c.id === activeCampId);
+  const isAdmin = role === "admin";
+  const displayName = member?.nickname || (isAdmin ? "管理員" : "組員");
+  const avatarInitials = (displayName || "?").trim().slice(0, 1).toUpperCase();
 
   useEffect(() => {
     if (!isVersionHistoryOpen || versionHistory.length > 0) return;
@@ -73,16 +94,19 @@ export default function SettingsPage() {
     };
   }, [isVersionHistoryOpen, versionHistory.length]);
 
-  const activeCamp = camps.find(c => c.id === activeCampId);
-  const isAdmin = role === 'admin';
-
   useEffect(() => {
-    const tab = searchParams.get('tab');
-    if (tab === 'account' || tab === 'workspace' || tab === 'preferences' || tab === 'versions' || tab === 'feedback' || (tab === 'danger' && isAdmin)) {
+    const tab = searchParams.get("tab");
+    if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
       setActiveTab(tab);
+      setMobileDetail(tab);
+    } else if (tab === "versions") {
+      setIsVersionHistoryOpen(true);
+    } else if (tab === "danger" && isAdmin) {
+      setIsDangerModalOpen(true);
     }
-    if (searchParams.get('createProject') === '1' && isAdmin) {
+    if (searchParams.get("createProject") === "1" && isAdmin) {
       setActiveTab("workspace");
+      setMobileDetail("workspace");
       setIsAddingProject(true);
     }
   }, [searchParams, isAdmin]);
@@ -90,325 +114,457 @@ export default function SettingsPage() {
   useEffect(() => {
     const readCurrentVersion = async () => {
       try {
-        const res = await fetch('/api/version', { cache: 'no-store' });
+        const res = await fetch("/api/version", { cache: "no-store" });
         if (!res.ok) return;
-        const contentLength = res.headers.get('content-length');
-        if (contentLength === '0') return;
+        const contentLength = res.headers.get("content-length");
+        if (contentLength === "0") return;
         const data = await res.json();
-        const version = String(data?.version || '').trim();
+        const version = String(data?.version || "").trim();
         if (version) setCurrentVersion(version);
       } catch {
         // Keep env fallback when version endpoint is unavailable.
       }
     };
-
-    readCurrentVersion();
+    void readCurrentVersion();
   }, []);
 
-  const tabItems = [
-    { key: "account" as const, label: t('TAB_ACCOUNT'), icon: User },
-    { key: "workspace" as const, label: t('TAB_WORKSPACE'), icon: Layout },
-    { key: "preferences" as const, label: t('TAB_PREFERENCES'), icon: Globe },
-    { key: "versions" as const, label: t('TAB_VERSIONS'), icon: Clock },
-    { key: "feedback" as const, label: language === 'zh' ? "問題回報" : "Feedback", icon: MessageSquareWarning },
-    ...(isAdmin ? [{ key: "danger" as const, label: t('TAB_DANGER'), icon: ShieldAlert }] : []),
+  useEffect(() => {
+    if (!isVersionHistoryOpen && !isDangerModalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsVersionHistoryOpen(false);
+        if (!isDeleting) {
+          setIsDangerModalOpen(false);
+          setDeleteInput("");
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isVersionHistoryOpen, isDangerModalOpen, isDeleting]);
+
+  const sections: Array<{
+    key: SettingsSectionId;
+    label: string;
+    icon: typeof User;
+    summary: string;
+  }> = [
+    {
+      key: "account",
+      label: t("TAB_ACCOUNT"),
+      icon: User,
+      summary: member?.nickname || "",
+    },
+    {
+      key: "workspace",
+      label: t("TAB_WORKSPACE"),
+      icon: Layout,
+      summary: activeCamp?.name || "",
+    },
+    {
+      key: "preferences",
+      label: t("TAB_PREFERENCES"),
+      icon: SlidersHorizontal,
+      summary: `${theme === "dark" ? t("DARK_MODE") : t("LIGHT_MODE")} · ${language === "zh" ? "中文" : "EN"}`,
+    },
+    {
+      key: "feedback",
+      label: language === "zh" ? "問題回報" : "Feedback",
+      icon: MessageSquareWarning,
+      summary: "",
+    },
   ];
 
-  return (
-    <div className="bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors font-sans selection:bg-orange-500/20 min-h-screen">
-      <div className="max-w-5xl mx-auto pt-24 sm:pt-28 pb-12 sm:pb-20 px-4 sm:px-6 md:px-8">
-        
-        {/* ── PAGE TITLE ──────────────────── */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8 sm:mb-12 pb-6 border-b border-stone-200/80 dark:border-white/10">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="architectural-tag">
-                // SYSTEM GOVERNANCE //
-              </span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
-              {t('SETTINGS_TITLE')}
-            </h1>
-            <p className="text-xs font-mono text-fg-muted uppercase tracking-widest mt-1">
-              Configuration // Workspace // Protocol Security
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={logout}
-            className="self-start sm:self-center h-10 px-4 rounded-lg text-stone-500 dark:text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 border border-stone-200/80 dark:border-white/10 hover:border-rose-500/30 transition-all font-mono text-xs gap-2"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>登出系統</span>
-          </Button>
-        </div>
+  const handleConfirmDeleteProject = async () => {
+    if (!activeCampId || deleteInput !== "delete" || isDeleting === "downloading") return;
+    setIsDeleting("downloading");
+    toast({
+      title: language === "zh" ? "備份中" : "Backing up",
+      description:
+        language === "zh"
+          ? "正在打包所有教案 (Word) 與清單 (Excel) 為 ZIP..."
+          : "Packaging files...",
+    });
+    try {
+      const { exportProjectBackupZip } = await import("@/lib/export-excel");
+      await exportProjectBackupZip(
+        activeCampId,
+        activeCamp?.name || "Project",
+        camps,
+        plans.map((plan) => withPersonnelNames(plan, memberNicknames, nicknameIndex)),
+        tables,
+      );
+      toast({
+        title: language === "zh" ? "備份完成" : "Backup completed",
+        description:
+          language === "zh"
+            ? "ZIP 備份已下載，即將刪除專案。"
+            : "ZIP downloaded. Deleting...",
+      });
+    } catch (e) {
+      console.error("Backup failed", e);
+    }
+    deleteCamp(activeCampId);
+    setIsDeleting(false);
+    setIsDangerModalOpen(false);
+    setDeleteInput("");
+  };
 
-        {/* ── SEGMENTED TAB SELECTOR ─────── */}
-        <div className="mb-10 p-1.5 rounded-xl bg-white/70 dark:bg-white/[0.02] border border-stone-200/80 dark:border-white/10 backdrop-blur-md shadow-xs">
-          <div className={cn("grid grid-cols-2 sm:grid-cols-3 gap-1.5", isAdmin ? "lg:grid-cols-6" : "lg:grid-cols-5")}>
-            {tabItems.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.key;
-              const isDanger = tab.key === 'danger';
-              return (
-                <button
-                  key={tab.key}
-                  data-testid={`settings-tab-${tab.key}`}
-                  onClick={() => setActiveTab(tab.key)}
-                  className={cn(
-                    "flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-left transition-all duration-200 cursor-pointer border text-xs font-mono",
-                    isActive
-                      ? isDanger
-                        ? "bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400 font-medium shadow-xs"
-                        : "bg-white dark:bg-white/10 border-stone-200/90 dark:border-white/20 text-orange-600 dark:text-orange-400 font-medium shadow-xs"
-                      : "bg-transparent border-transparent text-fg-muted hover:text-foreground hover:bg-stone-100/60 dark:hover:bg-white/5"
-                  )}
+  const renderSectionContent = (sectionKey: SettingsSectionId) => {
+    if (sectionKey === "account") {
+      return <MemberSettings />;
+    }
+    if (sectionKey === "workspace") {
+      return (
+        <WorkspaceSettings
+          initialAddingProject={isAddingProject}
+          onAddingProjectHandled={() => setIsAddingProject(false)}
+        />
+      );
+    }
+    if (sectionKey === "preferences") {
+      return (
+        <TonalCard className="divide-y divide-foreground/[0.08] overflow-hidden">
+          <div className="space-y-3.5 px-5 py-5 sm:px-6">
+            <span className="block text-sm font-medium text-foreground">{t("THEME_MODE")}</span>
+            <div className="grid grid-cols-2 gap-3.5">
+              <button
+                type="button"
+                onClick={() => setTheme("light")}
+                aria-pressed={theme !== "dark"}
+                className={cn(
+                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-[box-shadow,transform,background-color] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  theme !== "dark"
+                    ? "ring-2 ring-tonal-primary"
+                    : "ring-1 ring-foreground/[0.08] hover:bg-surface-container",
+                )}
+              >
+                <div
+                  aria-hidden="true"
+                  className="mb-2.5 flex h-[86px] flex-col justify-between overflow-hidden rounded-xl bg-[#F6F2EB] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] ring-1 ring-[#251E19]/[0.06]"
                 >
-                  <Icon className={cn("w-4 h-4 shrink-0", isActive ? (isDanger ? "text-rose-500" : "text-orange-500") : "text-stone-400 dark:text-stone-500")} />
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ── TAB CONTENTS ───────────────── */}
-        <div className="space-y-10">
-          
-          {/* TAB: ACCOUNT */}
-          {activeTab === "account" && (
-            <section className="space-y-6">
-              <div className="flex items-center gap-2">
-                <span className="architectural-tag">01</span>
-                <h2 className="text-sm font-mono uppercase tracking-widest text-foreground font-medium flex items-center gap-2">
-                  <User className="w-4 h-4 text-orange-500" />
-                  {t('IDENTITY_GOVERNANCE')}
-                </h2>
-              </div>
-              <MemberSettings />
-            </section>
-          )}
-
-          {/* TAB: WORKSPACE */}
-          {activeTab === "workspace" && (
-            <WorkspaceSettings
-              initialAddingProject={isAddingProject}
-              onAddingProjectHandled={() => setIsAddingProject(false)}
-            />
-          )}
-
-          {/* TAB: PREFERENCES */}
-          {activeTab === "preferences" && (
-            <section className="space-y-6">
-              <div className="flex items-center gap-2">
-                <span className="architectural-tag">01</span>
-                <h2 className="text-sm font-mono uppercase tracking-widest text-foreground font-medium flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-orange-500" />
-                  {t('PREFERENCES_TITLE')}
-                </h2>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Theme Switcher */}
-                <div className="bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl p-6 sm:p-8 flex items-center justify-between">
-                  <div>
-                    <h4 className="font-normal text-base text-foreground mb-1">{t('THEME_MODE')}</h4>
-                    <p className="text-xs font-mono text-fg-muted">Appearance / Visual Scheme</p>
+                  <div className="flex items-center justify-between">
+                    <span className="h-2 w-10 rounded-full bg-[#251E19]/20" />
+                    <span className="h-2.5 w-6 rounded-full bg-[#C2410C]" />
                   </div>
-                  <div className="flex bg-stone-100 dark:bg-white/5 p-1 rounded-xl border border-stone-200/60 dark:border-white/5">
-                    <button
-                      onClick={() => setTheme('light')}
-                      className={cn(
-                        "p-2 rounded-lg transition-all cursor-pointer",
-                        theme === 'light'
-                          ? "bg-white dark:bg-white/10 text-orange-600 dark:text-orange-400 shadow-xs"
-                          : "text-stone-400 hover:text-foreground"
-                      )}
-                      title="Light Mode"
-                    >
-                      <Sun className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => setTheme('dark')}
-                      className={cn(
-                        "p-2 rounded-lg transition-all cursor-pointer",
-                        theme === 'dark'
-                          ? "bg-white dark:bg-white/10 text-orange-600 dark:text-orange-400 shadow-xs"
-                          : "text-stone-400 hover:text-foreground"
-                      )}
-                      title="Dark Mode"
-                    >
-                      <Moon className="w-4 h-4" />
-                    </button>
+                  <div className="space-y-1.5 rounded-lg bg-white p-2 shadow-[0_1px_3px_rgba(37,30,25,0.08)]">
+                    <div className="h-1.5 w-3/4 rounded-full bg-[#251E19]/20" />
+                    <div className="h-px w-full bg-[#251E19]/10" />
+                    <div className="h-1.5 w-1/2 rounded-full bg-[#251E19]/15" />
                   </div>
                 </div>
-
-                {/* Language Switcher */}
-                <div className="bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl p-6 sm:p-8 flex items-center justify-between">
-                  <div>
-                    <h4 className="font-normal text-base text-foreground mb-1">{t('LANGUAGE_SWITCH')}</h4>
-                    <p className="text-xs font-mono text-fg-muted">Locale / Internationalization</p>
-                  </div>
-                  <div className="flex bg-stone-100 dark:bg-white/5 p-1 rounded-xl border border-stone-200/60 dark:border-white/5 font-mono text-xs">
-                    <button
-                      onClick={() => setLanguage('zh')}
-                      className={cn(
-                        "px-4 py-1.5 rounded-lg transition-all cursor-pointer",
-                        language === 'zh'
-                          ? "bg-white dark:bg-white/10 text-orange-600 dark:text-orange-400 shadow-xs font-medium"
-                          : "text-stone-400 hover:text-foreground"
-                      )}
-                    >
-                      中文
-                    </button>
-                    <button
-                      onClick={() => setLanguage('en')}
-                      className={cn(
-                        "px-4 py-1.5 rounded-lg transition-all cursor-pointer",
-                        language === 'en'
-                          ? "bg-white dark:bg-white/10 text-orange-600 dark:text-orange-400 shadow-xs font-medium"
-                          : "text-stone-400 hover:text-foreground"
-                      )}
-                    >
-                      EN
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* TAB: VERSIONS */}
-          {activeTab === "feedback" && <FeedbackSettings isAdmin={isAdmin} />}
-
-          {activeTab === "versions" && (
-            <section className="space-y-6">
-              <div className="flex items-center gap-2">
-                <span className="architectural-tag">01</span>
-                <h2 className="text-sm font-mono uppercase tracking-widest text-foreground font-medium flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-orange-500" />
-                  {language === 'zh' ? '版本規格資訊' : 'Version Specification'}
-                </h2>
-              </div>
-              <div className="bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 rounded-xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
-                <div>
-                  <p className="text-xs font-mono uppercase tracking-widest text-fg-muted mb-1.5">
-                    {language === 'zh' ? '目前執行版本' : 'Active Deployment Version'}
-                  </p>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xl sm:text-2xl text-foreground font-normal">
-                      v{currentVersion}
-                    </span>
-                    <span className="font-mono text-[10px] px-2.5 py-0.5 rounded-sm bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                      LIVE PRODUCTION
-                    </span>
-                  </div>
-                </div>
-                <Button
-                  onClick={() => setIsVersionHistoryOpen(true)}
-                  variant="outline"
-                  className="h-10 px-6 rounded-md font-mono text-xs uppercase tracking-wider border-stone-200/80 dark:border-white/10 hover:border-orange-500/40 text-foreground transition-all"
-                >
-                  {language === 'zh' ? '檢視版本歷程時間軸' : 'View Release Timeline'}
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {/* TAB: DANGER ZONE */}
-          {activeTab === "danger" && isAdmin && (
-            <section className="space-y-6">
-              <div className="flex items-center gap-2">
-                <span className="architectural-tag border-rose-500/30 text-rose-600 dark:text-rose-400 bg-rose-500/10">CAUTION</span>
-                <h2 className="text-sm font-mono uppercase tracking-widest text-rose-600 dark:text-rose-400 font-medium flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4" />
-                  {t('DANGER_ZONE')}
-                </h2>
-              </div>
-              <div className="bg-rose-500/[0.04] border border-rose-500/25 rounded-xl p-6 sm:p-8">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                  <div className="space-y-2 max-w-xl">
-                    <h4 className="font-normal text-lg text-rose-700 dark:text-rose-400">
-                      {language === 'zh' ? '刪除當前專案目錄' : 'Delete Current Project Directory'}
-                    </h4>
-                    <p className="text-xs font-mono text-rose-600/80 dark:text-rose-400/80 leading-relaxed">
-                      {language === 'zh' ? '此操作將永久刪除「' : 'This action will permanently delete all data for "'}
-                      <span className="font-bold underline">{activeCamp?.name || '當前專案'}</span>
-                      {language === 'zh' ? '」的所有教案、表格及活動資料。刪除前系統將自動下載完整備份。' : '". Backups will be auto-generated before removal.'}
-                    </p>
-                  </div>
-                  <Button
-                    variant="destructive"
-                    onClick={() => setIsDeleting(true)}
-                    className="font-mono text-xs uppercase tracking-wider h-11 px-6 rounded-lg bg-rose-600 hover:bg-rose-700 shadow-lg shadow-rose-500/25 shrink-0"
+                <div className="flex items-center justify-between px-1 pb-0.5">
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      theme !== "dark" ? "font-semibold text-foreground" : "text-fg-secondary",
+                    )}
                   >
-                    Delete Project
-                  </Button>
-                </div>
-
-                <AnimatePresence>
-                  {isDeleting && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="mt-8 pt-6 border-t border-rose-500/20"
-                    >
-                      <div className="space-y-4 max-w-md">
-                        <label className="block text-xs font-mono uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                          Type <span className="font-bold underline">delete</span> to confirm
-                        </label>
-                        <div className="flex gap-3">
-                          <Input
-                            type="text"
-                            value={deleteInput}
-                            onChange={(e) => setDeleteInput(e.target.value)}
-                            placeholder="delete"
-                            className="bg-white dark:bg-black/30 border-rose-500/40 font-mono text-xs rounded-lg"
-                          />
-                          <Button
-                            variant="destructive"
-                            disabled={deleteInput !== "delete" || isDeleting === "downloading"}
-                            onClick={async () => {
-                              if (activeCampId) {
-                                setIsDeleting("downloading");
-                                toast({ title: language === 'zh' ? '備份中' : 'Backing up', description: language === 'zh' ? '正在打包所有教案 (Word) 與清單 (Excel) 為 ZIP...' : 'Packaging files...' });
-                                try {
-                                  const { exportProjectBackupZip } = await import("@/lib/export-excel");
-                                  await exportProjectBackupZip(activeCampId, activeCamp?.name || 'Project', camps, plans.map(plan => withPersonnelNames(plan, memberNicknames, nicknameIndex)), tables);
-                                  toast({ title: language === 'zh' ? '備份完成' : 'Backup completed', description: language === 'zh' ? 'ZIP 備份已下載，即將刪除專案。' : 'ZIP downloaded. Deleting...' });
-                                } catch (e) {
-                                  console.error("Backup failed", e);
-                                }
-                                deleteCamp(activeCampId);
-                                setIsDeleting(false);
-                                setDeleteInput("");
-                              }
-                            }}
-                            className="font-mono text-xs rounded-lg shrink-0"
-                          >
-                            {isDeleting === "downloading" ? "Archiving..." : "Confirm"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            className="font-mono text-xs rounded-lg"
-                            onClick={() => { setIsDeleting(false); setDeleteInput(""); }}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
-                      </div>
-                    </motion.div>
+                    {t("LIGHT_MODE")}
+                  </span>
+                  {theme !== "dark" && (
+                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-tonal-primary text-tonal-on-primary">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
+                    </span>
                   )}
-                </AnimatePresence>
-              </div>
-            </section>
-          )}
+                </div>
+              </button>
 
-        </div>
+              <button
+                type="button"
+                onClick={() => setTheme("dark")}
+                aria-pressed={theme === "dark"}
+                className={cn(
+                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-[box-shadow,transform,background-color] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  theme === "dark"
+                    ? "ring-2 ring-tonal-primary"
+                    : "ring-1 ring-foreground/[0.08] hover:bg-surface-container",
+                )}
+              >
+                <div
+                  aria-hidden="true"
+                  className="mb-2.5 flex h-[86px] flex-col justify-between overflow-hidden rounded-xl bg-[#0B1012] p-2.5 ring-1 ring-white/[0.08]"
+                  style={{
+                    backgroundImage:
+                      "radial-gradient(ellipse 85% 65% at 50% -10%, rgba(255,181,138,0.2), transparent 72%)",
+                  }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="h-2 w-10 rounded-full bg-white/25" />
+                    <span className="h-2.5 w-6 rounded-full bg-[#FFB58A]" />
+                  </div>
+                  <div className="space-y-1.5 rounded-lg border-t border-white/15 bg-[#161B1E] p-2 shadow-[0_6px_14px_rgba(0,0,0,0.45)]">
+                    <div className="h-1.5 w-3/4 rounded-full bg-white/25" />
+                    <div className="h-px w-full bg-white/10" />
+                    <div className="h-1.5 w-1/2 rounded-full bg-white/15" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between px-1 pb-0.5">
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      theme === "dark" ? "font-semibold text-foreground" : "text-fg-secondary",
+                    )}
+                  >
+                    {t("DARK_MODE")}
+                  </span>
+                  {theme === "dark" && (
+                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-tonal-primary text-tonal-on-primary">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
+            <span className="text-sm font-medium text-foreground">{t("LANGUAGE_SWITCH")}</span>
+            <div className="inline-flex shrink-0 rounded-full bg-surface-container-high p-1">
+              <button
+                type="button"
+                onClick={() => setLanguage("zh")}
+                aria-pressed={language === "zh"}
+                className={cn(
+                  "h-8 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors",
+                  language === "zh"
+                    ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                    : "text-fg-secondary hover:text-foreground",
+                )}
+              >
+                中文
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage("en")}
+                aria-pressed={language === "en"}
+                className={cn(
+                  "h-8 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors",
+                  language === "en"
+                    ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                    : "text-fg-secondary hover:text-foreground",
+                )}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+        </TonalCard>
+      );
+    }
+    return <FeedbackSettings isAdmin={isAdmin} />;
+  };
+
+  const activeSectionMeta = sections.find((s) => s.key === activeTab) || sections[0];
+  const mobileSectionMeta = sections.find((s) => s.key === mobileDetail) || sections[0];
+
+  return (
+    <div className="min-h-screen bg-background font-sans text-foreground transition-colors selection:bg-tonal-primary/20">
+      <div className="mx-auto max-w-[1040px] px-4 pb-28 pt-20 sm:px-6 md:px-8 md:pt-24">
+        {isDesktop ? (
+          /* ── DESKTOP: Sticky Left Rail + Focused Content Pane ── */
+          <div className="grid grid-cols-[216px_minmax(0,1fr)] items-start gap-8">
+            <aside className="sticky top-24 space-y-4">
+              <div className="flex items-center gap-3 border-b border-foreground/[0.08] px-2 pb-3">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tonal-primary-soft text-xs font-semibold text-tonal-on-primary-soft">
+                  {avatarInitials}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-foreground">{displayName}</div>
+                  <div className="text-xs text-muted-foreground">{isAdmin ? "管理員" : "組員"}</div>
+                </div>
+              </div>
+
+              <nav className="space-y-1" aria-label={t("SETTINGS_PANEL")}>
+                {sections.map((section) => {
+                  const Icon = section.icon;
+                  const isActive = activeTab === section.key;
+                  return (
+                    <button
+                      key={section.key}
+                      type="button"
+                      data-testid={`settings-tab-${section.key}`}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => setActiveTab(section.key)}
+                      className={cn(
+                        "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors",
+                        isActive
+                          ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                          : "font-medium text-muted-foreground hover:bg-surface-container hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{section.label}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  data-testid="settings-tab-versions"
+                  onClick={() => setIsVersionHistoryOpen(true)}
+                  className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-container hover:text-foreground"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{t("TAB_VERSIONS")}</span>
+                  </span>
+                  <span className="text-xs tabular-nums opacity-80">v{currentVersion}</span>
+                </button>
+              </nav>
+
+              <div className="space-y-1 border-t border-foreground/[0.08] pt-3">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    data-testid="settings-tab-danger"
+                    onClick={() => {
+                      setDeleteInput("");
+                      setIsDangerModalOpen(true);
+                    }}
+                    className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-tonal-alert transition-colors hover:bg-tonal-alert-soft/60"
+                  >
+                    <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{t("TAB_DANGER")}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-container hover:text-foreground"
+                >
+                  <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>登出系統</span>
+                </button>
+              </div>
+            </aside>
+
+            <div className="min-w-0 space-y-5">
+              <h1 className="font-headline text-[24px] font-bold tracking-[-0.025em] text-foreground">
+                {activeSectionMeta.label}
+              </h1>
+              {renderSectionContent(activeTab)}
+            </div>
+          </div>
+        ) : mobileDetail ? (
+          /* ── MOBILE: Detail Drill-Down ── */
+          <div className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <TonalPillButton
+                variant="tonal"
+                size="icon"
+                aria-label={t("SETTINGS_TITLE")}
+                className="bg-surface-container hover:bg-surface-container-high"
+                onClick={() => setMobileDetail(null)}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </TonalPillButton>
+              <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-foreground">
+                {mobileSectionMeta.label}
+              </h1>
+            </div>
+            {renderSectionContent(mobileDetail)}
+          </div>
+        ) : (
+          /* ── MOBILE: Master Grouped List ── */
+          <div className="space-y-4">
+            <h1 className="px-1 text-[20px] font-semibold tracking-[-0.015em] text-foreground">
+              {t("SETTINGS_TITLE")}
+            </h1>
+
+            <TonalCard className="divide-y divide-foreground/[0.08] overflow-hidden rounded-[26px]">
+              {sections.map((section) => {
+                const Icon = section.icon;
+                return (
+                  <button
+                    key={section.key}
+                    type="button"
+                    data-testid={`settings-tab-${section.key}`}
+                    onClick={() => {
+                      setActiveTab(section.key);
+                      setMobileDetail(section.key);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-3">
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-foreground">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="truncate text-[15px] font-medium text-foreground">
+                        {section.label}
+                      </span>
+                    </span>
+                    <span className="inline-flex max-w-[46%] shrink-0 items-center gap-1.5 text-muted-foreground">
+                      {section.summary && (
+                        <span className="truncate text-xs tabular-nums">{section.summary}</span>
+                      )}
+                      <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                data-testid="settings-tab-versions"
+                onClick={() => setIsVersionHistoryOpen(true)}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+              >
+                <span className="inline-flex min-w-0 items-center gap-3">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-foreground">
+                    <Clock className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="truncate text-[15px] font-medium text-foreground">
+                    {t("TAB_VERSIONS")}
+                  </span>
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                  <span className="text-xs tabular-nums">v{currentVersion}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </span>
+              </button>
+            </TonalCard>
+
+            {isAdmin && (
+              <TonalCard className="overflow-hidden rounded-[26px]">
+                <button
+                  type="button"
+                  data-testid="settings-tab-danger"
+                  onClick={() => {
+                    setDeleteInput("");
+                    setIsDangerModalOpen(true);
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-3 text-rose-600 dark:text-rose-400">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-tonal-alert-soft text-tonal-on-alert-soft">
+                      <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="text-[15px] font-medium">{t("TAB_DANGER")}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+              </TonalCard>
+            )}
+
+            <TonalCard className="overflow-hidden rounded-[26px]">
+              <button
+                type="button"
+                onClick={logout}
+                className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground"
+              >
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-container-high">
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="text-[15px] font-medium">登出系統</span>
+              </button>
+            </TonalCard>
+          </div>
+        )}
       </div>
 
-      {/* ── VERSION HISTORY MODAL ───────── */}
+      {/* ── VERSION HISTORY MODAL ── */}
       <AnimatePresence>
         {isVersionHistoryOpen && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6">
@@ -416,38 +572,130 @@ export default function SettingsPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-md"
+              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
               onClick={() => setIsVersionHistoryOpen(false)}
             />
             <motion.div
-              initial={{ opacity: 0, y: 20, scale: 0.95 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label={language === "zh" ? "版本歷程時間軸" : "Version History"}
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.95 }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
-              className="relative w-full max-w-3xl flex flex-col max-h-[85vh] overflow-hidden rounded-xl bg-white dark:bg-[#14191C] border border-stone-200/80 dark:border-white/10 shadow-2xl"
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="relative flex max-h-[84vh] w-full max-w-3xl flex-col overflow-hidden rounded-[28px] bg-surface-container shadow-2xl"
             >
-              <div className="px-8 py-6 border-b border-stone-200/80 dark:border-white/10 flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3 border-b border-foreground/[0.08] px-6 py-5">
                 <div>
-                  <span className="architectural-tag mb-1.5 inline-block">
-                    // RELEASE CHRONOLOGY //
-                  </span>
-                  <h3 className="text-xl font-normal text-foreground flex items-center gap-2">
-                    <Clock className="w-5 h-5 text-orange-500" />
-                    {language === 'zh' ? '版本歷程時間軸' : 'Version History'}
+                  <h3 className="text-lg font-semibold text-foreground">
+                    {language === "zh" ? "版本歷程時間軸" : "Version History"}
                   </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                    {language === "zh" ? "目前執行版本" : "Active Deployment Version"} v
+                    {currentVersion}
+                  </p>
                 </div>
-                <Button
-                  variant="ghost"
+                <TonalPillButton
+                  variant="tonal"
                   size="icon"
-                  className="h-9 w-9 rounded-md text-stone-400 hover:text-foreground hover:bg-stone-100 dark:hover:bg-white/5"
+                  aria-label="關閉"
                   onClick={() => setIsVersionHistoryOpen(false)}
                 >
-                  <X className="w-4 h-4" />
-                </Button>
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </TonalPillButton>
               </div>
 
-              <div className="min-h-0 space-y-6 overflow-y-auto p-4 sm:p-6">
-                {versionHistory.map(entry => <VersionReleaseNotes key={entry.id} entry={entry} />)}
+              <div className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
+                {versionHistory.map((entry) => (
+                  <VersionReleaseNotes key={entry.id} entry={entry} />
+                ))}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ── DELETE PROJECT MODAL ── */}
+      <AnimatePresence>
+        {isDangerModalOpen && isAdmin && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+              onClick={() => {
+                if (!isDeleting) {
+                  setIsDangerModalOpen(false);
+                  setDeleteInput("");
+                }
+              }}
+            />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label={language === "zh" ? "刪除當前專案目錄" : "Delete Current Project Directory"}
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="relative w-full max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl"
+            >
+              <div className="space-y-2">
+                <h3 className="text-lg font-semibold text-rose-600 dark:text-rose-400">
+                  {language === "zh" ? "刪除當前專案目錄" : "Delete Current Project Directory"}
+                </h3>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  {language === "zh"
+                    ? "此操作將永久刪除「"
+                    : 'This action will permanently delete all data for "'}
+                  <span className="font-semibold text-foreground">
+                    {activeCamp?.name || "當前專案"}
+                  </span>
+                  {language === "zh"
+                    ? "」的所有教案、表格及活動資料。刪除前系統將自動下載完整備份。"
+                    : '". Backups will be auto-generated before removal.'}
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <label
+                  htmlFor="danger-delete-input"
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  {t("TYPE_DELETE")}
+                </label>
+                <input
+                  id="danger-delete-input"
+                  type="text"
+                  value={deleteInput}
+                  onChange={(e) => setDeleteInput(e.target.value)}
+                  placeholder="delete"
+                  className="h-11 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <TonalPillButton
+                  variant="ghost"
+                  size="md"
+                  disabled={isDeleting === "downloading"}
+                  onClick={() => {
+                    setIsDangerModalOpen(false);
+                    setDeleteInput("");
+                  }}
+                >
+                  {t("CANCEL")}
+                </TonalPillButton>
+                <TonalPillButton
+                  variant="primary"
+                  size="md"
+                  disabled={deleteInput !== "delete" || isDeleting === "downloading"}
+                  onClick={() => void handleConfirmDeleteProject()}
+                  className="bg-tonal-alert text-white hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100"
+                >
+                  {isDeleting === "downloading" ? "備份中..." : t("CONFIRM_PURGE")}
+                </TonalPillButton>
               </div>
             </motion.div>
           </div>

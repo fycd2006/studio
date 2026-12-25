@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth-context";
 import { rotationStop, REST, teamInCell } from "@/lib/rotation-itinerary";
 import { stationAssignees } from "@/lib/rotation-personnel";
 import { cn, stripHtml } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
@@ -75,15 +75,15 @@ export function StationRotationView({
 
       {/* Slim single-row control bar */}
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <div role="group" aria-label="關卡篩選" className="inline-flex rounded-lg bg-stone-900/[0.05] dark:bg-white/[0.06] p-0.5">
+        <div role="group" aria-label="關卡篩選" className="inline-flex rounded-full bg-surface-container p-1 gap-0.5">
           <button
             type="button"
             aria-pressed={!showAll}
             onClick={() => setShowAll(false)}
             className={cn(
-              "h-7 rounded-md px-3 text-xs font-medium transition-all cursor-pointer",
+              "h-8 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer tabular-nums",
               !showAll
-                ? "bg-white dark:bg-[#1E252A] text-foreground shadow-xs"
+                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -94,9 +94,9 @@ export function StationRotationView({
             aria-pressed={showAll}
             onClick={() => setShowAll(true)}
             className={cn(
-              "h-7 rounded-md px-3 text-xs font-medium transition-all cursor-pointer",
+              "h-8 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer tabular-nums",
               showAll
-                ? "bg-white dark:bg-[#1E252A] text-foreground shadow-xs"
+                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -105,15 +105,15 @@ export function StationRotationView({
         </div>
 
         {maxRounds > 0 && (
-          <div className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+          <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <button
               type="button"
               aria-label="上一輪"
               disabled={clampedGlobalRound <= 0}
               onClick={() => setFocusedRound(Math.max(0, clampedGlobalRound - 1))}
-              className="flex size-7 items-center justify-center rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
+              className="flex size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
             >
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
             <span className="px-1.5 tabular-nums">第 {clampedGlobalRound + 1} 輪</span>
             <button
@@ -121,21 +121,21 @@ export function StationRotationView({
               aria-label="下一輪"
               disabled={clampedGlobalRound >= maxRounds - 1}
               onClick={() => setFocusedRound(Math.min(maxRounds - 1, clampedGlobalRound + 1))}
-              className="flex size-7 items-center justify-center rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
+              className="flex size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
             >
-              <ChevronRight className="size-3.5" />
+              <ChevronRight className="size-4" aria-hidden="true" />
             </button>
           </div>
         )}
       </div>
 
       {!schedule.length && (
-        <div
+        <TonalCard
           role="status"
-          className="flex flex-col items-center justify-center gap-3 rounded-xl border-none bg-white dark:bg-[#14191C] shadow-sm px-6 py-12 text-center"
+          className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center"
         >
-          <div className="flex size-10 items-center justify-center rounded-md bg-[#F2EFE9] dark:bg-[#0D1214] text-muted-foreground">
-            <Flag className="size-4" aria-hidden="true" />
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-surface-container-high text-muted-foreground">
+            <Flag className="size-5" aria-hidden="true" />
           </div>
           <p className="text-sm text-muted-foreground">
             {!tables.length
@@ -147,11 +147,11 @@ export function StationRotationView({
                   : "正在載入關主資料…"}
           </p>
           {tables.length > 0 && !showAll && memberDirectoryReady && (
-            <Button type="button" variant="secondary" size="sm" onClick={() => setShowAll(true)} className="rounded-md text-xs">
+            <TonalPillButton variant="tonal" size="sm" onClick={() => setShowAll(true)}>
               切換至全部關卡
-            </Button>
+            </TonalPillButton>
           )}
-        </div>
+        </TonalCard>
       )}
 
       {schedule.map(({ table, stations }) => {
@@ -161,21 +161,22 @@ export function StationRotationView({
         return (
           <div key={table.id} className="space-y-2.5">
             {schedule.length > 1 && (
-              <div className="px-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+              <div className="px-1 text-xs font-medium text-muted-foreground">
                 {table.title || "闖關表"}
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {stations.map(({ station, column, lead, assistant, isLead, isAssistant }) => {
                 const leadNames = lead.map((entry) => (entry.uid && memberNicknames.get(entry.uid)) || entry.name).join("、");
                 const assistantNames = assistant.map((entry) => (entry.uid && memberNicknames.get(entry.uid)) || entry.name).join("、");
                 const roleLabel = isLead && isAssistant ? "主 / 副關主" : isLead ? "主關主" : isAssistant ? "副關主" : null;
 
                 return (
-                  <article
+                  <TonalCard
                     key={station.id}
-                    className="rounded-xl border-none bg-white dark:bg-[#14191C] shadow-sm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_14px_36px_rgba(0,0,0,0.45)] p-5 space-y-3"
+                    as="article"
+                    className="p-5 sm:p-6 space-y-3"
                   >
                     <header className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
@@ -183,13 +184,13 @@ export function StationRotationView({
                           {station.name || "未命名關卡"}
                         </h3>
                         {roleLabel && (
-                          <span className="shrink-0 rounded-sm bg-orange-500/12 dark:bg-orange-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-orange-600 dark:text-orange-400">
+                          <span className="shrink-0 rounded-full bg-tonal-primary-soft px-2.5 py-0.5 text-xs font-semibold text-tonal-on-primary-soft">
                             {roleLabel}
                           </span>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 font-medium text-orange-600 dark:text-orange-400">
+                        <span className="inline-flex items-center gap-1 font-medium text-tonal-primary">
                           <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
                           <span>{stripHtml(station.location) || "未填寫"}</span>
                         </span>
@@ -222,27 +223,24 @@ export function StationRotationView({
                                 aria-pressed={isNow}
                                 onClick={() => setFocusedRound(index)}
                                 className={cn(
-                                  "flex w-full items-center justify-between gap-2 rounded-md px-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                  "flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                                   isNow
-                                    ? "py-2.5 bg-orange-500/[0.06] dark:bg-orange-500/10"
-                                    : "py-2 hover:bg-stone-500/[0.03] dark:hover:bg-white/[0.03]",
+                                    ? "py-2.5 bg-tonal-primary-soft/65"
+                                    : "py-2 hover:bg-surface-container-high/60",
                                 )}
                               >
-                                <div className="flex items-center gap-2 font-mono text-xs shrink-0">
-                                  {isNow && (
-                                    <span className="inline-block size-1.5 rotate-45 bg-orange-500 shrink-0" aria-hidden="true" />
-                                  )}
+                                <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
                                   <span
                                     className={cn(
-                                      isNow ? "font-semibold text-orange-600 dark:text-orange-400" : "text-muted-foreground",
+                                      isNow ? "font-semibold text-tonal-primary" : "text-muted-foreground",
                                     )}
                                   >
                                     R{pad2(index + 1)}
                                   </span>
                                   {isNow ? (
-                                    <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">現在</span>
+                                    <span className="text-xs font-semibold text-tonal-primary">現在</span>
                                   ) : isNext ? (
-                                    <span className="rounded-sm bg-[#F2EFE9] dark:bg-[#0D1214] px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground">
+                                    <span className="rounded-full bg-surface-container-high px-2 py-0.5 text-xs text-muted-foreground">
                                       下一輪
                                     </span>
                                   ) : null}
@@ -268,7 +266,7 @@ export function StationRotationView({
                         })}
                       </ol>
                     )}
-                  </article>
+                  </TonalCard>
                 );
               })}
             </div>

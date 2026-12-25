@@ -13,8 +13,7 @@ export default {
       fontFamily: {
         body: ['var(--font-inter)', 'Inter', 'sans-serif'],
         headline: ['var(--font-space-grotesk)', 'Space Grotesk', 'sans-serif'],
-        comic: ['Comic Neue', 'cursive'],
-        code: ['var(--font-fira-code)', 'JetBrains Mono', 'monospace'],
+        code: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
       },
       colors: {
         background: 'hsl(var(--background))',
@@ -80,15 +79,31 @@ export default {
           light: '#F4F5F6',
         },
         fg: {
-          primary: '#FFFFFF',
-          secondary: '#8E9498',
-          muted: '#5A6065',
-          inverse: '#111315',
+          primary: 'hsl(var(--foreground))',
+          secondary: 'hsl(var(--fg-secondary))',
+          muted: 'hsl(var(--muted-foreground))',
+          inverse: 'hsl(var(--background))',
         },
         hairline: {
-          light: 'rgba(255, 255, 255, 0.08)',
-          hover: 'rgba(255, 255, 255, 0.22)',
-          dark: 'rgba(0, 0, 0, 0.08)',
+          light: 'var(--hairline-border)',
+          hover: 'var(--hairline-border-hover)',
+          dark: 'var(--hairline-border)',
+        },
+        surface: {
+          container: 'hsl(var(--surface-container) / <alpha-value>)',
+          'container-high': 'hsl(var(--surface-container-high) / <alpha-value>)',
+          'container-hover': 'hsl(var(--surface-container-hover) / <alpha-value>)',
+        },
+        tonal: {
+          primary: 'hsl(var(--tonal-primary) / <alpha-value>)',
+          'on-primary': 'hsl(var(--tonal-on-primary) / <alpha-value>)',
+          'primary-soft': 'hsl(var(--tonal-primary-soft) / <alpha-value>)',
+          'on-primary-soft': 'hsl(var(--tonal-on-primary-soft) / <alpha-value>)',
+          alert: 'hsl(var(--tonal-alert) / <alpha-value>)',
+          'alert-soft': 'hsl(var(--tonal-alert-soft) / <alpha-value>)',
+          'on-alert-soft': 'hsl(var(--tonal-on-alert-soft) / <alpha-value>)',
+          'ok-soft': 'hsl(var(--tonal-ok-soft) / <alpha-value>)',
+          'on-ok-soft': 'hsl(var(--tonal-on-ok-soft) / <alpha-value>)',
         },
       },
       letterSpacing: {

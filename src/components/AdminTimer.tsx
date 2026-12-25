@@ -1,44 +1,43 @@
-
-"use client"
+"use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { 
-  Play, 
-  RotateCcw, 
-  ShieldCheck,
+import {
+  Play,
+  Pause,
+  Square,
+  RotateCcw,
   Volume2,
   VolumeX,
-  Pause,
-  BellRing,
   Moon,
-  Wifi,
-  WifiOff,
-  Megaphone,
+  Plus,
+  X,
+  Delete,
   ChevronLeft,
   ChevronRight,
-  Tv,
-  LayoutGrid,
-  MapPin,
-  User,
-  Users,
-  Compass,
-  X
+  Megaphone,
 } from "lucide-react";
+import {
+  PageHeader,
+  TonalCard,
+  TonalPillButton,
+  LockTogglePill,
+  BottomSheet,
+} from "@/components/ui/studio-primitives";
 import { useToast } from "@/hooks/use-toast";
+import { triggerHaptic } from "@/lib/m3-motion";
 import { cn } from "@/lib/utils";
-import { useServerTime, getCorrectedNow } from "@/hooks/use-server-time";
+import { useServerTime } from "@/hooks/use-server-time";
 import { useTranslation } from "@/lib/i18n-context";
 import { useTimer } from "@/lib/timer-context";
 import { useAlarmAudio } from "@/lib/alarm-audio";
 import { rotationStop } from "@/lib/rotation-itinerary";
-import { RotationTableData, LessonPlan, Camp } from "@/types/plan";
+import type { RotationTableData, LessonPlan, Camp } from "@/types/plan";
 
 interface AdminTimerProps {
   isLocked: boolean;
+  canToggleLock?: boolean;
+  onToggleLock?: () => void;
   autoEnterSaverMode?: boolean;
   tables?: RotationTableData[];
   plans?: LessonPlan[];
@@ -48,673 +47,1200 @@ interface AdminTimerProps {
   onUpdateCamp?: (id: string, updates: Partial<Camp>) => void;
 }
 
-function playSyntheticAlarm(duration = 2.0, frequency = 440) {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(frequency, ctx.currentTime);
-    
-    gain.gain.setValueAtTime(0.5, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-    
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + duration);
-  } catch (e) {
-    console.warn("Web Audio API synthesis failed:", e);
+const QUICK_PRESETS = [
+  { label: "1 分", seconds: 60 },
+  { label: "5 分", seconds: 300 },
+  { label: "10 分", seconds: 600 },
+  { label: "15 分", seconds: 900 },
+] as const;
+
+const BROADCAST_PRESETS = [
+  { label: "進行二收", text: "請全體工作人員與小隊，現在至大禮堂集合進行二次驗收！" },
+  { label: "準備進關", text: "本輪關卡時間即將結束，請各位值星、關主與小隊準備進下一關！" },
+  { label: "用餐廣播", text: "用餐時間已到，請大廚組與各組小隊依序至餐廳洗手用餐！" },
+  { label: "雨備啟動", text: "因目前雨勢較大，本活動即刻啟動雨天備案，請移至室內教室！" },
+] as const;
+
+const KEYPAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0"] as const;
+
+function formatTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatDurationLabel(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) return m > 0 ? `${h} 小時 ${m} 分鐘` : `${h} 小時`;
+  if (m > 0 && s === 0) return `${m} 分鐘計時`;
+  return formatTime(safe);
+}
+
+function secondsToKeypad(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const h = Math.min(99, Math.floor(safe / 3600));
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return `${String(h).padStart(2, "0")}${String(m).padStart(2, "0")}${String(s).padStart(2, "0")}`;
+}
+
+function keypadToSeconds(digits: string): number {
+  const padded = digits.padStart(6, "0").slice(-6);
+  const h = Number(padded.slice(0, 2));
+  const m = Number(padded.slice(2, 4));
+  const s = Number(padded.slice(4, 6));
+  return h * 3600 + m * 60 + s;
+}
+
+function restoreThemeColor() {
+  if (typeof document === "undefined") return;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const isDark = document.documentElement.classList.contains("dark");
+  meta.setAttribute("content", isDark ? "#0B1012" : "#FAF8F5");
+}
+
+interface KeypadBodyProps {
+  keypadDigits: string;
+  compact?: boolean;
+  activeTable?: RotationTableData;
+  currentRoundIndex: number;
+  onDigit: (digit: string) => void;
+  onBackspace: () => void;
+  onClear: () => void;
+  onPreset: (seconds: number) => void;
+  onApplyOnly: () => void;
+  onApplyAndStart: () => void;
+  onUpdateRound: (nextIndex: number) => void;
+}
+
+function KeypadBody({
+  keypadDigits,
+  compact = false,
+  activeTable,
+  currentRoundIndex,
+  onDigit,
+  onBackspace,
+  onClear,
+  onPreset,
+  onApplyOnly,
+  onApplyAndStart,
+  onUpdateRound,
+}: KeypadBodyProps) {
+  const padded = keypadDigits.padStart(6, "0").slice(-6);
+  const hh = padded.slice(0, 2);
+  const mm = padded.slice(2, 4);
+  const ss = padded.slice(4, 6);
+  const totalSeconds = keypadToSeconds(padded);
+  const hasValue = totalSeconds > 0;
+  const hActive = Number(hh) > 0;
+  const mActive = hActive || Number(mm) > 0;
+  const sActive = hasValue;
+  const totalRounds = activeTable?.rounds.length ?? 0;
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      {/* Three-column giant readout matching Google Clock 9.x */}
+      <div className="grid grid-cols-3 text-center tabular-nums select-none pt-1">
+        <div>
+          <div
+            className={cn(
+              "font-normal leading-none tracking-[-0.02em]",
+              compact ? "text-[46px]" : "text-[52px]",
+              hActive ? "text-foreground" : "text-muted-foreground/65",
+            )}
+          >
+            {hh}
+          </div>
+          <div className="text-[13px] mt-1.5 text-muted-foreground">時</div>
+        </div>
+        <div>
+          <div
+            className={cn(
+              "font-normal leading-none tracking-[-0.02em]",
+              compact ? "text-[46px]" : "text-[52px]",
+              mActive ? "text-foreground" : "text-muted-foreground/65",
+            )}
+          >
+            {mm}
+          </div>
+          <div className="text-[13px] mt-1.5 text-muted-foreground">分</div>
+        </div>
+        <div>
+          <div
+            className={cn(
+              "font-normal leading-none tracking-[-0.02em]",
+              compact ? "text-[46px]" : "text-[52px]",
+              sActive ? "text-foreground" : "text-muted-foreground/65",
+            )}
+          >
+            {ss}
+          </div>
+          <div className="text-[13px] mt-1.5 text-muted-foreground">秒</div>
+        </div>
+      </div>
+
+      {/* Four equal-width preset pills */}
+      <div className="grid grid-cols-4 gap-2">
+        {QUICK_PRESETS.map((preset) => {
+          const active = totalSeconds === preset.seconds;
+          return (
+            <TonalPillButton
+              key={preset.seconds}
+              variant={active ? "soft" : "tonal"}
+              size="md"
+              aria-pressed={active}
+              onClick={() => onPreset(preset.seconds)}
+              className={cn(
+                "w-full px-1 tabular-nums",
+                compact ? "h-9 text-[13px]" : "h-10 text-sm",
+              )}
+            >
+              {preset.label}
+            </TonalPillButton>
+          );
+        })}
+      </div>
+
+      {/* Full-width Start pill placed ABOVE the floating keypad */}
+      <TonalPillButton
+        data-testid="timer-keypad-start"
+        variant={hasValue ? "primary" : "tonal"}
+        size="lg"
+        disabled={!hasValue}
+        onClick={onApplyAndStart}
+        className={cn(
+          "w-full",
+          compact ? "h-[50px]" : "h-[56px]",
+          !hasValue && "text-muted-foreground disabled:opacity-100",
+        )}
+      >
+        開始
+      </TonalPillButton>
+
+      {/* Quiet secondary actions shown when a duration is entered */}
+      <div className="flex items-center justify-between px-1 -my-1.5 min-h-[24px]">
+        <button
+          type="button"
+          data-testid="timer-keypad-apply"
+          disabled={!hasValue}
+          onClick={onApplyOnly}
+          className="text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
+        >
+          僅套用時間
+        </button>
+        <button
+          type="button"
+          data-testid="timer-keypad-clear"
+          disabled={!hasValue}
+          onClick={onClear}
+          className="text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
+        >
+          清空
+        </button>
+      </div>
+
+      {/* Bare floating 3x4 digit keypad */}
+      <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 items-center justify-items-center">
+        {KEYPAD_KEYS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            data-testid={`timer-keypad-key-${key}`}
+            onClick={() => onDigit(key)}
+            className={cn(
+              "w-full rounded-full flex items-center justify-center tabular-nums font-normal text-foreground bg-transparent select-none cursor-pointer",
+              "hover:bg-foreground/[0.06] active:bg-foreground/[0.12] active:scale-[0.93]",
+              "transition-[background-color,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:active:scale-100",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+              compact ? "h-11 text-[22px]" : "h-12 text-[25px]",
+            )}
+          >
+            {key}
+          </button>
+        ))}
+        <button
+          type="button"
+          data-testid="timer-keypad-backspace"
+          aria-label="退格刪除"
+          onClick={onBackspace}
+          className={cn(
+            "w-full rounded-full flex items-center justify-center text-foreground bg-transparent select-none cursor-pointer",
+            "hover:bg-foreground/[0.06] active:bg-foreground/[0.12] active:scale-[0.93]",
+            "transition-[background-color,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:active:scale-100",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+            compact ? "h-11" : "h-12",
+          )}
+        >
+          <Delete className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Round selector pill directly below keypad */}
+      {totalRounds > 0 && (
+        <div
+          className={cn(
+            "flex items-center justify-between rounded-full bg-surface-container dark:bg-surface-container-high px-1.5 mt-0.5",
+            compact ? "h-11" : "h-12",
+          )}
+          aria-label="選擇當前輪次"
+        >
+          <button
+            type="button"
+            data-testid="timer-keypad-prev-round"
+            aria-label="上一輪"
+            disabled={currentRoundIndex <= 0}
+            onClick={() => onUpdateRound(currentRoundIndex - 1)}
+            className={cn(
+              "rounded-full bg-white shadow-sm dark:bg-surface-container dark:shadow-none text-foreground inline-flex items-center justify-center cursor-pointer",
+              "hover:bg-surface-container-hover active:scale-[0.92]",
+              "transition-[background-color,transform,opacity] duration-150 motion-reduce:transition-none",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+              "disabled:opacity-30 disabled:cursor-not-allowed",
+              compact ? "w-8 h-8" : "w-9 h-9",
+            )}
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+          </button>
+
+          <span className="text-[13px] font-medium tabular-nums select-none px-2 whitespace-nowrap text-foreground">
+            第 {currentRoundIndex + 1} 輪
+            <span className="text-muted-foreground"> · 共 {totalRounds} 輪</span>
+          </span>
+
+          <button
+            type="button"
+            data-testid="timer-keypad-next-round"
+            aria-label="下一輪"
+            disabled={currentRoundIndex >= totalRounds - 1}
+            onClick={() => onUpdateRound(currentRoundIndex + 1)}
+            className={cn(
+              "rounded-full bg-white shadow-sm dark:bg-surface-container dark:shadow-none text-foreground inline-flex items-center justify-center cursor-pointer",
+              "hover:bg-surface-container-hover active:scale-[0.92]",
+              "transition-[background-color,transform,opacity] duration-150 motion-reduce:transition-none",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+              "disabled:opacity-30 disabled:cursor-not-allowed",
+              compact ? "w-8 h-8" : "w-9 h-9",
+            )}
+          >
+            <ChevronRight className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function AdminTimer({
   isLocked,
+  canToggleLock = false,
+  onToggleLock,
   autoEnterSaverMode = false,
   tables = [],
-  plans = [],
   selectedDay = "Day 1",
   camps = [],
   activeCampId = null,
-  onUpdateCamp
+  onUpdateCamp,
 }: AdminTimerProps) {
   const { t } = useTranslation();
-  // 直接取 context。原本是 admin/page.tsx → AdminSection（型別 `any`）→ 這裡，
-  // 穿三層卻沒有加任何東西，而且途中的型別裡還有一個不存在的 `setTimeLeft`。
+  const { toast } = useToast();
   const timer = useTimer();
+  useServerTime();
+
   const [now, setNow] = useState<Date | null>(null);
-
-  // V2 Admin States & Variables
   const [broadcastInput, setBroadcastInput] = useState("");
-  const [saverLayoutMode, setSaverLayoutMode] = useState<"clock" | "projector">("projector");
-
-  const activeCamp = camps.find(c => c.id === activeCampId);
-  const currentBroadcastText = activeCamp?.broadcastText || "";
-  const dayTables = tables.filter(table => (table.day || "Day 1") === selectedDay);
   const [selectedTableId, setSelectedTableId] = useState("");
-  const activeTable = dayTables.find(table => table.id === selectedTableId) || dayTables[0];
-  const currentRoundIndex = Math.max(0, Math.min(activeCamp?.activeRoundIndex ?? 0, (activeTable?.rounds.length || 1) - 1));
+  const [isKeypadOpen, setIsKeypadOpen] = useState(false);
+  const [keypadDigits, setKeypadDigits] = useState("000000");
+  const [isSaverMode, setIsSaverMode] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [portalMounted, setPortalMounted] = useState(false);
+
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const autoEnterHandledRef = useRef(false);
+  const lastSaverTapRef = useRef(0);
+
+  const { readiness, enable, disable } = useAlarmAudio();
+  const audioUnlocked = readiness === "ready";
+
+  const activeCamp = camps.find((c) => c.id === activeCampId);
+  const currentBroadcastText = activeCamp?.broadcastText || "";
+  const dayTables = tables.filter((table) => (table.day || "Day 1") === selectedDay);
+  const activeTable = dayTables.find((table) => table.id === selectedTableId) || dayTables[0];
+  const totalRounds = activeTable?.rounds.length ?? 0;
+  const currentRoundIndex = Math.max(
+    0,
+    Math.min(activeCamp?.activeRoundIndex ?? 0, Math.max(0, totalRounds - 1)),
+  );
+
+  useEffect(() => {
+    setPortalMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (isLocked) {
+      setIsKeypadOpen(false);
+    }
+  }, [isLocked]);
+
+  useEffect(() => {
+    setIsOnline(navigator.onLine);
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const requestWakeLock = useCallback(async () => {
+    if ("wakeLock" in navigator && !wakeLockRef.current) {
+      try {
+        wakeLockRef.current = await navigator.wakeLock.request("screen");
+      } catch (err) {
+        console.warn("Wake Lock failed:", err);
+      }
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    if (wakeLockRef.current) {
+      wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    requestWakeLock();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") requestWakeLock();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      releaseWakeLock();
+    };
+  }, [requestWakeLock, releaseWakeLock]);
+
+  useEffect(() => {
+    setNow(new Date());
+    const interval = setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        setNow(new Date());
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  const toggleSaverMode = useCallback(async (enter: boolean) => {
+    setIsSaverMode(enter);
+
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (enter) {
+      themeColorMeta?.setAttribute("content", "#000000");
+    } else {
+      restoreThemeColor();
+    }
+
+    try {
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      const doc = document as Document & {
+        webkitExitFullscreen?: () => Promise<void>;
+      };
+      if (enter) {
+        if (docEl.requestFullscreen) {
+          await docEl.requestFullscreen();
+        } else if (docEl.webkitRequestFullscreen) {
+          await docEl.webkitRequestFullscreen();
+        }
+      } else if (document.fullscreenElement) {
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      }
+    } catch (e) {
+      console.warn("Fullscreen request failed:", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSaverMode) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isSaverMode]);
+
+  useEffect(() => {
+    return () => {
+      restoreThemeColor();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!autoEnterSaverMode || autoEnterHandledRef.current) return;
+    autoEnterHandledRef.current = true;
+    if (isSaverMode) return;
+    toggleSaverMode(true);
+  }, [autoEnterSaverMode, isSaverMode, toggleSaverMode]);
+
+  const handleSaverTouchEnd = () => {
+    const nowTs = Date.now();
+    if (nowTs - lastSaverTapRef.current < 320) {
+      toggleSaverMode(false);
+      lastSaverTapRef.current = 0;
+      return;
+    }
+    lastSaverTapRef.current = nowTs;
+  };
 
   const handlePublishBroadcast = (text: string) => {
     if (!activeCampId || !onUpdateCamp) return;
     onUpdateCamp(activeCampId, {
       broadcastText: text.trim(),
-      broadcastTime: Date.now()
+      broadcastTime: Date.now(),
     });
     toast({ title: text.trim() ? "已成功發布值星公告" : "已清除當前值星公告" });
   };
 
   const handleUpdateRound = (index: number) => {
-    if (!activeCampId || !onUpdateCamp || !activeTable) return;
-    const maxRounds = activeTable.rounds.length;
-    const nextIndex = Math.max(0, Math.min(index, maxRounds - 1));
-    onUpdateCamp(activeCampId, {
-      activeRoundIndex: nextIndex
-    });
+    if (!activeCampId || !onUpdateCamp || !activeTable || !activeTable.rounds.length) return;
+    const nextIndex = Math.max(0, Math.min(index, activeTable.rounds.length - 1));
+    onUpdateCamp(activeCampId, { activeRoundIndex: nextIndex });
   };
- const { toast } = useToast();
- 
- // Initialize NTP-like server time sync
- useServerTime();
- 
- const wakeLockRef = useRef<any>(null);
- const lastCheckTimeRef = useRef<number>(Date.now());
- const autoEnterHandledRef = useRef(false);
- const lastSaverTapRef = useRef(0);
- 
- // 音效能力由 alarm-audio 統一擁有。這個元件只讀，不寫 —— 原本它自己留了一份
- // state、一份 localStorage 寫入和一份跨實例同步，而 TransparentNavbar 也有
- // 一份，兩邊靠一個自訂事件勉強對齊。
- const { readiness, enable, disable } = useAlarmAudio();
- const audioUnlocked = readiness === 'ready';
 
- const [isSaverMode, setIsSaverMode] = useState(false);
- const [isOnline, setIsOnline] = useState(true);
+  const testAudio = async () => {
+    if (audioUnlocked) {
+      disable();
+      toast({ title: t("AUDIO_DISABLED_TITLE"), description: t("ALERT_DISABLED_DESC") });
+      return;
+    }
 
- // Track online/offline status
- useEffect(() => {
- setIsOnline(navigator.onLine);
- const handleOnline = () => setIsOnline(true);
- const handleOffline = () => setIsOnline(false);
- window.addEventListener('online', handleOnline);
- window.addEventListener('offline', handleOffline);
- return () => {
- window.removeEventListener('online', handleOnline);
- window.removeEventListener('offline', handleOffline);
- };
- }, []);
+    const ok = await enable();
+    if (ok) {
+      toast({ title: t("AUDIO_LOCKED_TITLE"), description: t("AUDIO_UNLOCKED_DESC") });
+    } else {
+      toast({
+        title: t("PLAYBACK_FAILED"),
+        description: t("ENSURE_RINGER_ON"),
+        variant: "destructive",
+      });
+    }
+  };
 
- const [h, setH] = useState(Math.floor(timer.duration / 3600));
- const [m, setM] = useState(Math.floor((timer.duration % 3600) / 60));
- const [s, setS] = useState(timer.duration % 60);
+  const toggleTimer = () => {
+    triggerHaptic(10);
+    if (timer.isRunning) timer.stop();
+    else timer.start();
+  };
 
+  const resetTimer = () => {
+    timer.reset();
+    toast({ description: t("SUCCESS") });
+  };
 
-  // 原本這裡掛著一個 document 層的 click/touchstart 監聽，把兩個 play() 的
-  // rejection 都吞掉、resume() 不等結果，然後無條件寫入 camp-audio-unlocked。
-  // 那就是「畫面說已解鎖、實際上拒播」的成因（issue #10 現象 3）。
-  // 現在由 alarm-audio 的 <AlarmAudioElements/> 負責：它會**等** play()/resume()
-  // 的結果，而且只動「能力」不動「意願」。
+  const handleAddMinute = () => {
+    triggerHaptic(6);
+    timer.addSeconds(60);
+    toast({ title: "已延長 1 分鐘" });
+  };
 
+  const pushDigit = useCallback((digit: string) => {
+    setKeypadDigits((prev) => {
+      const trimmed = (prev + digit).replace(/^0+/, "");
+      return (trimmed || "0").slice(-6).padStart(6, "0");
+    });
+  }, []);
 
- const requestWakeLock = async () => {
- if ('wakeLock' in navigator && !wakeLockRef.current) {
- try {
- wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
- } catch (err) {
- console.warn("Wake Lock failed:", err);
- }
- }
- };
+  const popDigit = useCallback(() => {
+    setKeypadDigits((prev) => ("0" + prev.slice(0, -1)).slice(-6));
+  }, []);
 
- const releaseWakeLock = () => {
- if (wakeLockRef.current) {
- wakeLockRef.current.release();
- wakeLockRef.current = null;
- }
- };
+  const applyKeypad = useCallback(
+    (andStart: boolean) => {
+      const totalSeconds = keypadToSeconds(keypadDigits);
+      if (totalSeconds <= 0) {
+        toast({ title: "請輸入大於 0 秒的時間", variant: "destructive" });
+        return;
+      }
+      if (andStart) {
+        timer.startWithDuration(totalSeconds);
+        toast({ title: `已設為 ${formatTime(totalSeconds)} 並開始倒數` });
+      } else {
+        timer.setDuration(totalSeconds);
+        toast({ title: `時長已設為 ${formatTime(totalSeconds)}` });
+      }
+      setIsKeypadOpen(false);
+    },
+    [keypadDigits, timer, toast],
+  );
 
- // Always keep screen awake when this component is mounted
- useEffect(() => {
- requestWakeLock();
- const handleVisibility = () => {
- if (document.visibilityState === 'visible') requestWakeLock();
- };
- document.addEventListener('visibilitychange', handleVisibility);
- return () => {
- document.removeEventListener('visibilitychange', handleVisibility);
- releaseWakeLock();
- };
- }, []);
+  // Physical keyboard support: Esc closes saver mode or keypad; digits/Backspace/Enter drive open keypad.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (isSaverMode) {
+          toggleSaverMode(false);
+          return;
+        }
+        if (isKeypadOpen) {
+          setIsKeypadOpen(false);
+          return;
+        }
+      }
 
+      if (isLocked || !isKeypadOpen || isSaverMode) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
- useEffect(() => {
- if (!timer.isRunning) {
- setH(Math.floor(timer.duration / 3600));
- setM(Math.floor((timer.duration % 3600) / 60));
- setS(timer.duration % 60);
- }
- }, [timer.duration, timer.isRunning]);
+      if (/^[0-9]$/.test(event.key)) {
+        event.preventDefault();
+        pushDigit(event.key);
+      } else if (event.key === "Backspace") {
+        event.preventDefault();
+        popDigit();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        applyKeypad(true);
+      }
+    };
 
- // 響鈴（四個里程碑、去重、通知）已經搬到 src/hooks/use-timer-alarms.ts，
- // 由全站的 TimerAlarmHost 驅動。留在這裡的話，只有 admin 剛好停在計時分頁時
- // 才會響 —— 那就是 issue #10 現象 3。
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSaverMode, isKeypadOpen, isLocked, toggleSaverMode, pushDigit, popDigit, applyKeypad]);
 
- useEffect(() => {
- setNow(new Date());
- // 只負責畫面上那個時鐘。響鈴不在這裡 —— 主執行緒的 interval 在背景分頁會
- // 被節流，而響鈴要靠 timer worker 推進的 remaining。
- const interval = setInterval(() => {
- setNow(new Date());
- }, 1000);
- 
- const handleVisibilityChange = () => {
- if (document.visibilityState === 'visible') {
- setNow(new Date());
- }
- };
+  const isCritical = timer.remaining <= 180 && timer.remaining > 0;
+  const isFinished = timer.phase === "finished";
+  const progress = isFinished ? 0 : Math.max(0, Math.min(1, timer.remaining / (timer.duration || 1)));
+  const clockLabel = now ? now.toLocaleTimeString("zh-TW", { hour12: false }) : "--:--:--";
 
- document.addEventListener('visibilitychange', handleVisibilityChange);
- return () => {
- clearInterval(interval);
- document.removeEventListener('visibilitychange', handleVisibilityChange);
- };
- }, []);
+  const statusLabel = isFinished
+    ? t("TIME_UP")
+    : isCritical
+      ? "最後倒數"
+      : timer.isRunning
+        ? t("RUNNING")
+        : t("STANDBY");
 
- const testAudio = async () => {
- if (audioUnlocked) {
- disable();
- toast({ title: t('AUDIO_DISABLED_TITLE'), description: t('ALERT_DISABLED_DESC') });
- return;
- }
+  const audioStatusLabel =
+    readiness === "ready"
+      ? t("AUDIO_UNLOCKED")
+      : readiness === "needs-gesture"
+        ? t("AUDIO_NEEDS_GESTURE")
+        : t("AUDIO_LOCKED");
 
- // enable() 必須在使用者手勢裡呼叫，而這個函式就是按鈕的 onClick。
- const ok = await enable();
- if (ok) {
- toast({ title: t('AUDIO_LOCKED_TITLE'), description: t('AUDIO_UNLOCKED_DESC') });
- } else {
- toast({
- title: t('PLAYBACK_FAILED'),
- description: t('ENSURE_RINGER_ON'),
- variant: "destructive",
- });
- }
- };
+  const mainDialRadius = 122;
+  const mainDialCircumference = 2 * Math.PI * mainDialRadius;
+  const mainDialOffset = mainDialCircumference * (1 - progress);
 
- const toggleTimer = () => {
- if (timer.isRunning) timer.stop();
-  else timer.start();
- };
+  const saverRadius = 146;
+  const saverCircumference = 2 * Math.PI * saverRadius;
+  const saverOffset = saverCircumference * (1 - progress);
 
- const resetTimer = () => {
- timer.reset();
- toast({ description: t('SUCCESS') });
- };
-
- const updateDuration = () => {
- const totalSeconds = (h * 3600) + (m * 60) + s;
- timer.setDuration(totalSeconds);
- toast({ description: t('SUCCESS') });
- };
-
- const toggleSaverMode = async (enter: boolean) => {
- setIsSaverMode(enter);
- 
- // Dynamically change theme-color for PWA status bar
- const themeColorMeta = document.querySelector('meta[name="theme-color"]');
- if (themeColorMeta) {
- themeColorMeta.setAttribute('content', enter ? '#000000' : '#7C3AED');
- }
- 
- try {
- if (enter) {
- if (document.documentElement.requestFullscreen) {
- await document.documentElement.requestFullscreen();
- } else if ((document.documentElement as any).webkitRequestFullscreen) { // Safari workaround
- await ((document.documentElement as any).webkitRequestFullscreen)();
- }
- } else {
- if (document.fullscreenElement) {
- if (document.exitFullscreen) {
- await document.exitFullscreen();
- } else if ((document as any).webkitExitFullscreen) { // Safari workaround
- await ((document as any).webkitExitFullscreen)();
- }
- }
- }
- } catch (e) {
- console.warn("Fullscreen request failed:", e);
- }
- };
-
- useEffect(() => {
- if (!autoEnterSaverMode || autoEnterHandledRef.current) return;
- autoEnterHandledRef.current = true;
- if (isSaverMode) return;
- toggleSaverMode(true);
- }, [autoEnterSaverMode, isSaverMode]);
-
- const handleSaverTouchEnd = () => {
- const nowTs = Date.now();
- if (nowTs - lastSaverTapRef.current < 320) {
- toggleSaverMode(false);
- lastSaverTapRef.current = 0;
- return;
- }
- lastSaverTapRef.current = nowTs;
- };
-
- const formatTime = (seconds: number) => {
- const hours = Math.floor(seconds / 3600);
- const mins = Math.floor((seconds % 3600) / 60);
- const secs = seconds % 60;
- if (hours > 0) return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
- return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
- };
-
- const progress = (timer.remaining / (timer.duration || 1)) * 100;
- const isCritical = timer.remaining <= 180 && timer.remaining > 0;
- const isFinished = timer.phase === 'finished';
-
- return (
- <div className="w-full flex flex-col items-center py-6 space-y-10 transition-colors duration-300">
- <div className="w-full max-w-5xl flex flex-col space-y-10">
- 
- <div
-  data-testid="timer-audio-status"
-  className={cn(
-  "w-full p-6 sm:p-8 rounded-xl backdrop-blur-md border transition-all duration-300 flex flex-col md:flex-row items-center justify-between gap-6 shadow-xs",
-  audioUnlocked 
-   ? "bg-emerald-500/[0.06] border-emerald-500/30" 
-   : "bg-white/80 dark:bg-white/[0.03] border-stone-200/80 dark:border-white/10"
- )}>
-  <div className="flex items-center gap-5 text-center md:text-left">
-   <div className={cn(
-    "w-12 h-12 rounded-lg flex items-center justify-center text-white shrink-0 shadow-xs",
-    audioUnlocked ? "bg-emerald-500" : "bg-stone-800 dark:bg-white/10 text-stone-400"
-   )}>
-    {audioUnlocked ? <Volume2 className="h-6 w-6" /> : <VolumeX className="h-6 w-6" />}
-   </div>
-   <div>
-    <h4 className="font-normal text-base text-foreground tracking-tight">
-     {readiness === 'ready'
-      ? t('AUDIO_UNLOCKED')
-      : readiness === 'needs-gesture'
-       ? t('AUDIO_NEEDS_GESTURE')
-       : t('AUDIO_LOCKED')}
-    </h4>
-    <p className="text-fg-muted font-mono text-xs mt-0.5">
-     {readiness === 'ready'
-      ? "● 語音廣播與警報音效已就緒"
-      : readiness === 'needs-gesture'
-       ? t('AUDIO_NEEDS_GESTURE_DESC')
-       : "○ 點擊右側按鈕以解除瀏覽器音訊限制"}
-    </p>
-   </div>
-  </div>
-  <Button 
-   data-testid="timer-audio-toggle"
-   onClick={testAudio}
-   variant={audioUnlocked ? "outline" : "default"}
-   className={cn(
-    "rounded-md px-8 h-10 font-mono text-xs uppercase tracking-wider transition-all",
-    audioUnlocked 
-     ? "border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10" 
-     : "bg-orange-500 hover:bg-orange-600 text-white shadow-xs"
-   )}
-  >
-   {audioUnlocked ? "Disable Audio" : "Test & Unlock"}
-  </Button>
- </div>
-
- {!isLocked && (
-  <Card data-testid="timer-console" className="w-full p-6 sm:p-10 rounded-xl bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 flex flex-col space-y-8 shadow-xs">
-   <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-stone-200/60 dark:border-white/5">
-    <div className="flex items-center gap-4">
-     <div className="p-3 bg-orange-500/10 border border-orange-500/20 text-orange-600 dark:text-orange-400 rounded-lg">
-      <ShieldCheck className="h-6 w-6" />
-     </div>
-     <div>
-      <h3 className="font-normal text-lg text-foreground tracking-tight">{t('COMMAND_CENTER')}</h3>
-      <p className="font-mono text-xs text-fg-muted uppercase tracking-wider mt-0.5">
-       {t('PROP_STATUS')}: <span className={cn("font-medium", timer.isRunning ? "text-emerald-600 dark:text-emerald-400" : "text-amber-500")}>{timer.isRunning ? t('RUNNING') : t('STANDBY')}</span>
-      </p>
-     </div>
-    </div>
-    <div className="flex flex-col md:items-end">
-     <span className="font-mono text-[10px] text-fg-muted uppercase tracking-widest">SERVER NOW</span>
-     <span className="text-xl sm:text-2xl font-mono text-foreground mt-0.5">
-      {now ? now.toLocaleTimeString('zh-TW', { hour12: false }) : "--:--:--"}
-     </span>
-    </div>
-   </div>
-
-   <div className="space-y-6">
-    <div className="space-y-3">
-     <label className="font-mono text-xs text-fg-muted uppercase tracking-wider">
-      DURATION (H:M:S)
-     </label>
-     <div className="flex flex-col md:flex-row md:items-center gap-4">
-      <div className="w-full md:flex-1 grid grid-cols-3 gap-3 md:gap-4">
-       {[ 
-        {val: h, set: setH, label: 'H'}, 
-        {val: m, set: setM, label: 'M'}, 
-        {val: s, set: setS, label: 'S'} 
-       ].map((item, i) => (
-        <div key={i} className="relative group">
-         <Input 
-          type="number" 
-          value={item.val || ''} 
-          onChange={(e) => item.set(Math.min(99, parseInt(e.target.value) || 0))} 
-          className="h-12 rounded-lg bg-stone-50 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 font-mono text-center text-lg focus:border-orange-500 text-foreground w-full"
-         />
-         <span className="absolute -top-2.5 right-3 px-1.5 bg-white dark:bg-[#14191C] border border-stone-200/80 dark:border-white/10 text-[9px] font-mono text-fg-muted rounded-md uppercase">{item.label}</span>
+  const renderRoundCard = () => (
+    <TonalCard className="p-5 sm:p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-medium text-foreground">
+            {isLocked ? "本輪小隊動向" : "闖關輪次"}
+          </h3>
+          {activeTable ? (
+            <p className="text-xs text-muted-foreground tabular-nums mt-0.5 truncate">
+              {activeTable.title || `${selectedDay} 輪替表`}
+              {totalRounds > 0 ? ` · 第 ${currentRoundIndex + 1} / ${totalRounds} 輪` : ""}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground mt-0.5">尚無當日輪替表</p>
+          )}
         </div>
-       ))}
+
+        {!isLocked && activeTable && totalRounds > 0 && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <TonalPillButton
+              size="icon"
+              variant="tonal"
+              aria-label="上一輪"
+              disabled={currentRoundIndex <= 0}
+              onClick={() => handleUpdateRound(currentRoundIndex - 1)}
+              className="h-10 w-10"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </TonalPillButton>
+            <TonalPillButton
+              size="icon"
+              variant="tonal"
+              aria-label="下一輪"
+              disabled={currentRoundIndex >= totalRounds - 1}
+              onClick={() => handleUpdateRound(currentRoundIndex + 1)}
+              className="h-10 w-10"
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </TonalPillButton>
+          </div>
+        )}
       </div>
-      <Button onClick={updateDuration} className="w-full md:w-auto h-12 px-8 rounded-lg font-mono text-xs uppercase tracking-wider bg-stone-900 dark:bg-white text-white dark:text-[#0B1012] hover:opacity-90 shrink-0 shadow-xs">
-       {t('APPLY')}
-      </Button>
-     </div>
-    </div>
 
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-     <Button 
-      data-testid="timer-start"
-      onClick={toggleTimer} 
-      className={cn(
-       "h-14 rounded-lg font-mono text-xs uppercase tracking-wider gap-2.5 shadow-lg transition-all",
-       timer.isRunning 
-        ? "bg-rose-500 hover:bg-rose-600 text-white shadow-rose-500/25" 
-        : "bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white shadow-orange-500/25"
+      {!isLocked && dayTables.length > 1 && activeTable && (
+        <select
+          aria-label="計時闖關表"
+          value={activeTable.id}
+          onChange={(e) => setSelectedTableId(e.target.value)}
+          className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+        >
+          {dayTables.map((table) => (
+            <option key={table.id} value={table.id}>
+              {table.title || "闖關表"}
+            </option>
+          ))}
+        </select>
       )}
-     >
-      {timer.isRunning ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-      {timer.isRunning ? t('STOP_SYNC') : t('START_SYNC')}
-     </Button>
-     <Button 
-      variant="outline" 
-      className="h-14 rounded-lg font-mono text-xs uppercase tracking-wider gap-2 border border-stone-200/80 dark:border-white/10 hover:border-orange-500/40 text-foreground transition-all shadow-xs"
-      data-testid="timer-reset"
-      onClick={resetTimer}
-     >
-      <RotateCcw className="h-5 w-5 text-stone-400" /> RESET
-     </Button>
-    </div>
-   </div>
-  </Card>
- )}
 
-      {!isLocked && (
-        <div data-testid="timer-broadcast-console" className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mt-6">
-          {/* Broadcast Console Card */}
-          <Card className="p-6 sm:p-8 rounded-xl bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 flex flex-col space-y-6 shadow-xs text-left">
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-orange-500/10 border border-orange-500/20 text-orange-600 dark:text-orange-400 rounded-lg shrink-0">
-                <Megaphone className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="font-normal text-base text-foreground tracking-tight">值星公告廣播中樞</h3>
-                <p className="text-[10px] font-mono text-fg-muted uppercase tracking-wider mt-0.5">Live Broadcast Console</p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-xs font-mono text-fg-muted uppercase tracking-wider px-1">自訂公告內容</label>
-              <div className="flex gap-2">
-                <Input
-                  value={broadcastInput}
-                  onChange={(e) => setBroadcastInput(e.target.value)}
-                  placeholder="輸入即時公告文字...（例如：全體到操場集合！）"
-                  className="rounded-lg bg-stone-50 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 h-11 text-xs font-normal text-foreground flex-1"
-                />
-                {currentBroadcastText && (
-                  <Button 
-                    variant="outline"
-                    onClick={() => { handlePublishBroadcast(""); setBroadcastInput(""); }}
-                    className="h-11 rounded-lg text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 border border-stone-200/80 dark:border-white/10 font-mono text-xs px-4"
-                  >
-                    清除
-                  </Button>
+      {activeTable && activeTable.rounds[currentRoundIndex] ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-6 divide-y sm:divide-y-0 divide-foreground/[0.08]">
+          {activeTable.teamOrders.map((team, idx) => {
+            const stop = rotationStop(activeTable, team, currentRoundIndex);
+            const isRest = !stop.station;
+            return (
+              <div
+                key={team.id}
+                className={cn(
+                  "flex items-center justify-between py-2.5 text-[13px]",
+                  idx >= 2 && "sm:border-t sm:border-foreground/[0.08]",
                 )}
-                <Button 
-                  onClick={() => handlePublishBroadcast(broadcastInput)}
-                  className="h-11 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-mono text-xs px-6 shadow-xs"
+              >
+                <span className="truncate text-foreground">{team.name}</span>
+                <span
+                  className={cn(
+                    "font-medium tabular-nums truncate ml-3",
+                    isRest ? "text-muted-foreground" : "text-tonal-primary",
+                  )}
                 >
-                  發布
-                </Button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-mono text-fg-muted uppercase tracking-wider px-1">常用快捷廣播</label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: "📢 進行二收", text: "請全體工作人員與小隊，現在至大禮堂集合進行二次驗收！" },
-                  { label: "⏰ 準備進關", text: "本輪關卡時間即將結束，請各位值星、關主與小隊準備進下一關！" },
-                  { label: "🍽️ 用餐廣播", text: "用餐時間已到，請大廚組與各組小隊依序至餐廳洗手用餐！" },
-                  { label: "🌧️ 雨備啟動", text: "因目前雨勢較大，本活動即刻啟動雨天備案，請移至室內教室！" }
-                ].map((tpl, i) => (
-                  <button
-                    key={i}
-                    onClick={() => {
-                      setBroadcastInput(tpl.text);
-                      handlePublishBroadcast(tpl.text);
-                    }}
-                    className="px-3 py-2 text-left rounded-lg text-[10px] font-mono border border-stone-200/60 dark:border-white/10 bg-stone-50/50 dark:bg-white/[0.02] hover:bg-stone-100/60 dark:hover:bg-white/5 transition-colors text-fg-secondary leading-relaxed truncate cursor-pointer"
-                    title={tpl.text}
-                  >
-                    {tpl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {currentBroadcastText && (
-              <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-start gap-2">
-                <span className="flex-1 text-xs font-mono text-amber-700 dark:text-amber-400 leading-relaxed">
-                  當前發布：{currentBroadcastText}
+                  {stop.label}
+                  {!stop.station && stop.detail ? `（${stop.detail}）` : ""}
                 </span>
               </div>
-            )}
-          </Card>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-[13px] text-muted-foreground py-2">
+          請先於「闖關」分頁建立當日輪替表，即可同步切換輪次。
+        </p>
+      )}
+    </TonalCard>
+  );
 
-          {/* Active Round Stepper Card */}
-          <Card className="p-6 sm:p-8 rounded-xl bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 flex flex-col space-y-6 shadow-xs text-left">
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-lg shrink-0">
-                <Compass className="h-6 w-6" />
+  const renderBroadcastCard = () => (
+    <TonalCard className="p-5 sm:p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[15px] font-medium text-foreground">值星廣播</h3>
+        {currentBroadcastText && (
+          <button
+            type="button"
+            onClick={() => {
+              handlePublishBroadcast("");
+              setBroadcastInput("");
+            }}
+            className="text-xs font-medium text-tonal-primary hover:opacity-80 px-2 h-7 rounded-full transition-opacity cursor-pointer"
+          >
+            清除公告
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={broadcastInput}
+          onChange={(e) => setBroadcastInput(e.target.value)}
+          placeholder="輸入即時公告文字，發布後同步至全站"
+          className="h-11 flex-1 min-w-0 rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+        />
+        <TonalPillButton
+          variant="primary"
+          size="md"
+          onClick={() => handlePublishBroadcast(broadcastInput)}
+          className="h-11 px-5 shrink-0"
+        >
+          發布
+        </TonalPillButton>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {BROADCAST_PRESETS.map((preset) => (
+          <TonalPillButton
+            key={preset.label}
+            variant="tonal"
+            size="sm"
+            title={preset.text}
+            onClick={() => {
+              setBroadcastInput(preset.text);
+              handlePublishBroadcast(preset.text);
+            }}
+          >
+            {preset.label}
+          </TonalPillButton>
+        ))}
+      </div>
+
+      {currentBroadcastText && (
+        <div className="rounded-2xl bg-tonal-primary-soft text-tonal-on-primary-soft px-4 py-2.5 text-[13px] flex items-start gap-2.5">
+          <Megaphone className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="leading-relaxed min-w-0 break-words">{currentBroadcastText}</span>
+        </div>
+      )}
+    </TonalCard>
+  );
+
+  const openKeypad = () => {
+    setKeypadDigits(secondsToKeypad(timer.duration));
+    setIsKeypadOpen(true);
+  };
+
+  return (
+    <div className="w-full max-w-[1040px] mx-auto pt-2 pb-10 space-y-4">
+      {/* Unified single-row PageHeader (replaces orphan ActionBar on timer tab; no export button) */}
+      <PageHeader
+        data-testid="admin-action-bar"
+        title="計時器"
+        subtitle={
+          <>
+            {clockLabel}
+            {!isOnline && <span className="ml-2 text-tonal-alert font-medium">離線</span>}
+          </>
+        }
+        actions={
+          <>
+            <div data-testid="timer-audio-status" className="shrink-0">
+              <TonalPillButton
+                data-testid="timer-audio-toggle"
+                variant={audioUnlocked ? "ok" : "tonal"}
+                size="sm"
+                onClick={testAudio}
+                aria-label={audioStatusLabel}
+              >
+                {audioUnlocked ? (
+                  <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{audioStatusLabel}</span>
+              </TonalPillButton>
+            </div>
+
+            <TonalPillButton
+              variant="tonal"
+              size="icon"
+              onClick={() => toggleSaverMode(true)}
+              aria-label={t("SAVER_MODE")}
+              title={t("SAVER_MODE")}
+              className="bg-surface-container hover:bg-surface-container-high"
+            >
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            </TonalPillButton>
+
+            {canToggleLock && onToggleLock && (
+              <LockTogglePill isLocked={isLocked} onToggle={onToggleLock} />
+            )}
+          </>
+        }
+      />
+
+      {/* Primary Two-Column Desktop / Single-Column Mobile Workspace */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+        {/* Google Clock 8.1/9.x Single Active Timer Card */}
+        <TonalCard
+          tone={isFinished ? "alert" : "default"}
+          className="px-6 pt-5 pb-6 sm:px-7 flex flex-col justify-between"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={cn(
+                "text-[13px] font-medium tabular-nums truncate",
+                isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
+              )}
+            >
+              {formatDurationLabel(timer.duration)}
+              {totalRounds > 0 ? ` · 第 ${currentRoundIndex + 1} 輪` : ""}
+            </span>
+
+            {!isLocked ? (
+              <button
+                type="button"
+                data-testid="timer-keypad-toggle"
+                aria-label={isKeypadOpen ? "收合數字鍵盤" : "設定新時間"}
+                title={isKeypadOpen ? "收合數字鍵盤" : "設定新時間"}
+                onClick={() => (isKeypadOpen ? setIsKeypadOpen(false) : openKeypad())}
+                className={cn(
+                  "h-9 w-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 active:scale-[0.94] motion-reduce:transition-none",
+                  isFinished
+                    ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
+                    : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                )}
+              >
+                {isKeypadOpen ? (
+                  <X className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            ) : (
+              <span
+                className={cn(
+                  "text-xs font-medium",
+                  isFinished
+                    ? "text-tonal-on-alert-soft"
+                    : isCritical
+                      ? "text-tonal-alert"
+                      : "text-muted-foreground",
+                )}
+              >
+                {statusLabel}
+              </span>
+            )}
+          </div>
+
+          {/* Solid circular SVG ring with bare Reset icon inside */}
+          <div className="relative flex items-center justify-center mx-auto my-5 sm:my-6 w-[256px] h-[256px] sm:w-[272px] sm:h-[272px]">
+            <svg viewBox="0 0 264 264" className="w-full h-full -rotate-90" aria-hidden="true">
+              <circle
+                cx="132"
+                cy="132"
+                r={mainDialRadius}
+                fill="none"
+                strokeWidth="9"
+                className={isFinished ? "stroke-current opacity-15" : "stroke-surface-container-high"}
+              />
+              <circle
+                cx="132"
+                cy="132"
+                r={mainDialRadius}
+                fill="none"
+                strokeWidth="9"
+                strokeLinecap="round"
+                strokeDasharray={mainDialCircumference}
+                strokeDashoffset={mainDialOffset}
+                className={cn(
+                  "transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none",
+                  isFinished
+                    ? "stroke-current"
+                    : isCritical
+                      ? "stroke-tonal-alert"
+                      : "stroke-tonal-primary",
+                )}
+              />
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+              <div
+                data-testid="timer-remaining"
+                className={cn(
+                  "tabular-nums font-medium leading-none tracking-[-0.025em] text-[52px] sm:text-[60px]",
+                  isFinished
+                    ? "text-tonal-on-alert-soft"
+                    : isCritical
+                      ? "text-tonal-alert"
+                      : "text-foreground",
+                )}
+              >
+                {formatTime(timer.remaining)}
               </div>
-              <div>
-                <h3 className="font-normal text-base text-foreground tracking-tight">關卡輪次控制器</h3>
-                <p className="text-[10px] font-mono text-fg-muted uppercase tracking-wider mt-0.5">Round Sync Controller</p>
+
+              {!isLocked && (
+                <button
+                  type="button"
+                  data-testid="timer-reset"
+                  aria-label="重設時間"
+                  title="重設時間"
+                  onClick={resetTimer}
+                  className={cn(
+                    "mt-4 h-10 w-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 active:scale-[0.94] motion-reduce:transition-none",
+                    isFinished
+                      ? "text-tonal-on-alert-soft hover:bg-black/10"
+                      : "text-foreground hover:bg-surface-container-high",
+                  )}
+                >
+                  <RotateCcw className="h-5 w-5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isLocked ? (
+            <div data-testid="timer-console" className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                data-testid="timer-add-minute"
+                onClick={handleAddMinute}
+                className={cn(
+                  "h-[60px] rounded-full text-base font-medium tabular-nums cursor-pointer",
+                  "transition-[background-color,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  isFinished
+                    ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
+                    : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                )}
+              >
+                +1:00
+              </button>
+
+              <button
+                type="button"
+                data-testid="timer-start"
+                aria-label={timer.isRunning ? t("STOP_SYNC") : t("START_SYNC")}
+                onClick={toggleTimer}
+                className={cn(
+                  "h-[60px] inline-flex items-center justify-center cursor-pointer",
+                  "transition-[opacity,transform,background-color,border-radius] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-[0.95] active:rounded-[16px] hover:opacity-90 motion-reduce:transition-none motion-reduce:active:scale-100",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container",
+                  timer.isRunning ? "rounded-[20px]" : "rounded-full",
+                  isFinished
+                    ? "bg-tonal-on-alert-soft text-tonal-alert-soft"
+                    : "bg-tonal-primary text-tonal-on-primary",
+                )}
+              >
+                {timer.isRunning ? (
+                  <Pause className="h-6 w-6 fill-current" aria-hidden="true" />
+                ) : isFinished ? (
+                  <Square className="h-5 w-5 fill-current" aria-hidden="true" />
+                ) : (
+                  <Play className="h-6 w-6 fill-current" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          ) : (
+            <p
+              className={cn(
+                "text-center text-[13px] py-1",
+                isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
+              )}
+            >
+              {isFinished ? "本輪已結束，請引導各小隊換關" : "唯讀同步顯示"}
+            </p>
+          )}
+        </TonalCard>
+
+        {/* Desktop Right Pane: Keypad Panel (when open) or Round + Broadcast Cards */}
+        <div className="min-w-0 flex flex-col gap-5">
+          {!isLocked && isKeypadOpen && (
+            <div className="hidden md:block animate-in fade-in slide-in-from-bottom-3 duration-200 motion-reduce:animate-none">
+              <TonalCard className="px-6 pt-3.5 pb-4">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[13px] font-medium text-muted-foreground">設定新計時</span>
+                  <TonalPillButton
+                    variant="tonal"
+                    size="sm"
+                    onClick={() => setIsKeypadOpen(false)}
+                  >
+                    收合鍵盤
+                  </TonalPillButton>
+                </div>
+                <KeypadBody
+                  keypadDigits={keypadDigits}
+                  compact
+                  activeTable={activeTable}
+                  currentRoundIndex={currentRoundIndex}
+                  onDigit={pushDigit}
+                  onBackspace={popDigit}
+                  onClear={() => setKeypadDigits("000000")}
+                  onPreset={(sec) => setKeypadDigits(secondsToKeypad(sec))}
+                  onApplyOnly={() => applyKeypad(false)}
+                  onApplyAndStart={() => applyKeypad(true)}
+                  onUpdateRound={handleUpdateRound}
+                />
+              </TonalCard>
+            </div>
+          )}
+
+          {/* Locked / Crew read-only round view */}
+          {isLocked && activeTable && activeTable.rounds[currentRoundIndex] && renderRoundCard()}
+
+          {/* Admin unlocked controls when keypad is closed on desktop (and always rendered on mobile) */}
+          {!isLocked && !isKeypadOpen && (
+            <div data-testid="timer-broadcast-console" className="flex flex-col gap-5">
+              {renderRoundCard()}
+              {renderBroadcastCard()}
+            </div>
+          )}
+
+          {/* Keep mobile round + broadcast visible even if keypad sheet is open */}
+          {!isLocked && isKeypadOpen && (
+            <div className="flex flex-col gap-5 md:hidden">
+              {renderRoundCard()}
+              {renderBroadcastCard()}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* When desktop keypad is open, flow Round + Broadcast cards below cleanly so they stay visible */}
+      {!isLocked && isKeypadOpen && (
+        <div
+          data-testid="timer-broadcast-console"
+          className="hidden md:grid md:grid-cols-2 gap-5"
+        >
+          {renderRoundCard()}
+          {renderBroadcastCard()}
+        </div>
+      )}
+
+      {/* Mobile Material 3 Expressive Squircle FAB above bottom dock */}
+      {!isLocked && (
+        <button
+          type="button"
+          data-testid="timer-mobile-fab"
+          aria-label="設定新計時"
+          onClick={openKeypad}
+          className={cn(
+            "md:hidden fixed right-4 bottom-[90px] z-30 h-14 w-14 rounded-[16px] bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] inline-flex items-center justify-center cursor-pointer",
+            "transition-transform duration-150 active:scale-[0.94] motion-reduce:transition-none",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2",
+          )}
+        >
+          <Plus className="h-6 w-6" strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      )}
+
+      {/* Mobile Persistent BottomSheet with slide-down drag & animation */}
+      {!isLocked && (
+        <BottomSheet
+          open={isKeypadOpen}
+          onClose={() => setIsKeypadOpen(false)}
+          ariaLabel="設定新計時"
+        >
+          <KeypadBody
+            keypadDigits={keypadDigits}
+            activeTable={activeTable}
+            currentRoundIndex={currentRoundIndex}
+            onDigit={pushDigit}
+            onBackspace={popDigit}
+            onClear={() => setKeypadDigits("000000")}
+            onPreset={(sec) => setKeypadDigits(secondsToKeypad(sec))}
+            onApplyOnly={() => applyKeypad(false)}
+            onApplyAndStart={() => applyKeypad(true)}
+            onUpdateRound={handleUpdateRound}
+          />
+        </BottomSheet>
+      )}
+
+      {/* OLED Night Saver Overlay */}
+      {portalMounted &&
+        isSaverMode &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("SAVER_MODE")}
+            className="fixed inset-0 z-[9999] bg-black text-slate-200 flex flex-col items-center justify-between px-6 py-8 cursor-pointer select-none"
+            style={{
+              paddingTop: "max(1.5rem, env(safe-area-inset-top))",
+              paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))",
+            }}
+            onDoubleClick={() => toggleSaverMode(false)}
+            onTouchEnd={handleSaverTouchEnd}
+          >
+            <div className="w-full max-w-5xl flex items-center justify-between gap-3">
+              <span className="text-sm font-medium text-slate-400 tabular-nums">
+                {activeTable && totalRounds > 0
+                  ? `第 ${currentRoundIndex + 1} 輪 · ${activeTable.title || selectedDay}`
+                  : t("SAVER_MODE")}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSaverMode(false);
+                }}
+                className="inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white/10 hover:bg-white/15 text-sm font-medium text-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+                <span>關閉（Esc）</span>
+              </button>
+            </div>
+
+            <div
+              className="relative flex items-center justify-center my-auto"
+              style={{ width: "min(82vw, 360px)", height: "min(82vw, 360px)" }}
+            >
+              <svg viewBox="0 0 320 320" className="w-full h-full -rotate-90" aria-hidden="true">
+                <circle
+                  cx="160"
+                  cy="160"
+                  r={saverRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="7"
+                />
+                <circle
+                  cx="160"
+                  cy="160"
+                  r={saverRadius}
+                  fill="none"
+                  stroke={isCritical || isFinished ? "#FFB4AB" : "#FFB58A"}
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  strokeDasharray={saverCircumference}
+                  strokeDashoffset={saverOffset}
+                  className="transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none"
+                />
+              </svg>
+
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                <span
+                  className={cn(
+                    "text-sm font-medium mb-2",
+                    isCritical || isFinished ? "text-[#FFB4AB]" : "text-slate-400",
+                  )}
+                >
+                  {statusLabel}
+                </span>
+                <div
+                  data-testid="timer-saver-remaining"
+                  className={cn(
+                    "tabular-nums font-medium leading-none tracking-[-0.03em]",
+                    isCritical || isFinished ? "text-[#FFB4AB]" : "text-slate-200",
+                  )}
+                  style={{ fontSize: "clamp(3.25rem, 14vw, 5.25rem)" }}
+                >
+                  {formatTime(timer.remaining)}
+                </div>
+                <span className="mt-4 text-[13px] text-slate-400 tabular-nums">
+                  {audioUnlocked ? t("AUDIO_UNLOCKED") : t("AUDIO_LOCKED")} · {clockLabel}
+                </span>
               </div>
             </div>
 
-            {activeTable ? (
-              <div className="flex-1 flex flex-col justify-between space-y-4">
-                <div className="space-y-1">
-                  <div className="text-[10px] font-mono text-fg-muted uppercase tracking-wider px-1">行政輪替表名稱</div>
-                  {dayTables.length > 1 && (
-                    <select aria-label="計時闖關表" value={activeTable.id} onChange={e => setSelectedTableId(e.target.value)}
-                      className="w-full rounded-md border border-input bg-card p-2 text-sm">
-                      {dayTables.map(table => <option key={table.id} value={table.id}>{table.title || "闖關表"}</option>)}
-                    </select>
-                  )}
-                  <div className="text-sm font-normal text-foreground px-1">
-                    {activeTable.title || `${selectedDay} 輪替表`} ({activeTable.rounds.length} 個輪次)
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between bg-stone-50 dark:bg-white/5 border border-stone-200/60 dark:border-white/10 rounded-lg p-4">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={currentRoundIndex <= 0}
-                    onClick={() => handleUpdateRound(currentRoundIndex - 1)}
-                    className="h-10 w-10 rounded-lg bg-white dark:bg-white/10 border border-stone-200/60 dark:border-white/10 text-foreground"
-                  >
-                    <ChevronLeft className="h-5 w-5" />
-                  </Button>
-                  <div className="text-center">
-                    <span className="text-[10px] font-mono text-fg-muted uppercase tracking-widest block">當前進度</span>
-                    <span className="text-xl font-mono text-orange-600 dark:text-orange-400 block mt-0.5">
-                      {activeTable.rounds.length ? `第 ${currentRoundIndex + 1} 輪 / Round ${currentRoundIndex + 1}` : "尚未安排輪次"}
-                    </span>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={currentRoundIndex >= activeTable.rounds.length - 1}
-                    onClick={() => handleUpdateRound(currentRoundIndex + 1)}
-                    className="h-10 w-10 rounded-lg bg-white dark:bg-white/10 border border-stone-200/60 dark:border-white/10 text-foreground"
-                  >
-                    <ChevronRight className="h-5 w-5" />
-                  </Button>
-                </div>
-
-                {activeTable.rounds[currentRoundIndex] && (
-                  <div className="p-3 bg-emerald-500/[0.04] border border-emerald-500/20 rounded-xl">
-                    <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 uppercase tracking-widest mb-1.5 font-medium">當前小隊分佈</div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                      {activeTable.teamOrders.map((team) => {
-                        const stop = rotationStop(activeTable, team, currentRoundIndex);
-                        return (
-                          <div key={team.id} className="text-xs font-mono text-foreground flex items-center justify-between py-1 border-b border-stone-200/40 dark:border-white/5 last:border-b-0">
-                            <span className="truncate">{team.name}</span>
-                            <span className="text-orange-600 dark:text-orange-400 font-medium truncate ml-2">→ {stop.label}{!stop.station && stop.detail ? `（${stop.detail}）` : ""}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex-1 flex flex-col items-center justify-center py-6 text-center text-fg-muted">
-                <Compass className="h-8 w-8 opacity-40 mb-2" />
-                <p className="text-xs font-mono">請先於「行政輪替表」分頁新增當日輪替表格以啟用輪次控制。</p>
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
-
- <Card className="w-full rounded-xl md:rounded-xl shadow-2xl bg-[#0B1012] border border-stone-200/80 dark:border-white/10 text-white flex flex-col items-center justify-between p-6 md:p-12 lg:p-16 min-h-[450px] relative overflow-hidden transition-all duration-700">
-  <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-stone-900/60 to-transparent opacity-80 pointer-events-none" />
-  <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-6 mb-8 relative z-10">
-   <div className="flex items-center gap-4 w-full sm:w-auto overflow-hidden">
-    <div className="p-3 bg-white/5 rounded-lg border border-white/10 backdrop-blur-md shrink-0">
-     <BellRing className="h-6 w-6 text-amber-500" />
+            <div className="text-[13px] text-slate-400">
+              {t("DOUBLE_TAP_WAKE")} · 按 Esc 離開
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
-    <div className="flex flex-col min-w-0">
-     <h3 className="font-mono text-xs text-white tracking-widest uppercase truncate">{t('TIMER_SYNC_STATUS')}</h3>
-     <div className="flex items-center gap-2 mt-1">
-      <span className={cn("text-[9px] font-mono uppercase tracking-wider", timer.isRunning ? "text-emerald-400" : "text-amber-400/90")}>Status: {timer.isRunning ? t('RUNNING') : t('STANDBY')}</span>
-      {!isOnline && (
-       <span className="flex items-center gap-1 text-[9px] font-mono text-rose-400 uppercase tracking-wider animate-pulse">
-        <WifiOff className="h-3 w-3" /> OFFLINE
-       </span>
-      )}
-     </div>
-    </div>
-   </div>
-   
-   <Button 
-    onClick={() => toggleSaverMode(true)}
-    variant="outline"
-    className="w-full sm:w-auto bg-white/5 border border-white/15 text-white hover:bg-white/10 hover:text-white rounded-md h-11 px-6 font-mono text-xs uppercase tracking-wider transition-all shrink-0 cursor-pointer"
-   >
-    <Moon className="h-4 w-4 mr-2" />
-    {t('SAVER_MODE')}
-   </Button>
-  </div>
-  <div className="flex-1 flex flex-col items-center justify-center w-full relative z-10">
-    <div className={cn(
-      "text-xs font-mono uppercase tracking-[0.3em] mb-4 transition-all duration-700",
-      isCritical ? "text-rose-400 animate-pulse" : "text-stone-400"
-    )}>
-      {isCritical ? t('REMAINING_TIME') : isFinished ? t('TIME_UP') : t('REMAINING_TIME')}
-    </div>
-    <div
-      data-testid="timer-remaining"
-      className={cn(
-      "font-mono font-light transition-all duration-700 text-center text-[clamp(4.5rem,20vw,14rem)] leading-none tracking-tight",
-      isCritical ? "text-rose-400 animate-pulse" : isFinished ? "text-rose-500" : "text-white"
-    )}>
-      {formatTime(timer.remaining)}
-    </div>
-    <div className="text-xs sm:text-sm font-mono text-stone-400 mt-4 tracking-widest">
-      {now ? now.toLocaleTimeString('zh-TW', { hour12: false }) : "--:--:--"}
-    </div>
-    <div className="w-full max-w-2xl h-2 bg-white/10 rounded-sm overflow-hidden mt-8 p-0 relative">
-      <div className={cn(
-        "h-full transition-all duration-1000 rounded-sm",
-        isCritical ? "bg-rose-500" : isFinished ? "bg-rose-600" : "bg-gradient-to-r from-orange-500 to-amber-400"
-      )} style={{ width: `${progress}%` }} />
-    </div>
-  </div>
-  </Card>
-  </div>
-
-  {isSaverMode && createPortal(
-    <div 
-      className="fixed inset-0 z-[9999] bg-[#0B1012] flex flex-col items-center justify-between py-12 px-6 cursor-pointer select-none"
-      style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
-      onDoubleClick={() => toggleSaverMode(false)}
-      onTouchEnd={handleSaverTouchEnd}
-    >
-      <div className="flex flex-col items-center space-y-2 mt-4">
-        <span className="px-3 py-1 rounded-sm border border-white/10 bg-white/5 text-[10px] font-mono tracking-widest text-stone-400 uppercase">
-          // SCREEN SAVER MODE //
-        </span>
-        <div className={cn(
-          "text-xs font-mono uppercase tracking-[0.3em] transition-all duration-700",
-          isCritical ? "text-rose-400 animate-pulse" : "text-stone-500"
-        )}>
-          {isCritical ? t('REMAINING_TIME') : isFinished ? t('TIME_UP') : t('SAVER_MODE')}
-        </div>
-      </div>
-
-      <div className="flex flex-col items-center justify-center my-auto">
-        <div
-          data-testid="timer-saver-remaining"
-          className={cn(
-          "font-mono font-light transition-all duration-700 text-center text-[clamp(5rem,24vw,20rem)] leading-none tracking-tight",
-          isCritical ? "text-rose-500 animate-pulse" : isFinished ? "text-rose-600" : "text-stone-300"
-        )}>
-          {formatTime(timer.remaining)}
-        </div>
-        <div className="flex items-center gap-3 mt-6">
-          <span className={cn(
-            "text-[10px] font-mono uppercase tracking-widest px-3 py-1 rounded-sm border",
-            audioUnlocked 
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400" 
-              : "bg-amber-500/10 border-amber-500/30 text-amber-400"
-          )}>
-            音效: {readiness === 'ready'
-              ? t('AUDIO_UNLOCKED')
-              : readiness === 'needs-gesture'
-               ? t('AUDIO_STATUS_PENDING')
-               : t('AUDIO_LOCKED')}
-          </span>
-          <span className="text-xs font-mono text-stone-500 tracking-widest">
-            {now ? now.toLocaleTimeString('zh-TW', { hour12: false }) : "--:--:--"}
-          </span>
-        </div>
-      </div>
-
-      <div className="text-stone-600 text-[10px] font-mono tracking-widest uppercase mb-4">
-        {t('DOUBLE_TAP_WAKE')}
-      </div>
-    </div>,
-    document.body
-  )}
-
- </div>
- );
+  );
 }

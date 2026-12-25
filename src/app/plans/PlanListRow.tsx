@@ -1,10 +1,11 @@
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowRight, Clock, Users } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { lightFormat as format } from "date-fns/lightFormat";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import type { LessonPlan, Group } from "@/types/plan";
 
-export const planTableColumns = "grid-cols-[28px_minmax(0,1.6fr)_minmax(72px,.75fr)_minmax(0,1.1fr)_70px_36px] gap-3 px-4 lg:grid-cols-[40px_minmax(0,1.75fr)_minmax(94px,.75fr)_minmax(0,1.1fr)_90px_44px] lg:gap-5 lg:px-6 xl:gap-8";
+export const planTableColumns =
+  "grid-cols-[28px_minmax(0,1.9fr)_110px_minmax(0,1.1fr)_84px_44px] gap-4 px-2 md:px-4 dark:px-5 lg:dark:px-6";
 
 // Match the existing Tailwind md breakpoint, including resize and device rotation.
 const desktop = "(min-width: 768px)";
@@ -33,76 +34,88 @@ interface RowProps {
 }
 
 export const PlanListRow = memo(function PlanListRow({
-  plan, group, category, members, index, language, desktop,
-  handleOpenPlan, prefetchPlan, renderPlanLink, renderPlanActions,
+  plan,
+  group,
+  category,
+  members,
+  index,
+  language,
+  desktop,
+  handleOpenPlan,
+  prefetchPlan,
+  renderPlanLink,
+  renderPlanActions,
 }: RowProps) {
   // A filter can renumber the row without changing the plan or its actions.
   const actions = useMemo(() => renderPlanActions(plan), [renderPlanActions, plan]);
   const groupBadge = getUnifiedGroupBadgeParams(group?.slug || plan.category, group?.nameZh || "");
   const indexStr = String(index + 1).padStart(2, "0");
   const isUncategorized = !category || category === "無分類";
+  const groupLabel = group ? (language === "zh" ? group.nameZh : group.nameEn) : "未分類";
+
   return desktop ? (
     <div
       data-testid={`plan-row-${plan.id}`}
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}
       onTouchStart={() => prefetchPlan(plan.id)}
-      className={cn("group grid cursor-pointer items-center py-5 transition-colors focus-within:bg-primary/5 hover:bg-primary/5", planTableColumns)}
+      className={cn(
+        "group grid cursor-pointer items-center py-4 transition-colors duration-150 motion-reduce:transition-none",
+        "focus-within:bg-surface-container/60 hover:bg-surface-container/60",
+        "dark:focus-within:bg-tonal-primary/[0.06] dark:hover:bg-tonal-primary/[0.06]",
+        "last:dark:rounded-b-[28px]",
+        planTableColumns,
+      )}
     >
-      {/* 01: Monospace index */}
+      {/* 1: Bare group-colored index */}
       <div
-        className="font-mono text-xs font-semibold transition-colors shrink-0"
-        style={{ color: group ? groupBadge.uiBg : undefined }}
+        className={cn(
+          "shrink-0 text-xs font-semibold tabular-nums",
+          group ? groupBadge.softText : "text-muted-foreground",
+        )}
       >
         {indexStr}
       </div>
 
-      {/* 02: Plan name & category */}
-      <div className="pr-4 min-w-0">
+      {/* 2: Plan name & category */}
+      <div className="min-w-0 pr-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          {renderPlanLink(plan, "truncate text-base font-normal text-foreground transition-colors group-hover:text-orange-700 dark:group-hover:text-orange-400")}
-          <ArrowRight aria-hidden className="size-3.5 shrink-0 text-orange-500 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" />
+          {renderPlanLink(
+            plan,
+            "truncate text-[15px] font-medium text-foreground transition-colors group-hover:text-tonal-primary",
+          )}
+          <ArrowRight
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-tonal-primary opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+          />
         </div>
-        <div className={cn(
-          "mt-1.5 truncate text-[12px] tracking-normal transition-colors",
-          isUncategorized ? "text-stone-400 dark:text-stone-500" : "text-fg-muted"
-        )}>
+        <div
+          className={cn(
+            "mt-0.5 truncate text-[13px]",
+            isUncategorized ? "text-muted-foreground/70" : "text-muted-foreground",
+          )}
+        >
           {category}
         </div>
       </div>
 
-      {/* 03: Division */}
-      <div className="min-w-0">
-        <span className={cn(
-          "inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-wide xl:px-3.5",
-          groupBadge.softBg,
-          groupBadge.softText,
-          groupBadge.softBorder
-        )}>
-          <span className={cn("w-1.5 h-1.5 rounded-full shrink-0 shadow-xs", groupBadge.colorDot)} />
-          <span className="truncate">{group ? (language === 'zh' ? group.nameZh : group.nameEn) : '未分類'}</span>
-        </span>
+      {/* 2: Group dot + label */}
+      <div className="inline-flex min-w-0 items-center gap-2 text-[13px] text-foreground">
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", groupBadge.colorDot)} aria-hidden="true" />
+        <span className="truncate">{groupLabel}</span>
       </div>
 
-      {/* 04: Collaborators */}
-      <div className="text-xs text-fg-secondary flex items-center gap-2 truncate font-sans">
-        {members ? (
-          <>
-            <Users className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
-            <span className="truncate" title={members}>{members}</span>
-          </>
-        ) : (
-          <span className="text-stone-300 dark:text-stone-600 font-mono text-xs">—</span>
-        )}
+      {/* 3: Collaborators / assignee */}
+      <div className="truncate text-[13px] text-muted-foreground">
+        {members ? <span title={members}>{members}</span> : <span className="opacity-50">—</span>}
       </div>
 
-      {/* 05: Modified time */}
-      <div className="text-xs font-mono text-fg-muted flex items-center gap-1.5">
-        <Clock className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
-        <span>{plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}</span>
+      {/* 4: Updated date */}
+      <div className="text-[13px] tabular-nums text-muted-foreground">
+        {plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}
       </div>
 
-      {/* 06: Actions */}
+      {/* 5: Actions */}
       <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
         {actions}
       </div>
@@ -113,56 +126,45 @@ export const PlanListRow = memo(function PlanListRow({
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}
       onTouchStart={() => prefetchPlan(plan.id)}
-      className="py-3.5 px-4 hover:bg-orange-500/[0.02] dark:hover:bg-orange-500/[0.04] transition-colors cursor-pointer"
+      className="cursor-pointer px-1 py-3.5 transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-container/60 dark:px-4 dark:hover:bg-tonal-primary/[0.06] first:dark:rounded-t-[24px] last:dark:rounded-b-[24px]"
     >
-      {/* Row 1: Index + Plan Name + Division Badge */}
+      {/* Row 1: Colored index + Plan name + assignee beside it + Group label */}
       <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <span
-            className="font-mono text-xs font-bold shrink-0"
-            style={{ color: group ? groupBadge.uiBg : 'var(--fg-muted)' }}
+            className={cn(
+              "shrink-0 text-xs font-semibold tabular-nums",
+              group ? groupBadge.softText : "text-muted-foreground",
+            )}
           >
             {indexStr}
           </span>
-          <h3 className="min-w-0 text-[15px] font-medium text-foreground">
+          <h3 className="min-w-0 truncate text-[15px] font-medium text-foreground">
             {renderPlanLink(plan, "block truncate")}
           </h3>
-        </div>
-        <span className={cn(
-          "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-mono font-medium tracking-wider uppercase border shrink-0",
-          groupBadge.softBg,
-          groupBadge.softText,
-          groupBadge.softBorder
-        )}>
-          <span className={cn("w-1.5 h-1.5 rounded-full shrink-0 shadow-xs", groupBadge.colorDot)} />
-          <span>{group ? (language === 'zh' ? group.nameZh : group.nameEn) : '未分類'}</span>
-        </span>
-      </div>
-
-      {/* Row 2: Category & Members + Timestamp & Actions */}
-      <div className="flex items-center justify-between gap-2 mt-1.5 text-xs">
-        <div className="flex items-center gap-2 min-w-0 text-fg-muted font-mono text-[11px] truncate">
-          {!isUncategorized && category && (
-            <span className="truncate max-w-[130px] text-fg-secondary">
-              {category}
+          {members && (
+            <span
+              title={members}
+              className="max-w-[34%] shrink-0 truncate text-xs text-muted-foreground"
+            >
+              {members}
             </span>
           )}
-          {!isUncategorized && category && members && (
-            <span className="text-stone-300 dark:text-stone-600 shrink-0">·</span>
-          )}
-          {members && (
-            <div className="flex items-center gap-1 truncate text-fg-secondary">
-              <Users className="w-3 h-3 text-stone-400 shrink-0" />
-              <span className="truncate max-w-[130px]">{members}</span>
-            </div>
-          )}
         </div>
+        <span className="shrink-0 text-xs text-muted-foreground">{groupLabel}</span>
+      </div>
 
-        <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center gap-1 text-[11px] font-mono text-fg-muted">
-            <Clock className="w-3 h-3 text-stone-400 shrink-0" />
-            <span>{plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}</span>
-          </div>
+      {/* Row 2: Category alone + Date & actions */}
+      <div className="mt-1 flex items-center justify-between gap-2">
+        {!isUncategorized && category ? (
+          <span className="min-w-0 truncate pl-6 text-xs text-muted-foreground">{category}</span>
+        ) : (
+          <span />
+        )}
+        <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}
+          </span>
           {actions}
         </div>
       </div>
