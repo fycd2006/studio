@@ -348,6 +348,44 @@ describe('行政中心 — 道具總覽手機版面', () => {
     cy.getByTestId('props-band').first().should('contain.text', '活動組').and('contain.text', '完成 1/1');
   });
 
+  it('P4d · 鎖定時按勾選會提示先解鎖；解鎖後按下去馬上變色', () => {
+    const box = () => cy.getByTestId('prop-row-activity-short').find('[role="checkbox"]').first();
+    // 按鈕本身是停用的，真人按的位置會落到外層
+    box().should('be.disabled').parent().click();
+    cy.contains('目前是鎖定狀態').should('be.visible');
+    box().should('have.attr', 'data-state', 'unchecked');
+
+    cy.getByTestId('admin-lock-toggle').click({ scrollBehavior: false });
+    // 存檔排在下一個 setTimeout 才開始。這裡只等 microtask，所以量到的是「存檔之前」就變色，
+    // 跟電腦快慢無關。
+    box().should('be.enabled').then(async ($box) => {
+      $box[0].click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect($box[0].dataset.state, '還沒開始存檔就已經變色').to.eq('checked');
+    });
+    cy.dbDocsUntil<PlanDoc>('lessonPlans', (docs) =>
+      docs.find((d) => d.id === scenario.planIds[0])?.props?.[1]?.isFromClub === true);
+  });
+
+  it('P4e · 分類前的標記用該組別的顏色：活動橘、教學綠，其他物品灰', () => {
+    const ORANGE = 'rgb(249, 115, 22)';
+    const GREEN = 'rgb(16, 185, 129)';
+    const colors = () => cy.getByTestId('props-band-marker').then(($markers) =>
+      $markers.toArray().map((el) => getComputedStyle(el).backgroundColor));
+
+    cy.getByTestId('admin-props-tab-activity').click();
+    colors().should('deep.equal', [ORANGE]);
+    cy.getByTestId('admin-props-tab-teaching').click();
+    colors().should('deep.equal', [GREEN]);
+    cy.getByTestId('admin-props-tab-all-props').click();
+    colors().should((all) => {
+      expect(all.slice(0, 2)).to.deep.equal([ORANGE, GREEN]);
+      expect(all, '其他物品的標記').to.have.length(3);
+      expect([ORANGE, GREEN]).not.to.include(all[2]);
+    });
+  });
+
   it('P4c · 分頁底線停在目前這一頁下面', () => {
     (['teaching', 'all-props', 'activity'] as const).forEach((tab) => {
       cy.getByTestId(`admin-props-tab-${tab}`).click().should('have.attr', 'aria-pressed', 'true').then(($tab) => {

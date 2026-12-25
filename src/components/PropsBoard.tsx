@@ -1,13 +1,14 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import { Check, CheckCheck, Pencil, Plus, ShoppingCart, Trash2, Warehouse, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PropInput } from "@/components/PropInput";
+import { useToast } from "@/hooks/use-toast";
 import { UNASSIGNED_USAGE_LABEL, type CampItemBlock, type CampItemEdit } from "@/lib/camp-items";
 import { useTranslation } from "@/lib/i18n-context";
-import { cn, stripHtml } from "@/lib/utils";
+import { cn, getUnifiedGroupBadgeParams, stripHtml } from "@/lib/utils";
 import type { LessonPlan, PropItem } from "@/types/plan";
 
 /**
@@ -19,7 +20,9 @@ import type { LessonPlan, PropItem } from "@/types/plan";
  * 顏色的意思一致：橘色＝還有事要做，綠色＝處理好了，灰色＝還沒開始。
  */
 
+type PropsGroup = "activity" | "teaching";
 type Tone = "none" | "todo" | "done";
+type MarkTone = "todo" | "done";
 type PlanGroups = Record<string, LessonPlan[]>;
 
 /** 要買的優先：社團有一部分、還要補買時兩格都會勾。 */
@@ -36,25 +39,24 @@ const LINE = "border-stone-200 dark:border-white/[0.08]";
 const MUTED = "text-stone-600 dark:text-stone-400";
 const ACCENT = "text-orange-800 dark:text-orange-400";
 /** 右邊兩顆勾選鈕的寬度；分類列的欄名用同一個寬度才對得齊。 */
-const CHECK_COLS = "grid grid-cols-2 gap-0.5 w-[5.625rem] md:w-32";
+const CHECK_COLS = "grid grid-cols-2 gap-0.5 w-[5.75rem] md:w-32";
 
 const SEGMENT_COLOR: Record<Tone, string> = {
   none: "bg-stone-300 dark:bg-[#364247]",
   todo: "bg-[#D9650B] dark:bg-[#FF8A33]",
   done: "bg-[#12805C] dark:bg-[#3CCB97]",
 };
-const CHECKED_COLOR: Record<Exclude<Tone, "none">, string> = {
-  todo: "group-data-[state=checked]:bg-[#F8D0AC] group-data-[state=checked]:text-[#8A3203] dark:group-data-[state=checked]:bg-[#5A3312] dark:group-data-[state=checked]:text-[#FFAE70]",
-  done: "group-data-[state=checked]:bg-[#B4DECB] group-data-[state=checked]:text-[#0A5239] dark:group-data-[state=checked]:bg-[#1A5240] dark:group-data-[state=checked]:text-[#7BE8BF]",
+const CHECKED_COLOR: Record<MarkTone, string> = {
+  todo: "data-[state=checked]:bg-[#F8D0AC] data-[state=checked]:text-[#8A3203] dark:data-[state=checked]:bg-[#5A3312] dark:data-[state=checked]:text-[#FFAE70]",
+  done: "data-[state=checked]:bg-[#B4DECB] data-[state=checked]:text-[#0A5239] dark:data-[state=checked]:bg-[#1A5240] dark:data-[state=checked]:text-[#7BE8BF]",
 };
-const ICON_COLOR: Record<Exclude<Tone, "none">, string> = {
+const ICON_COLOR: Record<MarkTone, string> = {
   todo: "text-[#B4500A] dark:text-[#FF8A33]",
   done: "text-[#12805C] dark:text-[#3CCB97]",
 };
-
 interface Mark {
   icon: LucideIcon;
-  tone: Exclude<Tone, "none">;
+  tone: MarkTone;
   label: string;
   short: string;
 }
@@ -74,7 +76,59 @@ function useMarks(): { purchase: [Mark, Mark]; confirm: [Mark, Mark] } {
   };
 }
 
-/** 併在一起的兩顆勾選鈕。整格都按得到。 */
+/**
+ * 一顆勾選鈕。資料要寫進去、整頁重畫後才會回來，等它才變色會像沒按到，
+ * 所以先用自己的狀態顯示；資料回來（或三秒後還沒變）就以資料為準。
+ */
+function CheckCell({ mark: { icon: Icon, tone, label }, name, value, disabled, first, onChange }: {
+  mark: Mark;
+  name: string;
+  value: boolean;
+  disabled: boolean;
+  first: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const [tapped, setTapped] = useState<boolean | null>(null);
+  useEffect(() => setTapped(null), [value]);
+  useEffect(() => {
+    if (tapped === null) return;
+    const timer = setTimeout(() => setTapped(null), 3000);
+    return () => clearTimeout(timer);
+  }, [tapped]);
+
+  return (
+    <CheckboxPrimitive.Root
+      checked={tapped ?? value}
+      disabled={disabled}
+      onCheckedChange={(next) => {
+        setTapped(next === true);
+        // 讓瀏覽器先畫出變色，再做比較重的存檔與整頁更新
+        setTimeout(() => onChange(next === true), 0);
+      }}
+      aria-label={`${name} ${label}`}
+      title={label}
+      className={cn(
+        "group grid h-9 w-full touch-manipulation select-none place-items-center rounded-[2px]",
+        first ? "rounded-l-[10px]" : "rounded-r-[10px]",
+        "bg-stone-200/80 text-stone-600 dark:bg-white/[0.08] dark:text-stone-300",
+        "transition-[filter,background-color,color] duration-150 active:duration-0 motion-reduce:transition-none",
+        "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        "enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-[0.85] dark:enabled:hover:brightness-125 dark:enabled:active:brightness-150",
+        // 鎖定時讓點擊落到外層，才能提示要先解鎖
+        "disabled:pointer-events-none disabled:data-[state=unchecked]:opacity-50",
+        CHECKED_COLOR[tone],
+      )}
+    >
+      <Icon
+        aria-hidden
+        className="size-[1.125rem] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-enabled:group-active:scale-75 group-data-[state=checked]:scale-110 motion-reduce:transition-none"
+        strokeWidth={2.1}
+      />
+    </CheckboxPrimitive.Root>
+  );
+}
+
+/** 併在一起的兩顆勾選鈕。 */
 function CheckPair({ name, marks, values, disabled, onChange, className }: {
   name: string;
   marks: [Mark, Mark];
@@ -83,33 +137,22 @@ function CheckPair({ name, marks, values, disabled, onChange, className }: {
   onChange: (index: 0 | 1, checked: boolean) => void;
   className?: string;
 }) {
+  const { toast } = useToast();
   return (
-    <div className={cn(CHECK_COLS, "min-h-9 md:min-h-10", className)}>
-      {marks.map(({ icon: Icon, tone, label }, index) => (
-        <CheckboxPrimitive.Root
-          key={label}
-          checked={values[index] || false}
+    <div
+      className={cn(CHECK_COLS, "min-h-[2.4375rem] items-center md:min-h-10", className)}
+      onClick={disabled ? () => toast({ title: "目前是鎖定狀態", description: "按左上角的鎖頭，解鎖後就能勾選。" }) : undefined}
+    >
+      {marks.map((mark, index) => (
+        <CheckCell
+          key={mark.label}
+          mark={mark}
+          name={name}
+          value={values[index] || false}
           disabled={disabled}
-          onCheckedChange={(checked) => onChange(index as 0 | 1, checked === true)}
-          aria-label={`${name} ${label}`}
-          title={label}
-          className={cn(
-            "group flex items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default",
-            index === 0 ? "rounded-l-lg" : "rounded-r-lg",
-          )}
-        >
-          <span
-            className={cn(
-              "grid h-[1.875rem] w-full place-items-center rounded-[2px] transition-colors md:h-8",
-              "bg-stone-200/80 text-stone-500 dark:bg-white/[0.08] dark:text-stone-400",
-              "group-enabled:group-hover:bg-stone-300 dark:group-enabled:group-hover:bg-white/[0.14]",
-              index === 0 ? "rounded-l-lg" : "rounded-r-lg",
-              CHECKED_COLOR[tone],
-            )}
-          >
-            <Icon aria-hidden className="size-4" strokeWidth={2.1} />
-          </span>
-        </CheckboxPrimitive.Root>
+          first={index === 0}
+          onChange={(checked) => onChange(index as 0 | 1, checked)}
+        />
       ))}
     </div>
   );
@@ -156,11 +199,19 @@ function ProgressStrip({ marks, values, remaining, groups }: {
 }
 
 /** 分類列：固定在操作列下面，捲到哪裡都看得到分類和兩顆勾選鈕的意思。 */
-function Band({ children, marks, progress }: { children: ReactNode; marks: [Mark, Mark]; progress: string | null }) {
+function Band({ children, group, marks, progress }: {
+  children: ReactNode;
+  /** 標記用這個組別的顏色（和教案庫同一套）；不屬於任何組別就用灰色。 */
+  group?: PropsGroup;
+  marks: [Mark, Mark];
+  progress: string | null;
+}) {
+  const marker = group ? getUnifiedGroupBadgeParams(group, "").colorDot : "bg-stone-400 dark:bg-stone-500";
   return (
     <div data-testid="props-band" className={cn("sticky top-[6.5rem] z-10 md:top-[7.25rem]", PAGE_BG)}>
-      <div className="flex min-h-9 items-center gap-2 bg-[#E9E3DB] pl-4 pr-2 md:rounded-lg md:pr-3 dark:bg-[#232C30]">
-        <div className="flex min-w-0 flex-1 items-center text-[0.9375rem] font-bold leading-5 text-foreground">{children}</div>
+      <div className="flex min-h-10 items-center gap-2 bg-[#E4DCD2] pl-4 pr-2 md:rounded-lg md:pr-3 dark:bg-[#27333A]">
+        <span aria-hidden data-testid="props-band-marker" className={cn("h-5 w-1 shrink-0 rounded-full", marker)} />
+        <div className="flex min-w-0 flex-1 items-center text-[1.0625rem] font-bold leading-6 text-foreground">{children}</div>
         {progress && <span className={cn("shrink-0 whitespace-nowrap text-xs tabular-nums", MUTED)}>{progress}</span>}
         <div className={cn(CHECK_COLS, "shrink-0")}>
           {marks.map(({ label, short }) => (
@@ -176,6 +227,7 @@ const BOARD = "w-full pb-4 font-headline md:mx-auto md:max-w-[90rem] md:px-10";
 const EMPTY = cn("px-4 py-3 text-xs md:text-sm", MUTED);
 
 interface PropsPurchaseListProps {
+  group: PropsGroup;
   groups: PlanGroups;
   locked: boolean;
   resolveMembers: (plan: LessonPlan) => string;
@@ -188,7 +240,7 @@ interface PropsPurchaseListProps {
 
 /** 活動道具、教學道具：採買清點用。解鎖後文字留在原位直接能改。 */
 export function PropsPurchaseList({
-  groups, locked, resolveMembers, renderPlanName, onUpdatePlan, onUpdateProp, onAddProp, onDeleteProp,
+  group, groups, locked, resolveMembers, renderPlanName, onUpdatePlan, onUpdateProp, onAddProp, onDeleteProp,
 }: PropsPurchaseListProps) {
   const { t } = useTranslation();
   const marks = useMarks().purchase;
@@ -219,7 +271,7 @@ export function PropsPurchaseList({
           ariaLabel={t("QUANTITY")}
           onChange={(quantity) => update({ quantity })}
           disabled={locked}
-          className={cn("px-0.5 text-right text-base font-semibold leading-5 tabular-nums md:text-base", color, span)}
+          className={cn("px-0.5 text-right text-[1.0625rem] font-bold leading-5 tabular-nums sm:text-[1.0625rem]", color, span)}
         />
         <PropInput
           value={prop.unit === "custom" ? "" : prop.unit || ""}
@@ -234,7 +286,7 @@ export function PropsPurchaseList({
           placeholder="輸入道具名稱..."
           onChange={(name) => update({ name })}
           disabled={locked}
-          className={cn("px-1.5 font-medium", color, showRemarks && "max-md:min-h-0 max-md:pb-0")}
+          className={cn("px-1.5 text-[0.9375rem] font-semibold leading-5", color, showRemarks && "max-md:min-h-0 max-md:pb-0")}
         />
         {/* 電腦版的備註自己一欄，沒寫也要留位置 */}
         <PropInput
@@ -290,8 +342,9 @@ export function PropsPurchaseList({
       />
       {categories.map(({ category, plans, items }) => (
         // key 用教案 id：改分類名稱時整群不重新掛載，手機鍵盤不會被收掉
-        <section key={plans[0].id} className="md:mb-2">
+        <section key={plans[0].id} className="mb-3 md:mb-4">
           <Band
+            group={group}
             marks={marks}
             progress={items.length > 0 ? `清點 ${count(items, (p) => purchaseTone(p) !== "none")}/${items.length}` : null}
           >
@@ -301,7 +354,7 @@ export function PropsPurchaseList({
               ariaLabel={t("CATEGORY")}
               onChange={(scheduledName) => plans.forEach((plan) => onUpdatePlan(plan.id, { scheduledName }))}
               disabled={locked}
-              className="min-h-0 px-0 text-[0.9375rem] font-bold leading-5 text-foreground sm:text-[0.9375rem] md:min-h-0"
+              className="min-h-0 px-0 text-[1.0625rem] font-bold leading-6 text-foreground sm:text-[1.0625rem] md:min-h-0"
             />
           </Band>
           {plans.map((plan, index) => (
@@ -309,13 +362,13 @@ export function PropsPurchaseList({
               key={plan.id}
               data-testid={`props-plan-${plan.id}`}
               className={cn(
-                "max-md:pb-1 md:grid md:grid-cols-[minmax(0,19fr)_2.5rem_minmax(0,13fr)_minmax(0,66fr)] md:py-0.5",
+                "md:grid md:grid-cols-[minmax(0,19fr)_2.5rem_minmax(0,13fr)_minmax(0,66fr)] max-md:pb-1.5 md:py-1",
                 index > 0 && cn("border-t", LINE),
               )}
             >
               <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)_2.75rem] items-start pl-4 pr-1 md:contents">
                 {locked ? (
-                  <div className={cn("min-h-9 py-2 pr-2 text-sm font-semibold leading-5 md:col-start-1 md:row-start-1 md:min-h-10 md:py-2.5 md:pl-4", ACCENT)}>
+                  <div className={cn("min-h-9 py-2 pr-2 leading-5 md:col-start-1 md:row-start-1 text-base md:min-h-10 md:py-2.5 md:pl-4 font-bold text-foreground")}>
                     {renderPlanName(plan)}
                   </div>
                 ) : (
@@ -324,7 +377,7 @@ export function PropsPurchaseList({
                     placeholder={t("SUBJECT")}
                     onChange={(activityName) => onUpdatePlan(plan.id, { activityName })}
                     disabled={false}
-                    className={cn("pl-0 pr-2 font-semibold md:col-start-1 md:row-start-1 md:pl-4", ACCENT)}
+                    className="pl-0 pr-2 text-base font-bold leading-5 text-foreground sm:text-base md:col-start-1 md:row-start-1 md:pl-4"
                   />
                 )}
                 <PropInput
@@ -352,7 +405,7 @@ export function PropsPurchaseList({
                 {plan.props?.length > 0 ? (
                   plan.props.map((prop) => renderItem(plan, prop))
                 ) : (
-                  <p className={cn("px-4 pb-2 text-xs md:py-2.5 md:pl-[6.625rem] md:text-sm", MUTED)}>無所需物品</p>
+                  <p className={cn("px-4 pb-2.5 text-xs md:py-2.5 md:pl-[6.625rem] md:text-sm", MUTED)}>無所需物品</p>
                 )}
               </div>
             </div>
@@ -378,8 +431,10 @@ interface PropsConfirmListProps {
 }
 
 /** 左邊分類（同一類只寫一次）｜右邊各項。 */
-const CATEGORY_GRID = "grid grid-cols-[5.25rem_minmax(0,1fr)] md:grid-cols-[minmax(0,14fr)_minmax(0,86fr)]";
-const CATEGORY_TEXT = cn("py-2.5 pl-4 pr-1.5 text-xs font-medium leading-4 md:text-sm md:leading-5 break-all", MUTED);
+const CATEGORY_GRID = "grid grid-cols-[5.25rem_minmax(0,1fr)] rounded-lg md:grid-cols-[minmax(0,14fr)_minmax(0,86fr)]";
+const CATEGORY_TEXT = cn("py-2.5 pl-4 pr-1.5 text-xs font-semibold leading-5 md:text-sm md:leading-5 break-all", MUTED);
+/** 列點的圓點。 */
+const DOT = "before:absolute before:left-0.5 before:top-[0.5rem] before:size-1.5 before:rounded-full before:bg-stone-400 dark:before:bg-stone-500";
 const CONFIRM_ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-center pr-2 md:pr-3";
 
 /** 全營期道具：出發前核對用，每一項要確認兩次。解鎖後只能勾選，版面跟鎖定時一樣。 */
@@ -405,8 +460,8 @@ export function PropsConfirmList({
       <p className={EMPTY}>{emptyText}</p>
     ) : (
       Object.entries(groups).map(([category, plans], index) => (
-        <div key={plans[0].id} className={cn(CATEGORY_GRID, index > 0 && cn("border-t", LINE))}>
-          <div className={CATEGORY_TEXT}>{category}</div>
+        <div key={plans[0].id} className={cn(CATEGORY_GRID, "max-md:grid-cols-1 max-md:pb-2 md:py-1", index > 0 && cn("border-t", LINE))}>
+          <div className={cn(CATEGORY_TEXT, "max-md:pb-0 max-md:pt-2")}>{category}</div>
           <div>
             {plans.map((plan, planIndex) => {
               const done = confirmTone(plan.isPropsPacked, plan.isPreDepartureChecked) === "done";
@@ -416,24 +471,24 @@ export function PropsConfirmList({
                   data-testid={`props-plan-${plan.id}`}
                   className={cn(
                     CONFIRM_ROW,
-                    "min-h-11 md:grid-cols-[minmax(0,20fr)_minmax(0,14fr)_minmax(0,52fr)_auto] md:items-start",
-                    planIndex > 0 && cn("border-t", LINE),
+                    "min-h-11 items-start max-md:pl-4 max-md:pt-0.5 md:grid-cols-[minmax(0,20fr)_minmax(0,14fr)_minmax(0,52fr)_auto] md:items-start",
+                    planIndex > 0 && "max-md:mt-2",
                   )}
                 >
                   <div className="py-2 pr-2 text-sm leading-5 md:contents">
                     <div className="flex flex-wrap items-baseline gap-x-2 md:contents">
-                      <span className={cn("font-semibold md:py-2.5 md:pr-3", done ? MUTED : "text-foreground")}>{renderPlanName(plan)}</span>
+                      <span className={cn("text-base font-bold md:py-2.5 md:pl-3 md:pr-3 md:leading-5", done ? MUTED : "text-foreground")}>{renderPlanName(plan)}</span>
                       <span className={cn("text-xs md:py-2.5 md:pr-3 md:text-sm md:leading-5", MUTED)}>{resolveMembers(plan)}</span>
                     </div>
                     {plan.props?.length > 0 ? (
-                      <ul className="flex flex-wrap gap-x-3 text-[0.8125rem] md:gap-x-5 md:py-2.5 md:pr-3 md:text-sm">
+                      <ul className="mt-1 space-y-1 text-[0.9375rem] md:mt-0 md:py-2.5 md:pr-3">
                         {plan.props.map((prop) => (
-                          <li key={prop.id} className={cn("break-all", done ? MUTED : "text-foreground")}>
+                          <li key={prop.id} className={cn("relative break-all pl-4", DOT, done ? MUTED : "text-foreground")}>
                             {prop.name}
-                            <span className={cn("ml-1 font-semibold tabular-nums", done ? MUTED : ACCENT)}>
-                              {prop.quantity}{prop.unit === "custom" ? "" : prop.unit}
+                            <span className={cn("ml-2 font-bold tabular-nums", done ? MUTED : ACCENT)}>
+                              {prop.quantity}{prop.unit === "custom" ? "" : ` ${prop.unit}`}
                             </span>
-                            {prop.remarks && <span className={cn("ml-1", MUTED)}>{prop.remarks}</span>}
+                            {prop.remarks && <span className={cn("ml-2 text-xs md:text-[0.8125rem]", MUTED)}>{prop.remarks}</span>}
                           </li>
                         ))}
                       </ul>
@@ -467,12 +522,12 @@ export function PropsConfirmList({
         remaining={remaining > 0 ? <>還差 <b className="font-semibold text-foreground">{remaining}</b> 項</> : "全部確認完了"}
         groups={[activity, teaching, camp].map((checks) => checks.map(([first, second]) => confirmTone(first, second)))}
       />
-      <section className="md:mb-2">
-        <Band marks={marks} progress={progressOf(activity)}>活動組</Band>
+      <section className="mb-3 md:mb-4">
+        <Band group="activity" marks={marks} progress={progressOf(activity)}>活動組</Band>
         {renderPlans(activityGroups, "目前沒有活動組資料")}
       </section>
-      <section className="md:mb-2">
-        <Band marks={marks} progress={progressOf(teaching)}>教學組</Band>
+      <section className="mb-3 md:mb-4">
+        <Band group="teaching" marks={marks} progress={progressOf(teaching)}>教學組</Band>
         {renderPlans(teachingGroups, "目前沒有教學組資料")}
       </section>
       <section data-testid="camp-items-body">
@@ -495,20 +550,21 @@ export function PropsConfirmList({
               />
             </div>
             <div>
-              {block.items.map((item, itemIndex) => (
-                <Fragment key={item.id}>
+              {block.items.map((item) => (
                   <div
+                    key={item.id}
                     data-testid={`camp-item-row-${item.id}`}
-                    className={cn(CONFIRM_ROW, itemIndex > 0 && cn("border-t", LINE))}
+                    className={CONFIRM_ROW}
                   >
-                    <div className="flex items-center">
+                    <div className="flex items-center pl-3">
+                      <span aria-hidden className="mr-2.5 size-1.5 shrink-0 rounded-full bg-stone-400 dark:bg-stone-500" />
                       <PropInput
                         value={item.name}
                         placeholder={t("PROP_NAME")}
                         onChange={(name) => onEditItems({ kind: "patch", itemId: item.id, patch: { name } })}
                         disabled={!editingItems}
                         className={cn(
-                          "pl-0 pr-2 font-medium",
+                          "pl-0 pr-2 text-[0.9375rem] font-semibold leading-5",
                           confirmTone(item.isPacked, item.isChecked) === "done" ? MUTED : "text-foreground",
                         )}
                         testId={`camp-item-name-${item.id}`}
@@ -536,7 +592,6 @@ export function PropsConfirmList({
                       onChange={(i, checked) => onEditItems({ kind: "patch", itemId: item.id, patch: i === 0 ? { isPacked: checked } : { isChecked: checked } })}
                     />
                   </div>
-                </Fragment>
               ))}
             </div>
           </div>
