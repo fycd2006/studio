@@ -76,7 +76,7 @@ interface O2RichEditorProps {
   fieldName?: string;
 }
 
-export function O2RichEditor({
+function O2RichEditorImpl({
   label,
   value,
   onChange,
@@ -105,13 +105,17 @@ export function O2RichEditor({
   const readOnlyRef = useRef(readOnly);
   const getPasteBudgetRef = useRef(getPasteBudget);
   const onDirtyRef = useRef(onDirty);
+  const onFocusRef = useRef(onFocusProp);
+  const onBlurRef = useRef(onBlurProp);
 
   useEffect(() => {
     onChangeRef.current = onChange;
     readOnlyRef.current = readOnly;
     getPasteBudgetRef.current = getPasteBudget;
     onDirtyRef.current = onDirty;
-  }, [onChange, readOnly, getPasteBudget, onDirty]);
+    onFocusRef.current = onFocusProp;
+    onBlurRef.current = onBlurProp;
+  }, [onChange, readOnly, getPasteBudget, onDirty, onFocusProp, onBlurProp]);
 
   const flushPendingInput = useCallback(() => {
     if (!debounceTimer.current) return;
@@ -338,7 +342,7 @@ export function O2RichEditor({
       if (readOnlyRef.current) return;
       setIsFocused(true);
       setActiveEditor(currentEditor);
-      onFocusProp?.();
+      onFocusRef.current?.();
     },
     onBlur: ({ event }) => {
       const nextTarget = (event as FocusEvent | undefined)?.relatedTarget as Node | null;
@@ -356,7 +360,7 @@ export function O2RichEditor({
       }
       setIsFocused(false);
       flushPendingInputRef.current();
-      onBlurProp?.();
+      onBlurRef.current?.();
     },
   });
 
@@ -477,67 +481,75 @@ export function O2RichEditor({
         {!readOnly && editor && (
           <>
             <LinkTools editor={editor} />
-            <SlashCommandMenu editor={editor} />
-            <TableToolbar editor={editor} />
+            {isFocused && (
+              <>
+                <SlashCommandMenu editor={editor} />
+                <TableToolbar editor={editor} />
+              </>
+            )}
             <TableContextMenu editor={editor} />
           </>
         )}
 
         {/* Centered Image Insert Dialog (Local Upload + URL) */}
-        <Dialog open={isImageModalOpen} onOpenChange={setIsImageModalOpen}>
-          <DialogContent
-            data-editor-format-control=""
-            className="max-w-sm rounded-2xl border-stone-200/80 bg-white/95 backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
-          >
-            <DialogHeader>
-              <DialogTitle className="text-base">{editor?.isActive("image") ? "替換圖片" : "插入圖片"}</DialogTitle>
-              <DialogDescription className="text-xs">
-                圖片會自動壓縮後存進教案。也可以直接把圖片貼到內文。
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 pt-1">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => void handleUploadImageFile(e)}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isUploadingImage}
-                onClick={() => fileInputRef.current?.click()}
-                className="h-10 w-full gap-2 rounded-xl border-dashed border-orange-500/45 bg-orange-500/5 text-xs font-medium text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
-              >
-                <Upload className="size-4" aria-hidden="true" />
-                {isUploadingImage ? "正在壓縮處理圖片…" : "從裝置選擇圖片"}
-              </Button>
-
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="h-px flex-1 bg-border" />
-                或貼上網址
-                <span className="h-px flex-1 bg-border" />
-              </div>
-
-              <form onSubmit={handleInsertImageUrl} className="flex gap-2">
-                <Input
-                  type="url"
-                  required
-                  aria-label="圖片網址"
-                  placeholder="https://example.com/image.jpg"
-                  value={imageUrlInput}
-                  onChange={(e) => setImageUrlInput(e.target.value)}
-                  className="h-9 text-base sm:text-xs"
+        {isImageModalOpen && (
+          <Dialog open={isImageModalOpen} onOpenChange={setIsImageModalOpen}>
+            <DialogContent
+              data-editor-format-control=""
+              className="max-w-sm rounded-2xl border-stone-200/80 bg-white/95 backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
+            >
+              <DialogHeader>
+                <DialogTitle className="text-base">{editor?.isActive("image") ? "替換圖片" : "插入圖片"}</DialogTitle>
+                <DialogDescription className="text-xs">
+                  圖片會自動壓縮後存進教案。也可以直接把圖片貼到內文。
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 pt-1">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => void handleUploadImageFile(e)}
                 />
-                <Button type="submit" size="sm" className="h-9 shrink-0 px-3 text-xs">
-                  {editor?.isActive("image") ? "替換" : "插入"}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isUploadingImage}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-10 w-full gap-2 rounded-xl border-dashed border-orange-500/45 bg-orange-500/5 text-xs font-medium text-orange-700 hover:bg-orange-500/10 dark:text-orange-300"
+                >
+                  <Upload className="size-4" aria-hidden="true" />
+                  {isUploadingImage ? "正在壓縮處理圖片…" : "從裝置選擇圖片"}
                 </Button>
-              </form>
-            </div>
-          </DialogContent>
-        </Dialog>
+
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  或貼上網址
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+
+                <form onSubmit={handleInsertImageUrl} className="flex gap-2">
+                  <Input
+                    type="url"
+                    required
+                    aria-label="圖片網址"
+                    placeholder="https://example.com/image.jpg"
+                    value={imageUrlInput}
+                    onChange={(e) => setImageUrlInput(e.target.value)}
+                    className="h-9 text-base sm:text-xs"
+                  />
+                  <Button type="submit" size="sm" className="h-9 shrink-0 px-3 text-xs">
+                    {editor?.isActive("image") ? "替換" : "插入"}
+                  </Button>
+                </form>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
     </div>
   );
 }
+
+export const O2RichEditor = React.memo(O2RichEditorImpl);

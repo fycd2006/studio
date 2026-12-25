@@ -1,7 +1,8 @@
 "use client"
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
-import { DEFAULT_GROUPS, LessonPlan, PlanCategory, Camp, RotationTableData, UserSettings, PlanVersion, Group, CampItem } from '@/types/plan';
+import React, { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { DEFAULT_GROUPS, LessonPlan, PlanCategory, Camp, RotationTableData, UserSettings, Group, CampItem } from '@/types/plan';
 import { 
   useUser, 
   useFirestore, 
@@ -12,41 +13,17 @@ import {
   updateDocumentNonBlocking,
   deleteDocumentNonBlocking,
 } from '@/firebase';
-import { collection, query, doc, orderBy, where, limit, getDocs, getDoc, setDoc, updateDoc, writeBatch, deleteField, runTransaction } from 'firebase/firestore';
-import { getCorrectedNow, getServerTimeOffset } from '@/hooks/use-server-time';
-import { format } from 'date-fns';
-import * as jsondiffpatch from 'jsondiffpatch';
+import { collection, query, doc, orderBy, where, updateDoc, runTransaction } from 'firebase/firestore';
+import { useTableHistory } from '@/hooks/use-table-history';
 import { useAuth } from '@/lib/auth-context';
 import { isAssigneeEdit, mergePlanUpdate } from '@/lib/plan-personnel';
+import { sameValue } from '@/lib/plan-sync';
 import { toast } from '@/hooks/use-toast';
 import { isCampAccessible, pickFallbackCamp } from '@/lib/camp-access';
 import { applyCampItemEdit, type CampItemEdit } from '@/lib/camp-items';
-
-const sanitizeForFirestore = (obj: any): any => {
-  if (obj === undefined) return null;
-  if (Array.isArray(obj)) {
-    return obj.map(item => item === undefined ? null : sanitizeForFirestore(item));
-  } else if (obj !== null && typeof obj === 'object') {
-    return Object.entries(obj).reduce((acc, [key, value]) => {
-      if (value !== undefined) {
-        acc[key] = sanitizeForFirestore(value);
-      }
-      return acc;
-    }, {} as any);
-  }
-  return obj;
-};
-
-const jdp = jsondiffpatch.create({
-  propertyFilter: (name: string) => !['updatedAt'].includes(name),
-  objectHash: (obj: any) => obj.id || JSON.stringify(obj),
-});
-
-const SNAPSHOT_INTERVAL = 10; // Save full snapshot every 10 versions
-
-const USER_COLORS = [
-  '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#d946ef', '#f43f5e'
-];
+import { PlansContext, PlanNavigationContext, type CampUpdate } from '@/hooks/use-plans';
+export type { CampUpdate } from '@/hooks/use-plans';
+import { getRouteDataScope } from '@/lib/route-data-scope';
 
 const DEFAULT_CAMP_ITEMS: Omit<CampItem, 'id'>[] = [
   { usage: "睡覺用", name: "巧拼" },
@@ -86,88 +63,12 @@ const normalizeSlug = (raw: string) =>
 const DEFAULT_GROUP_TYPES = ['活動組', '教學組'];
 const DEFAULT_ACTIVITY_TYPES = ['劇本', '大地遊戲', '科學闖關', '科學實驗', '手作課程', '相見歡', '起床遊戲'];
 
-function getAuthorColor(uid: string) {
-  let hash = 0;
-  for (let i = 0; i < uid.length; i++) {
-    hash = uid.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return USER_COLORS[Math.abs(hash) % USER_COLORS.length];
-}
-
-/**
- * `updateCamp` 能改的欄位。
- *
- * ⚠️ 刻意排除 `campItems` —— 那是**一份文件裡的一個陣列**，`updateDoc` 整個換掉它，
- *    所以「呼叫端自己 read-modify-write」在同一個 tick 裡呼叫兩次就會互相覆蓋
- *    （GitHub issue #11 ③）。唯一合法的寫入路徑是 `updateCampItems`，
- *    而這個型別就是編譯器用來保證「沒有第二個寫入者」的閘門。
- */
-export type CampUpdate = Omit<Partial<Camp>, 'campItems'>;
-
-interface PlansContextType {
-  isLoading: boolean;
-  camps: Camp[];
-  defaultCampId: string | null;
-  setDefaultCampId: (campId: string) => void;
-  activeCampId: string | null;
-  setActiveCampId: (id: string | null) => void;
-  addCamp: (name: string, fields?: Partial<Camp>) => void;
-  updateCamp: (id: string, updates: CampUpdate) => void;
-  deleteCamp: (id: string) => void;
-  /** 營期物品的**唯一**寫入路徑。見 `src/lib/camp-items.ts`。 */
-  updateCampItems: (campId: string, edit: CampItemEdit) => void;
-  toggleCampLock: (campId: string) => void;
-  plans: LessonPlan[];
-  tables: RotationTableData[];
-  activePlan: LessonPlan | null;
-  activePlanId: string | null;
-  setActivePlanId: (id: string | null) => void;
-  updatePlan: (id: string, updates: Partial<LessonPlan>) => void;
-  deletePlan: (id: string) => void;
-  addPlan: (categoryOrSlug: PlanCategory | string) => string | undefined;
-  reorderPlans: (category: PlanCategory, startIndex: number, endIndex: number) => void;
-  activePlanVersions: PlanVersion[];
-  /** 回傳 true 代表真的建了一筆版本（讓呼叫端能分辨成功與「其實沒存」）。 */
-  savePlanVersion: (name: string, isAuto?: boolean, draft?: LessonPlan) => Promise<boolean>;
-  /** 回傳還原後的完整狀態；還原不了就回傳 null（讓呼叫端能分辨成功與失敗）。 */
-  restorePlanVersion: (versionId: string) => Promise<LessonPlan | null>;
-  updatePlanVersionName: (versionId: string, versionName: string) => Promise<void>;
-  /** 回傳 true 代表真的刪掉了；false 代表沒刪（例如刪了會讓後面的歷史救不回來）。 */
-  deletePlanVersion: (versionId: string) => Promise<boolean>;
-  autoSaveCurrentState: (draft?: LessonPlan) => void;
-  getFullVersionState: (version: PlanVersion) => Promise<LessonPlan>;
-  undoPlan: () => void;
-  redoPlan: () => void;
-  canUndoPlan: boolean;
-  canRedoPlan: boolean;
-  addTable: (dayOrData?: string | Partial<RotationTableData>) => void;
-  updateTable: (id: string, u: Partial<RotationTableData>) => void;
-  deleteTable: (id: string) => void;
-  undoTable: () => void;
-  redoTable: () => void;
-  canUndoTable: boolean;
-  canRedoTable: boolean;
-  viewMode: 'editor' | 'admin';
-  setViewMode: (mode: 'editor' | 'admin') => void;
-  isSaving: boolean;
-  activityTypes: string[];
-  addActivityType: (newType: string) => void;
-  removeActivityType: (typeToRemove: string) => void;
-  groups: Group[];
-  addGroup: (input: { nameZh: string; nameEn?: string; slug?: string }) => void;
-  updateGroup: (id: string, updates: Partial<Group>) => void;
-  deleteGroup: (id: string) => void;
-  groupTypes: string[];
-  addGroupType: (newGroup: string) => void;
-  removeGroupType: (groupToRemove: string) => void;
-}
-
-const PlansContext = createContext<PlansContextType | undefined>(undefined);
-
 export function PlansProvider({ children }: { children: ReactNode }) {
   const { user: identity, isUserLoading } = useUser();
   const db = useFirestore();
   const { role, member } = useAuth();
+  const pathname = usePathname() || '';
+  const { needsAllPlans, needsTables } = getRouteDataScope(pathname);
   const user = member ? identity : null;
 
   const [activeCampId, setActiveCampId] = useState<string | null>(() => {
@@ -189,25 +90,25 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     if (!db || !user) return null;
     return query(collection(db, 'camps'), orderBy('createdAt', 'desc'));
   }, [db, user]);
-  const { data: campsData } = useCollection<Camp>(campsQuery);
-  const camps = campsData || [];
+  const { data: campsData } = useCollection<Camp>(campsQuery, true);
+  const camps = useMemo(() => campsData ?? [], [campsData]);
 
   const plansQuery = useMemoFirebase(() => {
-    if (!db || !user || !activeCampId) return null;
+    if (!db || !user || !activeCampId || !needsAllPlans) return null;
     return query(collection(db, 'lessonPlans'), where('campId', '==', activeCampId));
-  }, [db, user, activeCampId]);
-  const { data: rawPlansData } = useCollection<LessonPlan>(plansQuery);
+  }, [db, user, activeCampId, needsAllPlans]);
+  const { data: rawPlansData } = useCollection<LessonPlan>(plansQuery, true);
   const allPlans = useMemo(() => {
     if (!rawPlansData) return [];
     return [...rawPlansData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }, [rawPlansData]);
 
   const tablesQuery = useMemoFirebase(() => {
-    if (!db || !user || !activeCampId) return null;
+    if (!db || !user || !activeCampId || !needsTables) return null;
     return query(collection(db, 'rotationTables'), where('campId', '==', activeCampId));
-  }, [db, user, activeCampId]);
+  }, [db, user, activeCampId, needsTables]);
   const { data: allTablesData } = useCollection<RotationTableData>(tablesQuery);
-  const allTables = allTablesData || [];
+  const allTables = useMemo(() => allTablesData ?? [], [allTablesData]);
 
   const settingsRef = useMemoFirebase(() => {
     if (!db || !user) return null;
@@ -215,8 +116,36 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   }, [db, user]);
   const { data: settings } = useDoc<UserSettings>(settingsRef);
 
+  // Timer writes update userSettings/global on every start/stop/reset/finishRound.
+  // Keep only the non-timer fields PlansProvider reads so timer ticks don't re-render
+  // every usePlans() consumer.
+  const stableSettingsRef = useRef<{
+    defaultCampId: string | null;
+    groups: Group[];
+    activityTypes: string[];
+    groupTypes: string[];
+  }>({
+    defaultCampId: null,
+    groups: [],
+    activityTypes: DEFAULT_ACTIVITY_TYPES,
+    groupTypes: [],
+  });
+  const planSettings = useMemo(() => {
+    const next = {
+      defaultCampId: settings?.defaultCampId || null,
+      groups: settings?.groups || [],
+      activityTypes: settings?.activityTypes || DEFAULT_ACTIVITY_TYPES,
+      groupTypes: settings?.groupTypes || [],
+    };
+    if (sameValue(stableSettingsRef.current, next)) {
+      return stableSettingsRef.current;
+    }
+    stableSettingsRef.current = next;
+    return next;
+  }, [settings]);
+
   const groups = useMemo(() => {
-    const savedGroups = settings?.groups || [];
+    const savedGroups = planSettings.groups;
     const bySlug = new Map<string, Group>();
 
     DEFAULT_GROUPS.forEach(group => bySlug.set(group.slug, group));
@@ -230,172 +159,24 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     });
 
     return Array.from(bySlug.values());
-  }, [settings?.groups]);
+  }, [planSettings.groups]);
 
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
+  const switchToLinkedCamp = useCallback((campId: string, _planId: string) => {
+    if (!user) return;
+    const camp = camps.find(c => c.id === campId);
+    setActiveCampId(campId);
+    if (camp) {
+      toast({ title: `已切換到「${camp.name}」`, description: "這份教案屬於這個營隊。" });
+    }
+  }, [user, camps]);
+
   const [viewMode, setViewMode] = useState<'editor' | 'admin'>('editor');
 
-  const versionsQuery = useMemoFirebase(() => {
-    if (!db || !user || !activePlanId) return null;
-    return query(collection(db, 'planVersions'), where('planId', '==', activePlanId), orderBy('createdAt', 'desc'));
-  }, [db, user, activePlanId]);
-  const { data: versionsData } = useCollection<PlanVersion>(versionsQuery);
-  const activePlanVersions = useMemo(() => versionsData ?? [], [versionsData]);
+  const { addTable, updateTable, deleteTable, undoTable, redoTable, canUndoTable, canRedoTable } =
+    useTableHistory(db, user?.uid, activeCampId, allTablesData);
 
-  // History state for plans
-  const [planHistory, setPlanHistory] = useState<{ past: LessonPlan[][], future: LessonPlan[][] }>({ past: [], future: [] });
-  const lastPlanStateRef = useRef<LessonPlan[]>([]);
-
-  // History state for tables
-  const [tableHistory, setTableHistory] = useState<{ past: RotationTableData[][], future: RotationTableData[][] }>({ past: [], future: [] });
-  const lastTableStateRef = useRef<RotationTableData[]>([]);
-
-  useEffect(() => {
-    if (allPlans.length > 0) {
-      lastPlanStateRef.current = allPlans;
-    }
-  }, [allPlans]);
-
-  useEffect(() => {
-    if (allTables.length > 0) {
-      lastTableStateRef.current = allTables;
-    }
-  }, [allTables]);
-
-  const pushPlanHistory = useCallback(() => {
-    setPlanHistory(prev => {
-      const snapshot = lastPlanStateRef.current;
-      const last = prev.past[prev.past.length - 1];
-      if (last && JSON.stringify(last) === JSON.stringify(snapshot)) {
-        return prev;
-      }
-      return {
-        past: [...prev.past.slice(-20), snapshot],
-        future: []
-      };
-    });
-  }, []);
-
-  const pushTableHistory = useCallback(() => {
-    setTableHistory(prev => {
-      const snapshot = lastTableStateRef.current;
-      const last = prev.past[prev.past.length - 1];
-      if (last && JSON.stringify(last) === JSON.stringify(snapshot)) {
-        return prev;
-      }
-      return {
-        past: [...prev.past.slice(-20), snapshot],
-        future: []
-      };
-    });
-  }, []);
-
-  const undoPlan = useCallback(() => {
-    if (planHistory.past.length === 0 || !db) return;
-    const current = lastPlanStateRef.current;
-    const currentJson = JSON.stringify(current);
-    
-    let targetIdx = planHistory.past.length - 1;
-    while (targetIdx >= 0 && JSON.stringify(planHistory.past[targetIdx]) === currentJson) {
-      targetIdx--;
-    }
-    if (targetIdx < 0) return;
-    
-    const previous = planHistory.past[targetIdx];
-    
-    setPlanHistory(prev => ({
-      past: prev.past.slice(0, targetIdx),
-      future: [current, ...prev.future]
-    }));
-
-    const previousIds = new Set(previous.map(p => p.id));
-    current.forEach(p => {
-      if (!previousIds.has(p.id)) {
-        deleteDocumentNonBlocking(doc(db, 'lessonPlans', p.id));
-      }
-    });
-
-    previous.forEach(p => {
-      setDocumentNonBlocking(doc(db, 'lessonPlans', p.id), { ...p, leadAssignees: p.leadAssignees ?? null, assistantAssignees: p.assistantAssignees ?? null, updatedAt: Date.now() }, { merge: true });
-    });
-  }, [planHistory, db]);
-
-  const redoPlan = useCallback(() => {
-    if (planHistory.future.length === 0 || !db) return;
-    const next = planHistory.future[0];
-    const current = lastPlanStateRef.current;
-
-    setPlanHistory(prev => ({
-      past: [...prev.past, current],
-      future: prev.future.slice(1)
-    }));
-
-    const nextIds = new Set(next.map(p => p.id));
-    current.forEach(p => {
-      if (!nextIds.has(p.id)) {
-        deleteDocumentNonBlocking(doc(db, 'lessonPlans', p.id));
-      }
-    });
-
-    next.forEach(p => {
-      setDocumentNonBlocking(doc(db, 'lessonPlans', p.id), { ...p, leadAssignees: p.leadAssignees ?? null, assistantAssignees: p.assistantAssignees ?? null, updatedAt: Date.now() }, { merge: true });
-    });
-  }, [planHistory, db]);
-
-  const undoTable = useCallback(() => {
-    if (tableHistory.past.length === 0 || !db) return;
-    const current = lastTableStateRef.current;
-    const currentJson = JSON.stringify(current);
-
-    let targetIdx = tableHistory.past.length - 1;
-    while (targetIdx >= 0 && JSON.stringify(tableHistory.past[targetIdx]) === currentJson) {
-      targetIdx--;
-    }
-    if (targetIdx < 0) return;
-
-    const previous = tableHistory.past[targetIdx];
-
-    setTableHistory(prev => ({
-      past: prev.past.slice(0, targetIdx),
-      future: [current, ...prev.future]
-    }));
-
-    const previousIds = new Set(previous.map(t => t.id));
-    current.forEach(t => {
-      if (!previousIds.has(t.id)) {
-        deleteDocumentNonBlocking(doc(db, 'rotationTables', t.id));
-      }
-    });
-
-    previous.forEach(t => {
-      setDocumentNonBlocking(doc(db, 'rotationTables', t.id), t, { merge: true });
-    });
-  }, [tableHistory, db]);
-
-  const redoTable = useCallback(() => {
-    if (tableHistory.future.length === 0 || !db) return;
-    const next = tableHistory.future[0];
-    const current = lastTableStateRef.current;
-
-    setTableHistory(prev => ({
-      past: [...prev.past, current],
-      future: prev.future.slice(1)
-    }));
-
-    const nextIds = new Set(next.map(t => t.id));
-    current.forEach(t => {
-      if (!nextIds.has(t.id)) {
-        deleteDocumentNonBlocking(doc(db, 'rotationTables', t.id));
-      }
-    });
-
-    next.forEach(t => {
-      setDocumentNonBlocking(doc(db, 'rotationTables', t.id), t, { merge: true });
-    });
-  }, [tableHistory, db]);
-
-
-  const defaultCampId = settings?.defaultCampId || null;
+  const defaultCampId = planSettings.defaultCampId;
 
   const setDefaultCampId = useCallback((campId: string) => {
     if (!db) return;
@@ -417,7 +198,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     const isJustLoggedIn = typeof window !== 'undefined' && sessionStorage.getItem('studio_just_logged_in') === 'true';
     if (isJustLoggedIn) {
       sessionStorage.removeItem('studio_just_logged_in');
-      const preferred = pickFallbackCamp(camps, role, settings?.defaultCampId);
+      const preferred = pickFallbackCamp(camps, role, planSettings.defaultCampId);
       if (preferred) {
         setActiveCampId(preferred.id);
         return;
@@ -432,9 +213,9 @@ export function PlansProvider({ children }: { children: ReactNode }) {
 
     // 退路：登入首選專案 →（不可用則）第一個可用的 →（都不可用）null。
     // 這裡刻意**不**退到 camps[0] —— 那一筆同樣可能是鎖定的。
-    const fallback = pickFallbackCamp(camps, role, settings?.defaultCampId);
+    const fallback = pickFallbackCamp(camps, role, planSettings.defaultCampId);
     setActiveCampId(fallback ? fallback.id : null);
-  }, [campsData, camps, activeCampId, settings?.defaultCampId, role]);
+  }, [campsData, camps, activeCampId, planSettings.defaultCampId, role]);
 
   const addCamp = useCallback((name: string, fields?: Partial<Camp>) => {
     if (!db || !user) return;
@@ -473,7 +254,6 @@ export function PlansProvider({ children }: { children: ReactNode }) {
 
   const addPlan = useCallback((categoryOrSlug: PlanCategory | string) => {
     if (!db || !user || !activeCampId) return;
-    pushPlanHistory();
 
     const normalizedInput = String(categoryOrSlug);
     const targetGroup = groups.find(g => g.slug === normalizedInput)
@@ -493,204 +273,44 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     setDocumentNonBlocking(doc(db, 'lessonPlans', planId), newPlan, { merge: true });
     setActivePlanId(planId);
     return planId;
-  }, [db, user, activeCampId, pushPlanHistory, groups]);
+  }, [db, user, activeCampId, groups]);
 
-  const pendingAssigneeWrites = useRef(new Map<string, Promise<void>>());
+  const pendingAssigneeWrites = useRef(new Map<string, Promise<boolean>>());
   const updatePlan = useCallback((id: string, updates: Partial<LessonPlan>) => {
-    if (!db) return;
-    pushPlanHistory();
-    const filteredUpdates = Object.fromEntries(
-      Object.entries(updates).filter(([_, v]) => v !== undefined)
-    );
     const ref = doc(db, 'lessonPlans', id);
-    const changes = { ...filteredUpdates, updatedAt: Date.now() };
-    if (!isAssigneeEdit(updates)) {
-      updateDocumentNonBlocking(ref, changes);
-      return;
-    }
-    // Rebuild the combined legacy field from both roles at commit time.
+    const fields = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+    const changes = { ...fields, updatedAt: Date.now() };
+    const personnel = isAssigneeEdit(updates);
     const writes = pendingAssigneeWrites.current;
-    const queued = (writes.get(id) ?? Promise.resolve())
-      .then(() => runTransaction(db, async transaction => {
-        const snapshot = await transaction.get(ref);
-        if (!snapshot.exists()) throw new Error('教案已移除');
-        const merged = mergePlanUpdate(snapshot.data() as LessonPlan, updates);
-        transaction.update(ref, {
-          ...changes,
-          members: merged.members,
-          leadMember: merged.leadMember,
-          assistantMember: merged.assistantMember,
-        });
-      }))
-      .catch(() => { toast({ title: '無法儲存關主人員，請重新編輯', variant: 'destructive' }); })
-      .finally(() => { if (writes.get(id) === queued) writes.delete(id); });
-    writes.set(id, queued);
-  }, [db, pushPlanHistory]);
+    const write = () => personnel ? runTransaction(db, async transaction => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists()) throw new Error('教案已移除');
+      const merged = mergePlanUpdate(snapshot.data() as LessonPlan, updates);
+      transaction.update(ref, {
+        ...changes, members: merged.members,
+        leadMember: merged.leadMember, assistantMember: merged.assistantMember,
+      });
+    }) : updateDoc(ref, changes);
+    // Typing still writes immediately. A later update must not overtake an assignee transaction.
+    const pending = writes.get(id);
+    const result = (pending ? pending.then(write) : write()).then(() => true, () => {
+      toast({ title: personnel ? '無法儲存關主人員，請重新編輯' : '操作失敗', variant: 'destructive' });
+      return false;
+    });
+    if (personnel || pending) {
+      writes.set(id, result);
+      void result.then(() => { if (writes.get(id) === result) writes.delete(id); });
+    }
+    return result;
+  }, [db]);
 
   const deletePlan = useCallback((id: string) => {
     if (!db) return;
-    pushPlanHistory();
     deleteDocumentNonBlocking(doc(db, 'lessonPlans', id));
-  }, [db, pushPlanHistory]);
-
-  const getFullVersionState = useCallback(async (version: PlanVersion): Promise<LessonPlan> => {
-    if (version.type === 'snapshot' && version.snapshot) return version.snapshot;
-    if (!db || version.type !== 'patch') throw new Error('版本缺少快照');
-
-    const result = await getDocs(query(
-      collection(db, 'planVersions'),
-      where('planId', '==', version.planId),
-      where('createdAt', '<=', version.createdAt),
-      orderBy('createdAt', 'desc')
-    ));
-    const versions = result.docs.map((entry) => entry.data() as PlanVersion);
-    const target = versions.findIndex((entry) => entry.id === version.id);
-    const chain = target >= 0 ? versions.slice(target) : [];
-    const base = chain.findIndex((entry) => entry.type === 'snapshot' && entry.snapshot);
-    if (base < 0) throw new Error('版本 ' + version.id + ' 缺少基準快照');
-
-    const state = JSON.parse(JSON.stringify(chain[base].snapshot)) as LessonPlan;
-    for (const patch of chain.slice(0, base).reverse()) {
-      if (patch.type !== 'patch' || !patch.delta) throw new Error('版本 ' + patch.id + ' 缺少差異資料');
-      const delta = typeof patch.delta === 'string' ? JSON.parse(patch.delta) as jsondiffpatch.Delta : patch.delta;
-      if (!delta || typeof delta !== 'object') throw new Error('版本 ' + patch.id + ' 的差異資料格式無效');
-      jdp.patch(state, delta);
-    }
-    return state;
   }, [db]);
-
-  /** 回傳 true 代表真的建了一筆版本；false 代表沒有（呼叫端要據此決定提示什麼）。 */
-  const saveNewVersion = useCallback(async (currentPlan: LessonPlan, now: number, name: string, isAuto: boolean): Promise<boolean> => {
-    if (!db || !user || !activePlanId || !member?.nickname) return false;
-    const latestVersion = activePlanVersions[0];
-
-    let precomputedDelta: jsondiffpatch.Delta;
-    // 前一版重建不出來（版本鏈斷了）時，改存一份完整快照 —— 見下面的 catch
-    let mustBeSnapshot = false;
-
-    if (latestVersion) {
-      let previousState: LessonPlan | null = null;
-      try {
-        previousState = await getFullVersionState(latestVersion);
-      } catch (err) {
-        // getFullVersionState 在找不到基準快照時會 throw（刻意的，見該函式的註解）。
-        // 這裡**不能讓它往外跑** —— 這條路徑是「離開編輯器時的自動存檔」，
-        // 往外跑會變成 unhandled promise rejection，而 FirebaseErrorListener 之外
-        // 沒有人接得住，使用者看到的是整頁掛掉。
-        // 而且「鏈斷了」正是最需要存檔的時候：存一份完整快照反而把鏈接回去，
-        // 之後的 patch 就有基準可以重建了。
-        console.warn('[saveNewVersion] 無法重建前一版，改存完整快照:', err);
-        mustBeSnapshot = true;
-      }
-
-      if (previousState) {
-        precomputedDelta = jdp.diff(previousState, currentPlan);
-        if (!precomputedDelta) {
-          if (isAuto) {
-            // 自動存檔沒變化就不要洗版，這是對的
-            console.log("No changes detected in Auto-Save. Skipping version creation.");
-            return false;
-          }
-          // 但**手動存檔不一樣**：使用者是在對目前這份內容下一個書籤，
-          // 「跟上一筆自動存檔一模一樣」不是不存的理由 —— 他要的是那個名字。
-          // 而且離開編輯器時會自動存一筆，所以「現況等於最後一筆版本」其實是常態：
-          // 照原本的寫法，使用者進來看一看就按儲存，十之八九會靜默失敗。
-          // 實測 2026-10-16（瀏覽器）：畫面跳「版本已儲存」，planVersions 一筆都沒多。
-          mustBeSnapshot = true;
-        }
-      }
-    }
-
-    const shouldBeSnapshot = mustBeSnapshot ||
-                           activePlanVersions.length === 0 || 
-                           activePlanVersions.length % SNAPSHOT_INTERVAL === 0 ||
-                           !isAuto;
-
-    const versionId = Math.random().toString(36).substr(2, 9);
-    const newVersion: PlanVersion = {
-      id: versionId,
-      planId: activePlanId,
-      name: isAuto ? `Auto Save - ${format(now, "HH:mm")}` : name,
-      createdAt: now,
-      type: shouldBeSnapshot ? 'snapshot' : 'patch',
-      authorId: user.uid,
-      isAuto,
-      authorName: member.nickname,
-      authorColor: getAuthorColor(user.uid),
-    };
-
-    if (shouldBeSnapshot) {
-      newVersion.snapshot = JSON.parse(JSON.stringify(currentPlan));
-    } else {
-      // A delta can contain arrays inside its change tuples, which Firestore cannot store directly.
-      newVersion.delta = JSON.stringify(precomputedDelta);
-    }
-
-    const versionRef = doc(db, 'planVersions', versionId);
-    await setDoc(versionRef, newVersion);
-    return true;
-  }, [db, user, member?.nickname, activePlanId, activePlanVersions, getFullVersionState]);
-
-  const savePlanVersion = useCallback(async (name: string, isAuto = false, draft?: LessonPlan): Promise<boolean> => {
-    if (!db || !user || !activePlanId) return false;
-    const currentPlan = draft?.id === activePlanId ? draft : allPlans.find(p => p.id === activePlanId);
-    if (!currentPlan) return false;
-
-    const now = Date.now();
-    return saveNewVersion(currentPlan, now, name, isAuto);
-  }, [db, user, activePlanId, allPlans, saveNewVersion]);
-
-  const autoSaveCurrentState = useCallback((draft?: LessonPlan) => {
-    void savePlanVersion('Auto Save (Exit)', true, draft).catch(error => {
-      console.warn('[savePlanVersion] 無法儲存自動版本', error);
-      toast({ title: '無法儲存自動版本', variant: 'destructive' });
-    });
-  }, [savePlanVersion]);
-
-  const restorePlanVersion = useCallback(async (versionId: string): Promise<LessonPlan | null> => {
-    if (!db || !activePlanId) return null;
-    const versionToRestore = activePlanVersions.find(v => v.id === versionId);
-    if (!versionToRestore) return null;
-
-    // 重建不出來時 getFullVersionState 會 throw —— 刻意不在這裡吞掉，
-    // 呼叫端要能分辨「還原成功」與「還原失敗」才有辦法對使用者說實話。
-    const fullState = await getFullVersionState(versionToRestore);
-    const restored = { ...fullState, id: activePlanId, updatedAt: Date.now() };
-    pushPlanHistory();
-    await setDoc(doc(db, 'lessonPlans', activePlanId), sanitizeForFirestore(restored));
-    return restored;
-  }, [db, activePlanId, activePlanVersions, pushPlanHistory, getFullVersionState]);
-
-  const updatePlanVersionName = useCallback(async (versionId: string, versionName: string) => {
-    if (!db) throw new Error('Firestore is unavailable');
-    await updateDoc(doc(db, 'planVersions', versionId), { versionName });
-  }, [db]);
-
-  const deletePlanVersion = useCallback(async (versionId: string): Promise<boolean> => {
-    if (!db) return false;
-    const index = activePlanVersions.findIndex((version) => version.id === versionId);
-    if (index < 0) return false;
-    const newer = activePlanVersions[index - 1];
-
-    const batch = writeBatch(db);
-    if (newer?.type === 'patch') {
-      // The next patch depends on this version, so materialize it before removing the dependency.
-      const snapshot = await getFullVersionState(newer);
-      batch.update(doc(db, 'planVersions', newer.id), {
-        type: 'snapshot',
-        snapshot: sanitizeForFirestore(snapshot),
-        delta: deleteField(),
-        isAuto: newer.isAuto ?? true,
-      });
-    }
-    batch.delete(doc(db, 'planVersions', versionId));
-    await batch.commit();
-    return true;
-  }, [db, activePlanVersions, getFullVersionState]);
 
   const reorderPlans = useCallback((category: PlanCategory, startIndex: number, endIndex: number) => {
     if (!db || !activeCampId) return;
-    pushPlanHistory();
     const categoryPlans = allPlans
       .filter(p => p.campId === activeCampId && p.category === category)
       .sort((a, b) => a.order - b.order);
@@ -698,50 +318,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     const [removed] = categoryPlans.splice(startIndex, 1);
     categoryPlans.splice(endIndex, 0, removed);
     categoryPlans.forEach((p, index) => updateDocumentNonBlocking(doc(db, 'lessonPlans', p.id), { order: index }));
-  }, [db, activeCampId, allPlans, pushPlanHistory]);
-
-  const addTable = useCallback((dayOrCustom?: string | Partial<RotationTableData>) => {
-    if (!db || !user || !activeCampId) return;
-    pushTableHistory();
-    const tableId = Math.random().toString(36).substr(2, 9);
-
-    if (typeof dayOrCustom === "object" && dayOrCustom !== null) {
-      const newTable: RotationTableData = {
-        id: tableId,
-        campId: activeCampId,
-        ownerId: user.uid,
-        title: dayOrCustom.title || "大地遊戲闖關表",
-        day: dayOrCustom.day || "Day 1",
-        stations: dayOrCustom.stations || [],
-        rounds: dayOrCustom.rounds || [],
-        teamOrders: dayOrCustom.teamOrders || [],
-      };
-      setDocumentNonBlocking(doc(db, "rotationTables", tableId), newTable, { merge: true });
-      return;
-    }
-
-    const day = typeof dayOrCustom === "string" ? dayOrCustom : "Day 1";
-    const newTable: RotationTableData = {
-      id: tableId, campId: activeCampId, ownerId: user.uid, title: '大地遊戲闖關表', day,
-      stations: Array.from({ length: 4 }, (_, i) => ({ id: Math.random().toString(36).substr(2, 9), name: `關卡${i + 1}`, location: '', lead: '', assistant: '' })),
-      rounds: Array.from({ length: 2 }, () => ({ cells: Array(4).fill('') })), 
-      teamOrders: Array.from({ length: 4 }, (_, i) => ({ id: Math.random().toString(36).substr(2, 9), name: `第${i + 1}小隊`, stations: Array(2).fill('') })),
-    };
-    setDocumentNonBlocking(doc(db, 'rotationTables', tableId), newTable, { merge: true });
-  }, [db, user, activeCampId, pushTableHistory]);
-
-  const updateTable = useCallback((id: string, u: Partial<RotationTableData>) => {
-    if (!db) return;
-    pushTableHistory();
-    const filtered = Object.fromEntries(Object.entries(u).filter(([_, v]) => v !== undefined));
-    updateDocumentNonBlocking(doc(db, 'rotationTables', id), filtered);
-  }, [db, pushTableHistory]);
-
-  const deleteTable = useCallback((id: string) => {
-    if (!db) return;
-    pushTableHistory();
-    deleteDocumentNonBlocking(doc(db, 'rotationTables', id));
-  }, [db, pushTableHistory]);
+  }, [db, activeCampId, allPlans]);
 
   const toggleCampLock = useCallback((campId: string) => {
     if (!db) return;
@@ -750,50 +327,45 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     updateDocumentNonBlocking(doc(db, 'camps', campId), { isLocked: !camp.isLocked });
   }, [db, camps]);
 
-  /**
-   * 營期物品的唯一寫入者。形狀與 `toggleCampLock` 相同 —— 自己去 `camps` 拿
-   * 當下的那一份、算出完整的新陣列、只寫一次。
-   *
-   * 呼叫端**不准**自己組 `campItems`（`CampUpdate` 已經把它從 `updateCamp`
-   * 排除掉）。那個限制換來的是：「同一個 tick 裡改群組裡的每一筆」這種寫法
-   * 在型別上不存在，所以 issue #11 ③ 寫不回來。
-   */
-  // 剛寫出去、快照還沒回來的 campItems。打完名稱馬上勾選時，第二次編輯要接著
-  // 第一次的結果改，否則整個陣列會用舊資料寫回去，把名稱蓋掉。
-  const pendingCampItems = useRef(new Map<string, readonly CampItem[]>());
-  useEffect(() => { pendingCampItems.current.clear(); }, [campsData]);
-
+  // Serialize this tab's edits, but reapply each edit to the latest server array on every retry.
+  const itemWrites = useRef(new Map<string, Promise<void>>());
   const updateCampItems = useCallback((campId: string, edit: CampItemEdit) => {
-    if (!db) return;
-    const camp = camps.find(c => c.id === campId);
-    if (!camp) return;
-    const current = pendingCampItems.current.get(campId) ?? camp.campItems ?? [];
-    const next = applyCampItemEdit(current, edit);
-    // 沒變就不寫。PropInput 是 onBlur 才送出的，而點進點出不改字是常態。
-    if (next === current) return;
-    pendingCampItems.current.set(campId, next);
-    updateDocumentNonBlocking(doc(db, 'camps', campId), { campItems: next });
-  }, [db, camps]);
+    if (campId !== activeCampId || !user) return;
+    const queue = itemWrites.current;
+    const ref = doc(db, 'camps', campId);
+    const result = (queue.get(campId) ?? Promise.resolve())
+      .then(() => runTransaction(db, async tx => {
+        const snapshot = await tx.get(ref);
+        if (!snapshot.exists()) throw new Error('Missing camp');
+        const items = (snapshot.data() as Camp).campItems ?? [];
+        const next = applyCampItemEdit(items, edit);
+        if (next !== items) tx.update(ref, { campItems: next });
+      }))
+      .catch(() => { toast({ title: '操作失敗', variant: 'destructive' }); });
+    queue.set(campId, result);
+    void result.then(() => { if (queue.get(campId) === result) queue.delete(campId); });
+  }, [db, activeCampId, user]);
 
   const value = useMemo(() => ({
-    isLoading: isUserLoading || campsData === null || (!!activeCampId && rawPlansData === null),
-    camps, defaultCampId, setDefaultCampId, activeCampId, setActiveCampId, addCamp, updateCamp, deleteCamp, updateCampItems, toggleCampLock,
+    isLoading:
+      isUserLoading ||
+      campsData === null ||
+      (needsAllPlans && !!activeCampId && rawPlansData === null),
+    camps, defaultCampId, setDefaultCampId, activeCampId, setActiveCampId, switchToLinkedCamp, addCamp, updateCamp, deleteCamp, updateCampItems, toggleCampLock,
     plans: allPlans, 
     tables: allTables, 
     activePlan: allPlans.find(p => p.id === activePlanId) || null,
     activePlanId, setActivePlanId, updatePlan, deletePlan, addPlan, reorderPlans,
-    activePlanVersions, savePlanVersion, restorePlanVersion, updatePlanVersionName, deletePlanVersion, autoSaveCurrentState, getFullVersionState,
-    undoPlan, redoPlan, canUndoPlan: planHistory.past.length > 0, canRedoPlan: planHistory.future.length > 0,
     addTable, updateTable, deleteTable,
-    undoTable, redoTable, canUndoTable: tableHistory.past.length > 0, canRedoTable: tableHistory.future.length > 0,
+    undoTable, redoTable, canUndoTable, canRedoTable,
     viewMode, setViewMode,
     isSaving: false,
-    activityTypes: settings?.activityTypes || DEFAULT_ACTIVITY_TYPES,
+    activityTypes: planSettings.activityTypes,
     addActivityType: (newType: string) => {
       if (!db) return;
       const clean = newType.trim();
       if (!clean) return;
-      const current = settings?.activityTypes || DEFAULT_ACTIVITY_TYPES;
+      const current = planSettings.activityTypes;
       if (!current.includes(clean)) {
         setDocumentNonBlocking(doc(db, 'userSettings', 'global'), { 
           activityTypes: [...current, clean], 
@@ -803,7 +375,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     },
     removeActivityType: (typeToRemove: string) => {
       if (!db) return;
-      const current = settings?.activityTypes || DEFAULT_ACTIVITY_TYPES;
+      const current = planSettings.activityTypes;
       setDocumentNonBlocking(doc(db, 'userSettings', 'global'), {
         activityTypes: current.filter(t => t !== typeToRemove),
         updatedAt: Date.now()
@@ -819,7 +391,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       const baseSlug = input.slug?.trim()
         ? normalizeSlug(input.slug)
         : normalizeSlug((input.nameEn || '').trim() || nameZh);
-      const current = settings?.groups || [];
+      const current = planSettings.groups;
       const existingSlugs = new Set([...DEFAULT_GROUPS, ...current].map(g => g.slug));
 
       let finalSlug = baseSlug;
@@ -844,7 +416,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     },
     updateGroup: (id: string, updates: Partial<Group>) => {
       if (!db) return;
-      const current = settings?.groups || [];
+      const current = planSettings.groups;
       const isDefault = DEFAULT_GROUPS.some(g => g.id === id);
       const mergedCurrent = [...current, ...DEFAULT_GROUPS.filter(g => !current.find(c => c.id === g.id))];
 
@@ -880,18 +452,18 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     deleteGroup: (id: string) => {
       if (!db) return;
       if (DEFAULT_GROUPS.some(g => g.id === id)) return;
-      const current = settings?.groups || [];
+      const current = planSettings.groups;
       setDocumentNonBlocking(doc(db, 'userSettings', 'global'), {
         groups: current.filter(g => g.id !== id),
         updatedAt: Date.now(),
       }, { merge: true });
     },
-    groupTypes: Array.from(new Set([...(settings?.groupTypes || []), ...DEFAULT_GROUP_TYPES])),
+    groupTypes: Array.from(new Set([...planSettings.groupTypes, ...DEFAULT_GROUP_TYPES])),
     addGroupType: (newGroup: string) => {
       if (!db) return;
       const normalized = newGroup.trim();
       if (!normalized) return;
-      const current = Array.from(new Set([...(settings?.groupTypes || []), ...DEFAULT_GROUP_TYPES]));
+      const current = Array.from(new Set([...planSettings.groupTypes, ...DEFAULT_GROUP_TYPES]));
       if (!current.includes(normalized)) {
         setDocumentNonBlocking(doc(db, 'userSettings', 'global'), {
           groupTypes: [...current, normalized],
@@ -902,33 +474,33 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     removeGroupType: (groupToRemove: string) => {
       if (!db) return;
       if (DEFAULT_GROUP_TYPES.includes(groupToRemove)) return;
-      const current = settings?.groupTypes || [];
+      const current = planSettings.groupTypes;
       setDocumentNonBlocking(doc(db, 'userSettings', 'global'), {
         groupTypes: current.filter(g => g !== groupToRemove),
         updatedAt: Date.now()
       }, { merge: true });
     }
   }), [
-    isUserLoading, campsData, rawPlansData, camps, activeCampId, allPlans, allTables,
-    activePlanId, activePlanVersions, planHistory.past.length, planHistory.future.length,
-    tableHistory.past.length, tableHistory.future.length, viewMode, settings,
+    isUserLoading, needsAllPlans, campsData, rawPlansData, camps, activeCampId, switchToLinkedCamp, allPlans, allTables,
+    activePlanId, canUndoTable, canRedoTable, viewMode, planSettings,
     db, groups, addCamp, updateCamp, deleteCamp, updateCampItems, toggleCampLock, updatePlan, deletePlan,
-    addPlan, reorderPlans, savePlanVersion, restorePlanVersion, updatePlanVersionName,
-    deletePlanVersion, autoSaveCurrentState, getFullVersionState, undoPlan, redoPlan,
+    addPlan, reorderPlans,
     addTable, updateTable, deleteTable, undoTable, redoTable, defaultCampId, setDefaultCampId
   ]);
 
+  // A plan or table edit does not change the shell or the navigation menu.
+  // The overview handles its own pending list. A slow plan query must not
+  // unmount the navigation, filters or camp picker while changing camps.
+  const isLoading = pathname === '/plans' ? isUserLoading || campsData === null : value.isLoading;
+  const navigation = useMemo(() => ({
+    isLoading, camps, activeCampId, activePlanId, groups, addPlan,
+  }), [isLoading, camps, activeCampId, activePlanId, groups, addPlan]);
+
   return (
     <PlansContext.Provider value={value}>
-      {children}
+      <PlanNavigationContext.Provider value={navigation}>
+        {children}
+      </PlanNavigationContext.Provider>
     </PlansContext.Provider>
   );
-}
-
-export function usePlans() {
-  const context = useContext(PlansContext);
-  if (context === undefined) {
-    throw new Error('usePlans must be used within a PlansProvider');
-  }
-  return context;
 }

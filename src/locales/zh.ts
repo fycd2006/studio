@@ -213,7 +213,7 @@ const zh = {
   NAV_PLANS: "教案",
   NAV_ADMIN: "行政",
   NAV_TIMER: "計時",
-  NAV_TABLES: "總表",
+  NAV_TABLES: "闖關",
   NAV_PROPS: "道具",
   NAV_SETTINGS: "設定",
   NAV_ALL_PLANS: "全部教案",

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Toaster } from "@/components/ui/toaster";
-import { usePlans } from "@/hooks/use-plans";
+import { usePlanNavigation } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
 import { usePathname } from "next/navigation";
 import { RefreshCw, Sparkles, X } from "lucide-react";
@@ -69,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 /** Internal shell with transparent navbar — only rendered on non-auth pages */
 function AppShellInternal({ children }: { children: React.ReactNode }) {
   const { isLoading: isAuthLoading, role } = useAuth();
-  const planData = usePlans();
+  const planData = usePlanNavigation();
   const pathname = usePathname();
   const { toast } = useToast();
   const { t } = useTranslation();
@@ -304,7 +304,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       <main
         style={{ paddingTop: showBroadcast ? "32px" : "0px" }}
         className={cn(
-          "flex-1 min-w-0 w-full overflow-x-clip relative animate-in fade-in slide-in-from-bottom-5 duration-300 transition-all",
+          "flex-1 min-w-0 w-full overflow-x-clip relative",
           /^\/plans\/[^/]+$/.test(pathname) ? "pb-0 md:pb-28" : "pb-28",
         )}
       >

@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LogoLoader } from "@/components/LogoLoader";
 import { signInWithCustomToken, signOut } from "firebase/auth";
@@ -12,20 +12,31 @@ import { indexMemberNicknames } from "@/lib/plan-personnel";
 import { updateAccount } from "@/lib/update-account";
 import { captureClientFeedback } from "@/lib/feedback-client";
 
-interface AccountState {
-  member: Member | null;
-  memberNicknames: ReadonlyMap<string, string>;
-  memberRealNames: ReadonlyMap<string, string>;
-  nicknameIndex: ReadonlyMap<string, readonly string[]> | undefined;
-  accountHints: ReadonlyMap<string, string>;
-  memberDirectoryReady: boolean;
-  role: Member["role"] | null;
-  isLoading: boolean;
-  needsBinding: boolean;
-  notice: string;
-  logout: () => Promise<void>;
+import { AuthContext, useAuth, type AccountState } from "@/hooks/use-account";
+export { useAuth };
+
+function AuthRouteGuard({ children }: { children: React.ReactNode }) {
+  const { isLoading, role } = useAuth();
+  const path = usePathname();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (role) localStorage.setItem("studio_role", role);
+    else localStorage.removeItem("studio_role");
+    if (!role && path !== "/login") router.replace("/login");
+    if (role && path === "/login") {
+      sessionStorage.setItem("studio_just_logged_in", "true");
+      router.replace("/");
+    }
+  }, [isLoading, role, path, router]);
+
+  return path === "/login" || role ? (
+    children
+  ) : (
+    <LogoLoader page label="正在確認登入狀態…" />
+  );
 }
-const AuthContext = createContext<AccountState | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { auth, firestore, user, isUserLoading } = useFirebase();
@@ -35,8 +46,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   } | null>(null);
   const [restoring, setRestoring] = useState(isEmulatorEnabled);
   const [notice, setNotice] = useState("");
-  const path = usePathname();
-  const router = useRouter();
   useEffect(() => {
     if (!isEmulatorEnabled()) return;
     let cancelled = false;
@@ -148,51 +157,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ), [directory]);
   const isLoading = isUserLoading || restoring || (!!user && !ready);
   const role = member?.role ?? null;
-  useEffect(() => {
-    if (isLoading) return;
-    if (role) localStorage.setItem("studio_role", role);
-    else localStorage.removeItem("studio_role");
-    if (!role && path !== "/login") router.replace("/login");
-    if (role && path === "/login") {
-      sessionStorage.setItem("studio_just_logged_in", "true");
-      router.replace("/");
-    }
-  }, [isLoading, role, path, router]);
+  const needsBinding = ready && !member;
+  const memberDirectoryReady = nicknameIndex !== undefined;
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     localStorage.removeItem("studio_role");
     localStorage.removeItem("activeCampId");
     sessionStorage.removeItem("studio_just_logged_in");
     await signOut(auth);
     await fetch("/api/auth/logout", { method: "POST" });
-  };
+  }, [auth]);
+
+  const value = useMemo<AccountState>(() => ({
+    member,
+    memberNicknames,
+    memberRealNames,
+    nicknameIndex,
+    accountHints,
+    memberDirectoryReady,
+    role,
+    isLoading,
+    needsBinding,
+    notice,
+    logout,
+  }), [
+    member,
+    memberNicknames,
+    memberRealNames,
+    nicknameIndex,
+    accountHints,
+    memberDirectoryReady,
+    role,
+    isLoading,
+    needsBinding,
+    notice,
+    logout,
+  ]);
+
   return (
-    <AuthContext.Provider
-      value={{
-        member,
-        memberNicknames,
-        memberRealNames,
-        nicknameIndex,
-        accountHints,
-        memberDirectoryReady: nicknameIndex !== undefined,
-        role,
-        isLoading,
-        needsBinding: ready && !member,
-        notice,
-        logout,
-      }}
-    >
-      {path === "/login" || role ? (
-        children
-      ) : (
-        <LogoLoader page label="正在確認登入狀態…" />
-      )}
+    <AuthContext.Provider value={value}>
+      <AuthRouteGuard>{children}</AuthRouteGuard>
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const value = useContext(AuthContext);
-  if (!value) throw new Error("AuthProvider is required");
-  return value;
 }

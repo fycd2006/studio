@@ -213,7 +213,7 @@ const en = {
   NAV_PLANS: "Plans",
   NAV_ADMIN: "Admin",
   NAV_TIMER: "Timer",
-  NAV_TABLES: "Tables",
+  NAV_TABLES: "Stations",
   NAV_PROPS: "Props",
   NAV_SETTINGS: "Settings",
   NAV_ALL_PLANS: "All Plans",

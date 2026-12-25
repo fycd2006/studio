@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import {
   DocumentReference,
+  getDocFromServer,
   onSnapshot,
   DocumentData,
   FirestoreError,
@@ -22,6 +23,7 @@ export interface UseDocResult<T> {
   data: WithId<T> | null; // Document data with ID, or null.
   isLoading: boolean;       // True if loading.
   error: FirestoreError | Error | null; // Error object, or null.
+  fromCache: boolean;       // True if the latest resolved snapshot came from local cache.
 }
 
 /**
@@ -36,50 +38,64 @@ export interface UseDocResult<T> {
  * @template T Optional type for document data. Defaults to any.
  * @param {DocumentReference<DocumentData> | null | undefined} docRef -
  * The Firestore DocumentReference. Waits if null/undefined.
- * @returns {UseDocResult<T>} Object with data, isLoading, error.
+ * @returns {UseDocResult<T>} Object with data, isLoading, error, fromCache.
  */
 export function useDoc<T = any>(
   memoizedDocRef: DocumentReference<DocumentData> | null | undefined,
+  confirmCacheMiss = false,
 ): UseDocResult<T> {
   type StateDataType = WithId<T> | null;
 
-  const [data, setData] = useState<StateDataType>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<FirestoreError | Error | null>(null);
+  const [result, setResult] = useState<{
+    target: DocumentReference<DocumentData>;
+    data: StateDataType;
+    fromCache: boolean;
+  } | null>(null);
+  const [errorState, setErrorState] = useState<{
+    target: DocumentReference<DocumentData>;
+    error: FirestoreError | Error;
+  } | null>(null);
 
   useEffect(() => {
     if (!memoizedDocRef) {
-      setData(null);
-      setIsLoading(false);
-      setError(null);
+      setResult(null);
+      setErrorState(null);
       return;
     }
 
-    setIsLoading(true);
-    setError(null);
-    // Optional: setData(null); // Clear previous data instantly
-
+    let revision = 0;
     const unsubscribe = onSnapshot(
       memoizedDocRef,
+      { includeMetadataChanges: true },
       (snapshot: DocumentSnapshot<DocumentData>) => {
-        if (snapshot.exists()) {
-          setData({ ...(snapshot.data() as T), id: snapshot.id });
-        } else {
-          // Document does not exist
-          setData(null);
+        const current = ++revision;
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (snapshot.metadata.fromCache && !snapshot.exists() && !isOffline) {
+          // navigator.onLine can be true while Firestore is unreachable. Probe only
+          // on an ambiguous miss. A newer live event or cleanup supersedes this probe.
+          if (confirmCacheMiss) {
+            void getDocFromServer(memoizedDocRef).catch(() => {
+              if (current === revision) {
+                setResult({ target: memoizedDocRef, data: null, fromCache: true });
+              }
+            });
+          }
+          // Successful probes also notify the metadata-enabled listener.
+          return;
         }
-        setError(null); // Clear any previous error on successful snapshot (even if doc doesn't exist)
-        setIsLoading(false);
+        const data = snapshot.exists() ? ({ ...(snapshot.data() as T), id: snapshot.id } as WithId<T>) : null;
+        setResult({ target: memoizedDocRef, data, fromCache: snapshot.metadata.fromCache });
+        setErrorState(null);
       },
       (error: FirestoreError) => {
+        revision++;
         const contextualError = new FirestorePermissionError({
           operation: 'get',
           path: memoizedDocRef.path,
-        })
+        });
 
-        setError(contextualError)
-        setData(null)
-        setIsLoading(false)
+        setErrorState({ target: memoizedDocRef, error: contextualError });
+        setResult(null);
 
         // trigger global error propagation
         // Revoking membership also cancels live queries. The account listener handles sign-out.
@@ -87,8 +103,13 @@ export function useDoc<T = any>(
       }
     );
 
-    return () => unsubscribe();
-  }, [memoizedDocRef]); // Re-run if the memoizedDocRef changes.
+    return () => { revision++; unsubscribe(); };
+  }, [memoizedDocRef, confirmCacheMiss]); // Re-run if the memoizedDocRef changes.
 
-  return { data, isLoading, error };
+  const hasResult = result !== null && result.target === memoizedDocRef;
+  const error = errorState && errorState.target === memoizedDocRef ? errorState.error : null;
+  const data = hasResult ? result.data : null;
+  const fromCache = hasResult ? result.fromCache : false;
+  const isLoading = Boolean(memoizedDocRef) && !hasResult && error === null;
+  return { data, isLoading, error, fromCache };
 }

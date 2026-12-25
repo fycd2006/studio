@@ -30,7 +30,7 @@ interface SmartRotationWizardModalProps {
   onGenerate: (
     schedule: GeneratedSchedule, 
     updatedPlans: Array<{ id: string; location: string; lead: string; assistant: string }>
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   defaultDay?: string;
 }
 
@@ -200,8 +200,7 @@ export function SmartRotationWizardModal({
       const updatedPlans = checked
         .filter((s) => s.location !== s.originalLocation || s.lead !== s.originalLead || s.assistant !== s.originalAssistant)
         .map((s) => ({ id: s.planId, location: s.location, lead: s.lead, assistant: s.assistant }));
-      await onGenerate(schedule, updatedPlans);
-      onClose();
+      if (await onGenerate(schedule, updatedPlans)) onClose();
     } finally {
       setIsSubmitting(false);
     }
@@ -470,6 +469,7 @@ export function SmartRotationWizardModal({
                             <MapPin className="w-2.5 h-2.5" />地點
                           </span>
                           <Input
+                            data-testid={`rotation-location-${item.planId}`}
                             value={item.location}
                             onChange={(e) => handleStationFieldChange(idx, "location", e.target.value)}
                             placeholder="地點"
@@ -526,6 +526,7 @@ export function SmartRotationWizardModal({
             取消
           </Button>
           <Button
+            data-testid="rotation-generate"
             type="button" onClick={handleGenerate}
             disabled={isSubmitting || checkedCount === 0}
             className="rounded-md text-xs font-medium h-8 px-5 bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 btn-tactile cursor-pointer"

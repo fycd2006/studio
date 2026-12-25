@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format, isToday, isYesterday } from "date-fns";
 import { Check, ChevronDown, ChevronRight, History, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,9 @@ function isNamed(version: PlanVersion) {
 
 interface VersionHistorySidebarProps {
   versions: PlanVersion[];
+  onLoadMore?: () => void;
+  loading: boolean;
+  failed: boolean;
   selectedVersionId: string | null;
   memberNicknames: ReadonlyMap<string, string>;
   onSelectVersion: (version: PlanVersion) => void;
@@ -32,7 +35,7 @@ interface VersionHistorySidebarProps {
 }
 
 export function VersionHistorySidebar({
-  versions, selectedVersionId, memberNicknames, onSelectVersion, onDelete, onBackToCurrent,
+  versions, onLoadMore, loading, failed, selectedVersionId, memberNicknames, onSelectVersion, onDelete, onBackToCurrent,
   onUpdateVersionName, onSaveVersion, onClose,
 }: VersionHistorySidebarProps) {
   const [namedOnly, setNamedOnly] = useState(false);
@@ -41,6 +44,17 @@ export function VersionHistorySidebar({
   const [editName, setEditName] = useState("");
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState(false);
+
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = sentinel.current;
+    if (!element || !onLoadMore) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) onLoadMore();
+    }, { root: element.parentElement, rootMargin: "100px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [onLoadMore, namedOnly, versions]);
 
   const days = new Map<string, PlanVersion[][]>();
   for (const version of versions) {
@@ -205,7 +219,9 @@ export function VersionHistorySidebar({
             })}
           </section>
         ))}
-        {days.size === 0 && (
+        <div ref={sentinel} className="h-px" aria-hidden="true" />
+        {failed && <p role="alert" className="text-sm text-destructive">無法開啟此版本</p>}
+        {!loading && !onLoadMore && !failed && days.size === 0 && (
           <p className="px-2 text-sm text-muted-foreground">{namedOnly ? "尚無已命名版本" : "尚無版本紀錄"}</p>
         )}
       </div>

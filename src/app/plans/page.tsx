@@ -1,13 +1,14 @@
 "use client"
 
+import { LogoLoader } from "@/components/LogoLoader";
 import { usePlans } from "@/hooks/use-plans";
 import { accessibleCamps } from "@/lib/camp-access";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth } from "@/hooks/use-account";
 import { planPersonalRelationship, withPersonnelNames, type PlanPersonalRelationship } from "@/lib/plan-personnel";
-import { useState, useMemo, useEffect, useRef } from "react";
-import { format } from "date-fns";
+import { useState, useMemo, useEffect, useRef, useCallback, startTransition } from "react";
+import { lightFormat as format } from "date-fns/lightFormat";
 import {
  Plus,
  FileText,
@@ -26,7 +27,6 @@ import {
  Kanban,
  Filter,
  ArrowUpRight,
- ArrowRight,
  ArrowUpDown,
  X,
  SlidersHorizontal,
@@ -55,9 +55,29 @@ import {
  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LessonPlan } from "@/types/plan";
-import { exportPlansAsZip, exportToDocx, exportToPdf } from "@/lib/export-utils";
-import fallbackImagesData from "@/data/fallback-images.json";
 import { useOverviewPreferences, type OverviewPreferences } from "./overview-preferences";
+
+import { PlanListRow, useDesktopList, planTableColumns } from "./PlanListRow";
+
+const normalizeKey = (value?: string | null) => (value || "").trim().toLowerCase();
+const toPlainText = (value?: string | null) =>
+(value || "")
+.replace(/<[^>]*>/g, " ")
+.replace(/[\`*_~#>[\]()!]/g, " ")
+.replace(/\s+/g, " ")
+.trim();
+
+const getPlanDisplayName = (plan: LessonPlan) =>
+toPlainText(plan.activityName) || "未命名文件";
+const getPlanDisplayCategory = (plan: LessonPlan) =>
+toPlainText(plan.scheduledName) || "無分類";
+
+const mapCategoryToSlug = (value?: string | null) => {
+const key = normalizeKey(value);
+if (key === "teaching" || key === "教學" || key === "teachinggroup" || key === "teaching-group") return "teaching";
+if (key === "activity" || key === "活動" || key === "activitygroup" || key === "activity-group") return "activity";
+return key;
+};
 
 const personalPriority: Record<PlanPersonalRelationship, number> = {
   lead: 0, draft: 0, assistant: 1, participant: 2,
@@ -65,7 +85,6 @@ const personalPriority: Record<PlanPersonalRelationship, number> = {
 const savedGroupPriority = 3;
 const inferredGroupPriority = 4;
 const otherPlanPriority = 5;
-const planTableColumns = "grid-cols-[28px_minmax(0,1.6fr)_minmax(72px,.75fr)_minmax(0,1.1fr)_70px_36px] gap-3 px-4 lg:grid-cols-[40px_minmax(0,1.75fr)_minmax(94px,.75fr)_minmax(0,1.1fr)_90px_44px] lg:gap-5 lg:px-6 xl:gap-8";
 const sortControlClass = "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function getDeterministicIndex(str: string): number {
@@ -76,9 +95,34 @@ function getDeterministicIndex(str: string): number {
   return Math.abs(hash);
 }
 
+// Keep native Radix activation and focus management, but build the portal and
+// the full list of group actions only when the user first opens this menu.
+function PlanActionsMenu({ id, children }: { id: string; children: () => React.ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <div className="relative z-10" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenu onOpenChange={open => { if (open) setOpened(true); }}>
+        <DropdownMenuTrigger asChild>
+          <button
+            data-testid={`plan-actions-${id}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="h-8 w-8 inline-flex items-center justify-center rounded-md text-stone-400 hover:text-foreground hover:bg-stone-200/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="教案操作"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </DropdownMenuTrigger>
+        {opened && children()}
+      </DropdownMenu>
+    </div>
+  );
+}
+
 export default function PlansOverview() {
+ const desktopList = useDesktopList();
  const { role, member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
- const { plans, addPlan, groups, setActivePlanId, activeCampId, setActiveCampId, defaultCampId, camps, deletePlan, updatePlan } = usePlans();
+ const { plans, isLoading, addPlan, groups, setActivePlanId, activeCampId, setActiveCampId, defaultCampId, camps, deletePlan, updatePlan } = usePlans();
  const { language, t } = useTranslation();
  const router = useRouter();
  const searchParams = useSearchParams();
@@ -115,7 +159,10 @@ export default function PlansOverview() {
 
  const [preferences, updatePreferences] = useOverviewPreferences(activeCampId, member?.uid, role);
  const { viewType, searchQuery, sortBy, sortDirection } = preferences;
- const setViewType = (viewType: OverviewPreferences["viewType"]) => updatePreferences({ viewType });
+ const setViewType = (viewType: OverviewPreferences["viewType"]) => {
+   hasSwitchedViewRef.current = true;
+   updatePreferences({ viewType });
+ };
  const setSearchQuery = (searchQuery: string) => updatePreferences({ searchQuery });
  const [isAdding, setIsAdding] = useState(false);
  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
@@ -123,10 +170,18 @@ export default function PlansOverview() {
  const [isBatchDownloading, setIsBatchDownloading] = useState(false);
  const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
  const [swipeDirection, setSwipeDirection] = useState<1 | -1>(1);
+ const hasSwitchedViewRef = useRef(false);
  const [activeFab, setActiveFab] = useState<string | null>(null);
  const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null);
  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
  const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
+ const prefetchedPlansRef = useRef<Set<string>>(new Set());
+
+ const prefetchPlan = useCallback((id: string) => {
+   if (prefetchedPlansRef.current.has(id)) return;
+   prefetchedPlansRef.current.add(id);
+   router.prefetch(`/plans/${encodeURIComponent(id)}`);
+ }, [router]);
 
  const handleSortClick = (nextSortBy: OverviewPreferences["sortBy"]) => {
   if (nextSortBy === "smart") {
@@ -141,43 +196,32 @@ export default function PlansOverview() {
 
  const groupOrder = useMemo(() => ["all", ...groups.map((g) => g.slug)], [groups]);
 
- const normalizeKey = (value?: string | null) => (value || "").trim().toLowerCase();
- const toPlainText = (value?: string | null) =>
- (value || "")
- .replace(/<[^>]*>/g, " ")
- .replace(/[\`*_~#>[\]()!]/g, " ")
- .replace(/\s+/g, " ")
- .trim();
-
- const getPlanDisplayName = (plan: typeof plans[number]) =>
- toPlainText(plan.activityName) || "未命名文件";
- const getPlanDisplayCategory = (plan: typeof plans[number]) =>
- toPlainText(plan.scheduledName) || "無分類";
  const personnelByPlan = useMemo(() => new Map(plans.map(plan => [
    plan.id, withPersonnelNames(plan, memberNicknames, nicknameIndex, memberDirectoryReady).members,
  ])), [plans, memberNicknames, nicknameIndex, memberDirectoryReady]);
  const getPlanDisplayMembers = (plan: LessonPlan) => personnelByPlan.get(plan.id) ?? "";
- const exportPersonnel = (plan: LessonPlan) => withPersonnelNames(plan, memberNicknames, nicknameIndex);
+ const exportPersonnel = useCallback((plan: LessonPlan) => withPersonnelNames(plan, memberNicknames, nicknameIndex), [memberNicknames, nicknameIndex]);
 
- const mapCategoryToSlug = (value?: string | null) => {
- const key = normalizeKey(value);
- if (key === "teaching" || key === "教學" || key === "teachinggroup" || key === "teaching-group") return "teaching";
- if (key === "activity" || key === "活動" || key === "activitygroup" || key === "activity-group") return "activity";
- return key;
- };
+ const { groupByPlan, groupCounts } = useMemo(() => {
+   const resolvePlanGroup = (plan: LessonPlan) => {
+     const key = normalizeKey(plan.groupId);
+     const direct = groups.find(g => g.id === plan.groupId || normalizeKey(g.slug) === key);
+     if (direct) return direct;
+     if (key) return null;
+     const fallback = mapCategoryToSlug(plan.category);
+     return groups.find(g => normalizeKey(g.slug) === fallback) ?? null;
+   };
 
- const getPlanGroup = (plan: typeof plans[number]) => {
- const byGroupIdOrSlug = groups.find(
- g => g.id === plan.groupId || normalizeKey(g.slug) === normalizeKey(plan.groupId)
- );
- if (byGroupIdOrSlug) return byGroupIdOrSlug;
-
- const hasExplicitGroupId = !!normalizeKey(plan.groupId);
- if (hasExplicitGroupId) return null;
-
- const fallbackSlug = mapCategoryToSlug(plan.category);
- return groups.find(g => normalizeKey(g.slug) === fallbackSlug) || null;
- };
+   const groupByPlan = new Map<string, typeof groups[number] | null>();
+   const groupCounts = new Map<string, number>();
+   for (const plan of plans) {
+     const group = resolvePlanGroup(plan);
+     groupByPlan.set(plan.id, group);
+     if (group) groupCounts.set(group.slug, (groupCounts.get(group.slug) ?? 0) + 1);
+   }
+   return { groupByPlan, groupCounts };
+ }, [plans, groups]);
+ const getPlanGroup = useCallback((plan: LessonPlan) => groupByPlan.get(plan.id) ?? null, [groupByPlan]);
 
  const smartRanks = useMemo(() => {
    const ranks = new Map<string, number>();
@@ -204,7 +248,7 @@ export default function PlansOverview() {
      else if (groupId === inferredGroupId) ranks.set(plan.id, inferredGroupPriority);
    }
    return ranks;
- }, [plans, groups, sortBy, activeCampId, member, nicknameIndex]);
+ }, [plans, getPlanGroup, sortBy, activeCampId, member, nicknameIndex]);
 
  const groupParam = searchParams.get("group");
  const resolveGroup = (value: string) => normalizeKey(value) === "all"
@@ -239,6 +283,7 @@ export default function PlansOverview() {
     const safeIndex = currentIndex >= 0 ? currentIndex : 0;
     const nextIndex = safeIndex + direction;
     if (nextIndex < 0 || nextIndex >= groupOrder.length) return;
+    hasSwitchedViewRef.current = true;
     setSwipeDirection(direction);
     setFilterGroup(groupOrder[nextIndex]);
   };
@@ -331,12 +376,12 @@ export default function PlansOverview() {
   }
  });
  return result;
- }, [plans, filterGroup, searchQuery, sortBy, sortDirection, groups, smartRanks, personnelByPlan]);
+ }, [plans, filterGroup, searchQuery, sortBy, sortDirection, getPlanGroup, smartRanks, personnelByPlan]);
 
- const crewToast = () => toast({
+ const crewToast = useCallback(() => toast({
  title: "🔒 唯讀模式",
  description: "您目前的權限為組員，如需修改請聯繫管理員。",
- });
+ }), [toast]);
 
  const handleAddMenuOpenChange = (nextOpen: boolean) => {
  if (!nextOpen) {
@@ -368,16 +413,17 @@ export default function PlansOverview() {
  toast({ title: "已建立", description: "全新教案已加入清單。" });
  };
 
- const handleOpenPlan = (id: string) => {
- setActivePlanId(id);
+ const handleOpenPlan = useCallback((id: string) => {
+ startTransition(() => setActivePlanId(id));
  router.push(`/plans/${encodeURIComponent(id)}`);
- };
+ }, [router, setActivePlanId]);
 
- const renderPlanLink = (plan: LessonPlan, className?: string) => (
+ const renderPlanLink = useCallback((plan: LessonPlan, className?: string) => (
    <Link href={`/plans/${encodeURIComponent(plan.id)}`} prefetch={false}
      onClick={event => event.stopPropagation()}
-     onNavigate={() => setActivePlanId(plan.id)}
+     onNavigate={() => startTransition(() => setActivePlanId(plan.id))}
      onFocus={event => {
+       prefetchPlan(plan.id);
        const link = event.currentTarget;
        if (link.matches(":focus-visible") && link.getBoundingClientRect().bottom > window.innerHeight - 96) {
          link.scrollIntoView({ block: "center" });
@@ -386,15 +432,15 @@ export default function PlansOverview() {
      className={cn("min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", className)}>
      {getPlanDisplayName(plan)}
    </Link>
- );
+ ), [prefetchPlan, setActivePlanId]);
 
- const handleDeletePlan = (id: string, name: string) => {
+ const handleDeletePlan = useCallback((id: string, name: string) => {
  if (!isAdmin) { crewToast(); return; }
  setDeleteTarget({ id, name });
  setDeleteInput("");
- };
+ }, [isAdmin, crewToast]);
 
- const handleChangePlanGroup = (plan: LessonPlan, targetGroupId: string) => {
+ const handleChangePlanGroup = useCallback((plan: LessonPlan, targetGroupId: string) => {
  if (!isAdmin) { crewToast(); return; }
 
  const targetGroup = groups.find((g) => g.id === targetGroupId);
@@ -409,7 +455,7 @@ export default function PlansOverview() {
  title: "已更新組別",
  description: `「${getPlanDisplayName(plan)}」已移動到「${language === 'zh' ? targetGroup.nameZh : targetGroup.nameEn}」。`,
  });
- };
+ }, [isAdmin, crewToast, groups, language, toast, updatePlan]);
 
  const confirmDelete = () => {
  if (deleteTarget && deleteInput === "delete") {
@@ -420,8 +466,9 @@ export default function PlansOverview() {
  }
  };
 
- const handleDownloadPlan = async (plan: LessonPlan, format: "word" | "pdf") => {
+ const handleDownloadPlan = useCallback(async (plan: LessonPlan, format: "word" | "pdf") => {
  try {
+ const { exportToDocx, exportToPdf } = await import("@/lib/export-utils");
  if (format === "word") {
  await exportToDocx(exportPersonnel(plan));
  toast({ title: "匯出成功", description: "已下載 Word 教案。" });
@@ -437,7 +484,7 @@ export default function PlansOverview() {
  variant: "destructive",
  });
  }
- };
+ }, [exportPersonnel, toast]);
 
  const handleBatchDownload = async (format: "word" | "pdf", scope: "all" | "filtered") => {
  if (isBatchDownloading) return;
@@ -463,6 +510,7 @@ export default function PlansOverview() {
  scope === "filtered"
  ? `plans_filtered_${format}_${Date.now()}.zip`
  : `plans_all_${format}_${Date.now()}.zip`;
+ const { exportPlansAsZip } = await import("@/lib/export-utils");
  await exportPlansAsZip(targetPlans.map(exportPersonnel), format, { useSaveDialog: false, zipName });
  successCount = targetPlans.length;
  } catch {
@@ -486,20 +534,9 @@ export default function PlansOverview() {
  });
  };
 
-  const renderPlanActions = (plan: LessonPlan) => (
-    <div className="relative z-10" onClick={(e) => e.stopPropagation()}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            data-testid={`plan-actions-${plan.id}`}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-md text-stone-400 hover:text-foreground hover:bg-stone-200/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
-            aria-label="教案操作"
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
-        </DropdownMenuTrigger>
+  const renderPlanActions = useCallback((plan: LessonPlan) => (
+    <PlanActionsMenu id={plan.id}>
+      {() => (
         <DropdownMenuContent
           align="end"
           onClick={(e) => e.stopPropagation()}
@@ -580,9 +617,9 @@ export default function PlansOverview() {
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
+      )}
+    </PlanActionsMenu>
+  ), [groups, language, isAdmin, handleDeletePlan, handleDownloadPlan, handleChangePlanGroup]);
 
   return (
     <div 
@@ -847,7 +884,7 @@ export default function PlansOverview() {
             </span>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-light font-mono tracking-tight text-foreground">
-                {plans.length}
+                {isLoading ? "…" : plans.length}
               </span>
               <span className="text-xs font-mono text-fg-muted uppercase">RECORDS</span>
             </div>
@@ -902,7 +939,7 @@ export default function PlansOverview() {
                 {language === 'zh' ? '教案總覽' : 'Plans'}
               </h1>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded-sm bg-orange-500/10 text-orange-600 dark:text-orange-400 font-semibold shrink-0">
-                {plans.length}
+                {isLoading ? "…" : plans.length}
               </span>
 
               {/* Mobile Year & Project Switcher */}
@@ -1207,6 +1244,7 @@ export default function PlansOverview() {
               aria-pressed={filterGroup === "all"}
               ref={(el) => { tabRefs.current['all'] = el; }}
               onClick={() => {
+                hasSwitchedViewRef.current = true;
                 const currentIndex = groupOrder.indexOf(filterGroup);
                 setSwipeDirection(currentIndex > 0 ? -1 : 1);
                 setFilterGroup('all');
@@ -1219,7 +1257,7 @@ export default function PlansOverview() {
               )}
             >
               <span>全部 ALL</span>
-              <span className="text-xs opacity-75 font-mono font-normal">({plans.length})</span>
+              <span className="text-xs opacity-75 font-mono font-normal">({isLoading ? "…" : plans.length})</span>
               {filterGroup === 'all' && (
                 <motion.div
                   layoutId="group-tab-underline"
@@ -1231,7 +1269,7 @@ export default function PlansOverview() {
 
             {groups.map((group) => {
               const isActive = filterGroup === group.slug;
-              const count = plans.filter((p) => getPlanGroup(p)?.slug === group.slug).length;
+              const count = groupCounts.get(group.slug) ?? 0;
 
               return (
                 <button
@@ -1240,6 +1278,7 @@ export default function PlansOverview() {
                     aria-pressed={isActive}
                   ref={(el) => { tabRefs.current[group.slug] = el; }}
                   onClick={() => {
+                    hasSwitchedViewRef.current = true;
                     const currentIndex = groupOrder.indexOf(filterGroup);
                     const targetIndex = groupOrder.indexOf(group.slug);
                     setSwipeDirection(targetIndex >= currentIndex ? 1 : -1);
@@ -1253,7 +1292,7 @@ export default function PlansOverview() {
                   )}
                 >
                   <span>{language === 'zh' ? group.nameZh : group.nameEn}</span>
-                  <span className="text-xs opacity-75 font-mono font-normal">({count})</span>
+                  <span className="text-xs opacity-75 font-mono font-normal">({isLoading ? "…" : count})</span>
                   {isActive && (
                     <motion.div
                       layoutId="group-tab-underline"
@@ -1396,16 +1435,16 @@ export default function PlansOverview() {
 
  {/* ── CONTENT ─────────────────────── */}
  <div className="relative overflow-hidden w-full touch-pan-y sm:min-h-[50vh] flex-1 sm:flex-none overflow-y-auto sm:overflow-y-visible pr-1 sm:pr-0">
- <AnimatePresence mode="popLayout" initial={false}>
  <motion.div
  key={`${filterGroup}-${viewType}`}
- initial={{ x: swipeDirection > 0 ? "100%" : "-100%" }}
- animate={{ x: 0 }}
- exit={{ x: swipeDirection > 0 ? "-100%" : "100%" }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
+ initial={hasSwitchedViewRef.current ? { opacity: 0, x: swipeDirection * 18 } : false}
+ animate={{ opacity: 1, x: 0 }}
+ transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
  className="w-full"
  >
- {filteredPlans.length === 0 ? (
+ {isLoading ? (
+   <LogoLoader showSlow className="relative min-h-[420px] text-center" />
+ ) : filteredPlans.length === 0 ? (
               <div data-testid="plans-empty-state" className="border border-stone-200/80 dark:border-white/10 bg-white/40 dark:bg-white/[0.02] backdrop-blur-md rounded-[16px] p-12 sm:p-24 flex flex-col items-center justify-center text-center shadow-xs min-h-[420px] relative overflow-hidden">
                 <div className="text-[10px] font-mono tracking-widest text-fg-muted uppercase mb-4 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
@@ -1475,13 +1514,15 @@ export default function PlansOverview() {
                     return (
                       <motion.div
                         key={plan.id}
-                        initial={{ opacity: 0, y: 10 }}
+                        initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: i * 0.03, duration: 0.25, ease: "easeOut" }}
+                        transition={{ delay: Math.min(i, 6) * 0.018, duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                         className="h-full"
                       >
                         <div
                           onClick={() => handleOpenPlan(plan.id)}
+                          onPointerEnter={() => prefetchPlan(plan.id)}
+                          onTouchStart={() => prefetchPlan(plan.id)}
                           className="bg-white/80 dark:bg-white/[0.02] border border-stone-200/80 dark:border-white/10 hover:border-orange-500/40 rounded-2xl p-5 sm:p-6 text-left w-full group transition-all duration-300 hover:-translate-y-1 hover:shadow-xl flex flex-col h-full cursor-pointer relative overflow-hidden backdrop-blur-sm"
                         >
                           {/* Top Bar: Index + Division badge + Actions */}
@@ -1558,13 +1599,15 @@ export default function PlansOverview() {
                         <div className="flex flex-col gap-3 h-full overflow-y-auto pr-1 no-scrollbar">
                           {items.map((plan, i) => (
                             <motion.div
-                              initial={{ opacity: 0, y: 10 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ delay: i * 0.04 }}
                               key={plan.id}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: Math.min(i, 6) * 0.018, duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                             >
                               <div
                                 onClick={() => handleOpenPlan(plan.id)}
+                                onPointerEnter={() => prefetchPlan(plan.id)}
+                                onTouchStart={() => prefetchPlan(plan.id)}
                                 className="bg-white dark:bg-[#14191C] border border-stone-200/80 dark:border-white/10 rounded-lg p-4 cursor-pointer group hover:border-orange-500/50 hover:shadow-lg transition-all duration-200 relative overflow-hidden"
                               >
                                 <div className="flex items-start justify-between gap-3 mb-2 relative z-10">
@@ -1621,159 +1664,29 @@ export default function PlansOverview() {
                     <div className="text-right">ACTIONS</div>
                   </div>
 
-                  {/* Desktop Rows */}
-                  <div className="hidden md:block divide-y divide-stone-200/60 dark:divide-white/5 border-b border-stone-200/80 dark:border-white/10">
-                    {filteredPlans.map((plan, i) => {
-                      const group = getPlanGroup(plan);
-                      const groupBadge = getUnifiedGroupBadgeParams(group?.slug || plan.category, group?.nameZh || '');
-                      const indexStr = String(i + 1).padStart(2, '0');
-                      const category = getPlanDisplayCategory(plan);
-                      const isUncategorized = !category || category === '無分類';
-
-                      return (
-                        <div
-                          key={plan.id}
-                          data-testid={`plan-row-${plan.id}`}
-                          onClick={() => handleOpenPlan(plan.id)}
-                          className={cn("group grid cursor-pointer items-center py-5 transition-colors focus-within:bg-primary/5 hover:bg-primary/5", planTableColumns)}
-                        >
-                          {/* 01: Monospace index */}
-                          <div
-                            className="font-mono text-xs font-semibold transition-colors shrink-0"
-                            style={{ color: group ? groupBadge.uiBg : undefined }}
-                          >
-                            {indexStr}
-                          </div>
-
-                          {/* 02: Plan name & category */}
-                          <div className="pr-4 min-w-0">
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              {renderPlanLink(plan, "truncate text-base font-normal text-foreground transition-colors group-hover:text-orange-700 dark:group-hover:text-orange-400")}
-                              <ArrowRight aria-hidden className="size-3.5 shrink-0 text-orange-500 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" />
-                            </div>
-                            <div className={cn(
-                              "mt-1.5 truncate text-[12px] tracking-normal transition-colors",
-                              isUncategorized ? "text-stone-400 dark:text-stone-500" : "text-fg-muted"
-                            )}>
-                              {category}
-                            </div>
-                          </div>
-
-                          {/* 03: Division */}
-                          <div className="min-w-0">
-                            <span className={cn(
-                              "inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2 py-1 font-mono text-[11px] font-medium uppercase tracking-wide xl:px-3.5",
-                              groupBadge.softBg,
-                              groupBadge.softText,
-                              groupBadge.softBorder
-                            )}>
-                              <span className={cn("w-1.5 h-1.5 rounded-full shrink-0 shadow-xs", groupBadge.colorDot)} />
-                              <span className="truncate">{group ? (language === 'zh' ? group.nameZh : group.nameEn) : '未分類'}</span>
-                            </span>
-                          </div>
-
-                          {/* 04: Collaborators */}
-                          <div className="text-xs text-fg-secondary flex items-center gap-2 truncate font-sans">
-                            {getPlanDisplayMembers(plan) ? (
-                              <>
-                                <Users className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
-                                <span className="truncate" title={getPlanDisplayMembers(plan)}>{getPlanDisplayMembers(plan)}</span>
-                              </>
-                            ) : (
-                              <span className="text-stone-300 dark:text-stone-600 font-mono text-xs">—</span>
-                            )}
-                          </div>
-
-                          {/* 05: Modified time */}
-                          <div className="text-xs font-mono text-fg-muted flex items-center gap-1.5">
-                            <Clock className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 shrink-0" />
-                            <span>{plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}</span>
-                          </div>
-
-                          {/* 06: Actions */}
-                          <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
-                            {renderPlanActions(plan)}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Mobile Rows */}
-                  <div className="md:hidden flex flex-col divide-y divide-stone-200/60 dark:divide-white/5 border-y border-stone-200/80 dark:border-white/10">
-                    {filteredPlans.map((plan, i) => {
-                      const group = getPlanGroup(plan);
-                      const groupBadge = getUnifiedGroupBadgeParams(group?.slug || plan.category, group?.nameZh || '');
-                      const indexStr = String(i + 1).padStart(2, '0');
-                      const category = getPlanDisplayCategory(plan);
-                      const isUncategorized = !category || category === '無分類';
-
-                      return (
-                        <div
-                          key={plan.id}
-                          data-testid={`plan-card-mobile-${plan.id}`}
-                          onClick={() => handleOpenPlan(plan.id)}
-                          className="py-3.5 px-4 hover:bg-orange-500/[0.02] dark:hover:bg-orange-500/[0.04] transition-colors cursor-pointer"
-                        >
-                          {/* Row 1: Index + Plan Name + Division Badge */}
-                          <div className="flex items-center justify-between gap-2.5">
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                              <span
-                                className="font-mono text-xs font-bold shrink-0"
-                                style={{ color: group ? groupBadge.uiBg : 'var(--fg-muted)' }}
-                              >
-                                {indexStr}
-                              </span>
-                              <h3 className="min-w-0 text-[15px] font-medium text-foreground">
-                                {renderPlanLink(plan, "block truncate")}
-                              </h3>
-                            </div>
-                            <span className={cn(
-                              "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-mono font-medium tracking-wider uppercase border shrink-0",
-                              groupBadge.softBg,
-                              groupBadge.softText,
-                              groupBadge.softBorder
-                            )}>
-                              <span className={cn("w-1.5 h-1.5 rounded-full shrink-0 shadow-xs", groupBadge.colorDot)} />
-                              <span>{group ? (language === 'zh' ? group.nameZh : group.nameEn) : '未分類'}</span>
-                            </span>
-                          </div>
-
-                          {/* Row 2: Category & Members + Timestamp & Actions */}
-                          <div className="flex items-center justify-between gap-2 mt-1.5 text-xs">
-                            <div className="flex items-center gap-2 min-w-0 text-fg-muted font-mono text-[11px] truncate">
-                              {!isUncategorized && category && (
-                                <span className="truncate max-w-[130px] text-fg-secondary">
-                                  {category}
-                                </span>
-                              )}
-                              {!isUncategorized && category && getPlanDisplayMembers(plan) && (
-                                <span className="text-stone-300 dark:text-stone-600 shrink-0">·</span>
-                              )}
-                              {getPlanDisplayMembers(plan) && (
-                                <div className="flex items-center gap-1 truncate text-fg-secondary">
-                                  <Users className="w-3 h-3 text-stone-400 shrink-0" />
-                                  <span className="truncate max-w-[130px]">{getPlanDisplayMembers(plan)}</span>
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                              <div className="flex items-center gap-1 text-[11px] font-mono text-fg-muted">
-                                <Clock className="w-3 h-3 text-stone-400 shrink-0" />
-                                <span>{plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}</span>
-                              </div>
-                              {renderPlanActions(plan)}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className={desktopList
+                    ? "divide-y divide-stone-200/60 dark:divide-white/5 border-b border-stone-200/80 dark:border-white/10"
+                    : "flex flex-col divide-y divide-stone-200/60 dark:divide-white/5 border-y border-stone-200/80 dark:border-white/10"}>
+                    {filteredPlans.map((plan, index) => (
+                      <PlanListRow
+                        key={plan.id}
+                        plan={plan}
+                        group={getPlanGroup(plan)}
+                        category={getPlanDisplayCategory(plan)}
+                        members={getPlanDisplayMembers(plan)}
+                        index={index}
+                        language={language}
+                        desktop={desktopList}
+                        handleOpenPlan={handleOpenPlan}
+                        prefetchPlan={prefetchPlan}
+                        renderPlanLink={renderPlanLink}
+                        renderPlanActions={renderPlanActions}
+                      />
+                    ))}
                   </div>
                 </div>
               )}
             </motion.div>
-          </AnimatePresence>
         </div>
       </div>
 

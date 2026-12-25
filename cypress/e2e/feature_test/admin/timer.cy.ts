@@ -397,4 +397,74 @@ describe('行政中心 — 同步計時器', () => {
     cy.visitApp('/admin?tab=tables', { campId: scenario.campId });
     cy.getByTestId('admin-export-trigger').should('be.visible');
   });
+
+  it('M1 · 手機底部列顯示「闖關」與即時倒數，admin 展開迷你遙控可 +1 分並暫停落地', () => {
+    cy.viewport(375, 812);
+    seedTimer({ duration: 300, timeLeft: 270, isRunning: true, targetEndTime: Date.now() + 270_000 });
+
+    cy.loginAs('admin');
+    cy.visitApp('/plans', { campId: scenario.campId });
+
+    cy.getByTestId('mobile-dock').should('be.visible');
+    cy.getByTestId('mobile-dock-tab-tables').should('contain.text', '闖關').and('not.contain.text', '總表');
+    cy.getByTestId('mobile-dock-timer-digits')
+      .should('be.visible')
+      .should(($el) => {
+        expect(remainingSeconds($el.text()), '手機底部列應顯示進行中倒數').to.be.greaterThan(200);
+      });
+
+    cy.getByTestId('mobile-dock-timer-pull').should('be.visible').click();
+    cy.getByTestId('mobile-dock-drawer').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-toggle').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-add-min').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-audio').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-detail').should('be.visible');
+
+    cy.getByTestId('mobile-dock-drawer-add-min').click();
+    cy.dbDocsUntil<TimerDoc>(
+      'userSettings',
+      (docs) => {
+        const g = docs.find((d) => d.id === 'global');
+        return !!g && g.isRunning === true && g.targetEndTime - Date.now() > 300_000;
+      },
+      { reason: '+1 分後截止時刻應順延超過 300 秒且持續倒數' },
+    );
+
+    cy.getByTestId('mobile-dock-drawer-toggle').click();
+    cy.dbDocsUntil<TimerDoc>(
+      'userSettings',
+      (docs) => docs.find((d) => d.id === 'global')?.isRunning === false,
+      { reason: '按暫停後 Firestore isRunning 應為 false' },
+    );
+    cy.reload();
+    cy.getByTestId('mobile-dock-timer-digits').should('not.be.visible');
+  });
+
+  it('M2 · 手機底部列不對過期舊回合卡在 00:00；crew 展開遙控看不到暫停與 +1 分', () => {
+    cy.viewport(375, 812);
+    seedTimer({ duration: 300, timeLeft: 0, isRunning: false, targetEndTime: Date.now() - 120_000 });
+
+    cy.loginAs('crew');
+    cy.visitApp('/plans', { campId: scenario.campId });
+
+    cy.getByTestId('mobile-dock').should('be.visible');
+    cy.getByTestId('mobile-dock-timer-digits').should('not.be.visible');
+
+    cy.then(() =>
+      seedTimer({ duration: 300, timeLeft: 180, isRunning: true, targetEndTime: Date.now() + 180_000 }),
+    );
+    cy.reload();
+    cy.getByTestId('mobile-dock-timer-digits')
+      .should('be.visible')
+      .should(($el) => {
+        expect(remainingSeconds($el.text())).to.be.greaterThan(120);
+      });
+
+    cy.getByTestId('mobile-dock-timer-pull').click();
+    cy.getByTestId('mobile-dock-drawer').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-audio').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-detail').should('be.visible');
+    cy.getByTestId('mobile-dock-drawer-toggle').should('not.exist');
+    cy.getByTestId('mobile-dock-drawer-add-min').should('not.exist');
+  });
 });

@@ -5,18 +5,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ResponsiveActivitySelectV3 } from "@/components/responsive-activity-select-v3";
 import { O2RichEditor } from "@/components/O2RichEditor";
-import { MarkdownToolbar } from "@/components/MarkdownToolbar";
 import { ActiveEditorProvider, useActiveEditor } from "@/components/editor/editor-context";
-import { ShortcutsDialog } from "@/components/editor/ShortcutsDialog";
-import { MobileEditorTopBar, type MobileSheetType } from "@/components/editor/mobile/MobileEditorTopBar";
-import { MobileFormatBar } from "@/components/editor/mobile/MobileFormatBar";
-import { MobileFormatSheet, type FormatSheetSubView } from "@/components/editor/mobile/MobileFormatSheet";
-import { MobileInsertSheet } from "@/components/editor/mobile/MobileInsertSheet";
-import { MobileTableSheet } from "@/components/editor/mobile/MobileTableSheet";
-import { MobileOutlineSheet } from "@/components/editor/mobile/MobileOutlineSheet";
+import type { MobileSheetType } from "@/components/editor/mobile/MobileEditorTopBar";
+import type { FormatSheetSubView } from "@/components/editor/mobile/MobileFormatSheet";
 import { READ_PENDING_HTML, type PendingHtml } from "@/components/editor/docs-behavior";
-import { errorEmitter, useFirestore } from "@/firebase";
-import { waitForPendingWrites } from "firebase/firestore";
+import { usePlanVersions } from "@/hooks/use-plan-versions";
+import { versionChain } from "@/lib/version-chain";
 import { PropsTable } from "@/components/PropsTable";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -74,9 +68,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { VersionHistorySidebar } from "./VersionHistorySidebar";
-import { DiffHighlighter } from "./DiffHighlighter";
-import { exportToDocx, exportToPdf } from "@/lib/export-utils";
 import { utf8Length } from "@/lib/editor-image";
 import { usePresence } from "@/hooks/use-presence";
 import { useAuth } from "@/lib/auth-context";
@@ -95,6 +86,46 @@ const FabricCanvas = dynamic(
       />
     )
   }
+);
+const VersionHistorySidebar = dynamic(
+  () => import("./VersionHistorySidebar").then((mod) => mod.VersionHistorySidebar),
+  { ssr: false }
+);
+const DiffHighlighter = dynamic(
+  () => import("./DiffHighlighter").then((mod) => mod.DiffHighlighter),
+  { ssr: false }
+);
+const ShortcutsDialog = dynamic(
+  () => import("@/components/editor/ShortcutsDialog").then((mod) => mod.ShortcutsDialog),
+  { ssr: false }
+);
+const MobileFormatBar = dynamic(
+  () => import("@/components/editor/mobile/MobileFormatBar").then((mod) => mod.MobileFormatBar),
+  { ssr: false }
+);
+const MobileFormatSheet = dynamic(
+  () => import("@/components/editor/mobile/MobileFormatSheet").then((mod) => mod.MobileFormatSheet),
+  { ssr: false }
+);
+const MobileInsertSheet = dynamic(
+  () => import("@/components/editor/mobile/MobileInsertSheet").then((mod) => mod.MobileInsertSheet),
+  { ssr: false }
+);
+const MobileTableSheet = dynamic(
+  () => import("@/components/editor/mobile/MobileTableSheet").then((mod) => mod.MobileTableSheet),
+  { ssr: false }
+);
+const MobileOutlineSheet = dynamic(
+  () => import("@/components/editor/mobile/MobileOutlineSheet").then((mod) => mod.MobileOutlineSheet),
+  { ssr: false }
+);
+const MarkdownToolbar = dynamic(
+  () => import("@/components/MarkdownToolbar").then((mod) => mod.MarkdownToolbar),
+  { ssr: false }
+);
+const MobileEditorTopBar = dynamic(
+  () => import("@/components/editor/mobile/MobileEditorTopBar").then((mod) => mod.MobileEditorTopBar),
+  { ssr: false }
 );
 
 const FieldContainer = ({
@@ -179,18 +210,8 @@ const SectionHeader = ({ title, icon: Icon, tag, actions }: {
 interface PlanEditorProps {
   plan: LessonPlan;
   groups: Group[];
-  onUpdate: (id: string, updates: Partial<LessonPlan>) => void;
+  onUpdate: (id: string, updates: Partial<LessonPlan>) => Promise<boolean>;
   isSaving: boolean;
-  versions?: PlanVersion[];
-  /** 回傳 true 代表真的建了一筆版本；false 代表沒有。 */
-  onSaveVersion?: (name: string, isAuto?: boolean, draft?: LessonPlan) => Promise<boolean>;
-  /** 回傳還原後的完整狀態；null 代表還原失敗（內容沒有被改動）。 */
-  onRestoreVersion?: (versionId: string) => Promise<LessonPlan | null>;
-  /** 回傳 true 代表真的刪掉了；false 代表沒刪（取消刪除）。 */
-  onDeleteVersion?: (versionId: string) => Promise<boolean>;
-  onAutoSave?: (draft: LessonPlan) => void;
-  getFullVersionState?: (version: PlanVersion) => Promise<LessonPlan>;
-  onUpdateVersionName?: (versionId: string, versionName: string) => Promise<void>;
   activityTypes?: string[];
 }
 
@@ -240,12 +261,15 @@ export function PlanEditor(props: PlanEditorProps) {
 
 function PlanEditorInner({
   plan, groups, onUpdate, isSaving,
-  versions = [], onSaveVersion, onRestoreVersion, onDeleteVersion, onAutoSave, getFullVersionState, onUpdateVersionName, activityTypes = []
+  activityTypes = []
 }: PlanEditorProps) {
+  const {
+    versions, onSaveVersion, onRestoreVersion, onDeleteVersion, onAutoSave, getFullVersionState,
+    onUpdateVersionName, loadMoreVersions, versionsLoading, versionsFailed,
+  } = usePlanVersions(plan);
   const { t, language } = useTranslation();
   const { memberNicknames, memberRealNames, nicknameIndex, accountHints, memberDirectoryReady } = useAuth();
   const { activeEditor, setActiveEditor, getEditorByField, canUndo, canRedo, canUndoDrawing, canRedoDrawing, undo, redo, recordPlanChange, clearHistory, setPatchHandler } = useActiveEditor();
-  const firestore = useFirestore();
   const router = useRouter();
   const { toast } = useToast();
   const { lockField, unlockField, forceTakeoverField, isLockedByOther, getLockInfo } = usePresence(plan.id);
@@ -498,6 +522,7 @@ function PlanEditorInner({
   const handlePrint = async () => {
     try {
       toast({ title: "匯出中", description: "正在產生 PDF 檔案..." });
+      const { exportToPdf } = await import("@/lib/export-utils");
       await exportToPdf(withPersonnelNames(getLiveDraft(), memberNicknames, nicknameIndex), { useSaveDialog: false });
       toast({ title: "匯出成功", description: "已下載 PDF 檔案" });
     } catch (err) {
@@ -508,6 +533,7 @@ function PlanEditorInner({
   const handleExportWord = async () => {
     try {
       toast({ title: "匯出中", description: "正在產生 Word 檔案..." });
+      const { exportToDocx } = await import("@/lib/export-utils");
       await exportToDocx(withPersonnelNames(getLiveDraft(), memberNicknames, nicknameIndex), undefined, { useSaveDialog: false });
       toast({ title: "匯出成功", description: "已經成功下載 Word 檔案" });
     } catch (err) {
@@ -535,29 +561,27 @@ function PlanEditorInner({
     setSyncStatus((status) => (status === "slow" ? status : "saving"));
   }, []);
 
-  /** 送出之後，等伺服器真的收到才顯示「已儲存」。 */
-  const markFlushedSaved = useCallback(() => {
+  // Track the actual write promises, including transactions that have not started yet.
+  const outstanding = useRef(new Set<Promise<boolean>>());
+  const markFlushedSaved = useCallback((write: Promise<boolean>) => {
     const sequence = ++saveSequenceRef.current;
-    setSyncStatus((status) => (status === "slow" ? status : "saving"));
-    waitForPendingWrites(firestore).then(() => {
-      if (sequence === saveSequenceRef.current) setSyncStatus("saved");
-    }).catch(() => { /* 登入身分改變時會中止，下一次儲存會重新等 */ });
-  }, [firestore]);
+    const writes = outstanding.current;
+    writes.add(write);
+    setSyncStatus(status => status === "slow" ? status : "saving");
+    void write.then(() => writes.delete(write));
+    void Promise.all(writes).then(results => {
+      if (sequence === saveSequenceRef.current) setSyncStatus(results.every(Boolean) ? "saved" : "error");
+    });
+  }, []);
 
   useEffect(() => {
     const update = () => setIsOffline(!navigator.onLine);
-    const fail = () => {
-      saveSequenceRef.current++;
-      setSyncStatus("error");
-    };
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
-    errorEmitter.on("permission-error", fail);
     return () => {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
-      errorEmitter.off("permission-error", fail);
     };
   }, []);
 
@@ -574,9 +598,8 @@ function PlanEditorInner({
     }
     if (Object.keys(pendingUpdatesRef.current).length > 0) {
       sentUpdatesRef.current = trackSent(sentUpdatesRef.current, plan.id, pendingUpdatesRef.current, Date.now());
-      onUpdate(plan.id, pendingUpdatesRef.current);
+      markFlushedSaved(onUpdate(plan.id, pendingUpdatesRef.current));
       pendingUpdatesRef.current = {};
-      markFlushedSaved();
     }
   }, [plan.id, onUpdate, markFlushedSaved]);
 
@@ -626,7 +649,7 @@ function PlanEditorInner({
     handleRichUpdate(updates);
   };
 
-  const handleRichUpdate = (updates: Partial<LessonPlan>) => {
+  const handleRichUpdate = useCallback((updates: Partial<LessonPlan>) => {
     // 卸載進行中（父層的清理函式**先於**子層執行，實測確認）：
     // 這時候再排一個 400ms 的 debounce，等於把子層卸載時補送上來的內容
     // 交給一個沒人會再結算的計時器。直接寫出去。
@@ -648,7 +671,22 @@ function PlanEditorInner({
     timeoutRef.current = setTimeout(() => {
       flushPendingUpdates();
     }, 400);
-  };
+  }, [flushPendingUpdates, markDirty]);
+
+  const richFieldHandlers = useMemo(() => {
+    const make = (field: "purpose" | "process" | "content" | "openingClosingRemarks" | "remarks") => ({
+      onChange: (val: string) => handleRichUpdate({ [field]: val }),
+      onFocus: () => handleFocus(field),
+      onBlur: () => handleBlur(field),
+    });
+    return {
+      purpose: make("purpose"),
+      process: make("process"),
+      content: make("content"),
+      openingClosingRemarks: make("openingClosingRemarks"),
+      remarks: make("remarks"),
+    };
+  }, [handleRichUpdate, handleFocus, handleBlur]);
 
   const handlePlanUpdateImmediate = (updates: Partial<LessonPlan>) => {
     setLocalPlan(prev => mergePlanUpdate(prev, updates));
@@ -658,9 +696,8 @@ function PlanEditorInner({
       timeoutRef.current = null;
     }
     sentUpdatesRef.current = trackSent(sentUpdatesRef.current, plan.id, pendingUpdatesRef.current, Date.now());
-    onUpdate(plan.id, pendingUpdatesRef.current);
+    markFlushedSaved(onUpdate(plan.id, pendingUpdatesRef.current));
     pendingUpdatesRef.current = {};
-    markFlushedSaved();
   };
 
   // 頁面放大到和大綱擠在一起時，先收起大綱（288 是大綱、間距與兩側留白）
@@ -724,7 +761,12 @@ function PlanEditorInner({
   };
 
   // Leave room for Firestore's document overhead and edits after pasting.
-  const remainingPasteBytes = () => Math.max(0, 900_000 - utf8Length(JSON.stringify(getLiveDraft())));
+  const getLiveDraftRef = useRef(getLiveDraft);
+  getLiveDraftRef.current = getLiveDraft;
+  const remainingPasteBytes = useCallback(
+    () => Math.max(0, 900_000 - utf8Length(JSON.stringify(getLiveDraftRef.current()))),
+    []
+  );
   // 藍圖加圖片時，匯出用的預覽圖也會跟著變大，要先留給它
   const remainingDrawingBytes = () => remainingPasteBytes() - Math.max(0, 160_000 - (localPlan.canvasImage?.length ?? 0));
 
@@ -801,7 +843,7 @@ function PlanEditorInner({
       // Only execute auto-save on true component unmount (e.g. navigation)
       // 子層的編輯器比這裡晚清理，最後幾個字那時才會送上來，所以等它們都清理完再存
       const autoSave = autoSaveRef.current;
-      queueMicrotask(() => autoSave?.(latestPlanRef.current));
+      queueMicrotask(() => { if (isUnmountingRef.current) autoSave?.(latestPlanRef.current); });
     };
   }, []);
 
@@ -811,11 +853,22 @@ function PlanEditorInner({
     setPreviewError(false);
     setChangePosition(-1);
     setChangeCount(0);
-    if (!selectedVersion || !getFullVersionState) {
+    if (!selectedVersion) {
       setIsLoadingPreview(false);
       return;
     }
 
+    // A selected patch or its comparison baseline may straddle the page boundary.
+    if (versionsLoading || loadMoreVersions) {
+      const incomplete = (v: PlanVersion) => {
+        try { return !versionChain(versions, plan.id, v.id); } catch { return false; }
+      };
+      if (!previousVersion || incomplete(selectedVersion) || incomplete(previousVersion)) {
+        setIsLoadingPreview(true);
+        loadMoreVersions?.();
+        return;
+      }
+    }
     let cancelled = false;
     setIsLoadingPreview(true);
     const load = async () => {
@@ -837,7 +890,7 @@ function PlanEditorInner({
     };
     void load();
     return () => { cancelled = true; };
-  }, [selectedVersion, previousVersion, getFullVersionState]);
+  }, [selectedVersion, previousVersion, getFullVersionState, versions, plan.id, versionsLoading, loadMoreVersions]);
 
   useEffect(() => {
     const content = previewContentRef.current;
@@ -864,7 +917,9 @@ function PlanEditorInner({
     //    原本這裡不 await 也不看結果就跳「版本已儲存」，使用者會以為書籤存好了。
     let saved = false;
     try {
-      saved = (await onSaveVersion?.(nameToSave, false, draft)) ?? false;
+      if ((await Promise.all(outstanding.current)).every(Boolean)) {
+        saved = await onSaveVersion(nameToSave, false, draft);
+      }
     } catch (err) {
       console.error('[PlanEditor] 儲存版本失敗:', err);
       saved = false;
@@ -902,7 +957,9 @@ function PlanEditorInner({
     setIsRestoring(true);
     let restored: LessonPlan | null | undefined;
     try {
-      restored = await onRestoreVersion?.(versionId);
+      if ((await Promise.all(outstanding.current)).every(Boolean)) {
+        restored = await onRestoreVersion(versionId);
+      }
     } catch (err) {
       console.error('[PlanEditor] 還原版本失敗:', err);
       restored = null;
@@ -934,7 +991,7 @@ function PlanEditorInner({
    *
    * ⚠️ 兩件事都不能省：
    *
-   * 1. **要等結果再提示。** plans-context 的 deletePlanVersion 在「刪了會讓後面的
+   * 1. **要等結果再提示。** usePlanVersions 的 onDeleteVersion 在「刪了會讓後面的
    *    歷史救不回來」時會取消刪除並回傳 false。原本這裡不 await、無條件跳
    *    「已刪除版本」—— 使用者看到成功提示、那一列還在，只會以為畫面壞了。
    *
@@ -1120,7 +1177,7 @@ function PlanEditorInner({
                 <History className="h-4 w-4" /> <span className="hidden sm:inline">版本紀錄</span>
               </Button>
             )}
-            {selectedVersion && onRestoreVersion && (
+            {selectedVersion && (
               <Button type="button" size="sm" data-testid="editor-version-restore"
                 disabled={isLoadingPreview || !previewPlan || isRestoring}
                 onClick={() => void handleRestoreVersion(selectedVersion.id)}>
@@ -1133,35 +1190,37 @@ function PlanEditorInner({
         <TooltipProvider delayDuration={200}>
           <div className="sticky top-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 shadow-2xs select-none">
             {/* Mobile Top Bar (Google Docs M3 Expressive) */}
-            <MobileEditorTopBar
-              title={toInputText(currentPlan.activityName)}
-              groupDotClass={getUnifiedGroupBadgeParams(currentGroup?.slug || currentPlan.category, currentGroup?.nameZh || "").colorDot}
-              isEditingMode={isEditingMode}
-              isMobilePrintView={isMobilePrintView}
-              syncStatus={resolvedSyncStatus}
-              canUndo={canUndo && !isInteractionLocked}
-              canRedo={canRedo && !isInteractionLocked}
-              activeSheet={activeMobileSheet}
-              onBack={() => {
-                if (typeof window !== "undefined" && window.history.length > 1) {
-                  router.back();
-                } else {
-                  router.push("/plans");
-                }
-              }}
-              onDoneEditing={handleDoneMobileEditing}
-              onUndo={undo}
-              onRedo={redo}
-              onToggleInsert={handleToggleMobileInsert}
-              onOpenOutline={handleToggleMobileOutline}
-              onTogglePrintView={() => setIsMobilePrintView((prev) => !prev)}
-              onOpenHistory={() => {
-                setActiveMobileSheet(null);
-                setIsSidebarOpen(true);
-              }}
-              onExportPdf={() => void handlePrint()}
-              onExportWord={() => void handleExportWord()}
-            />
+            {isMobile && (
+              <MobileEditorTopBar
+                title={toInputText(currentPlan.activityName)}
+                groupDotClass={getUnifiedGroupBadgeParams(currentGroup?.slug || currentPlan.category, currentGroup?.nameZh || "").colorDot}
+                isEditingMode={isEditingMode}
+                isMobilePrintView={isMobilePrintView}
+                syncStatus={resolvedSyncStatus}
+                canUndo={canUndo && !isInteractionLocked}
+                canRedo={canRedo && !isInteractionLocked}
+                activeSheet={activeMobileSheet}
+                onBack={() => {
+                  if (typeof window !== "undefined" && window.history.length > 1) {
+                    router.back();
+                  } else {
+                    router.push("/plans");
+                  }
+                }}
+                onDoneEditing={handleDoneMobileEditing}
+                onUndo={undo}
+                onRedo={redo}
+                onToggleInsert={handleToggleMobileInsert}
+                onOpenOutline={handleToggleMobileOutline}
+                onTogglePrintView={() => setIsMobilePrintView((prev) => !prev)}
+                onOpenHistory={() => {
+                  setActiveMobileSheet(null);
+                  setIsSidebarOpen(true);
+                }}
+                onExportPdf={() => void handlePrint()}
+                onExportWord={() => void handleExportWord()}
+              />
+            )}
 
             {/* Desktop Top Bar (Row 1 + Row 2) */}
             <div className="hidden md:block">
@@ -1681,10 +1740,10 @@ function PlanEditorInner({
                                   fieldName="purpose"
                                   getPasteBudget={remainingPasteBytes}
                                   value={currentPlan.purpose || ""}
-                                  onChange={(val) => handleRichUpdate({ purpose: val })}
+                                  onChange={richFieldHandlers.purpose.onChange}
                                   onDirty={markDirty}
-                                  onFocus={() => handleFocus('purpose')}
-                                  onBlur={() => handleBlur('purpose')}
+                                  onFocus={richFieldHandlers.purpose.onFocus}
+                                  onBlur={richFieldHandlers.purpose.onBlur}
                                   placeholder="描述活動目標與宗旨，或輸入 @ 插入…"
                                   minHeight="88px"
                                   readOnly={isInteractionLocked}
@@ -1704,10 +1763,10 @@ function PlanEditorInner({
                                     fieldName="process"
                                     getPasteBudget={remainingPasteBytes}
                                     value={currentPlan.process}
-                                    onChange={(val) => handleRichUpdate({ process: val })}
-                                  onDirty={markDirty}
-                                    onFocus={() => handleFocus('process')}
-                                    onBlur={() => handleBlur('process')}
+                                    onChange={richFieldHandlers.process.onChange}
+                                    onDirty={markDirty}
+                                    onFocus={richFieldHandlers.process.onFocus}
+                                    onBlur={richFieldHandlers.process.onBlur}
                                     placeholder="詳細描述活動流程，或輸入 @ 插入表格、核取清單…"
                                     minHeight="150px"
                                     readOnly={isInteractionLocked}
@@ -1747,10 +1806,10 @@ function PlanEditorInner({
                                    fieldName="content"
                                    getPasteBudget={remainingPasteBytes}
                                    value={currentPlan.content}
-                                   onChange={(val) => handleRichUpdate({ content: val })}
-                                  onDirty={markDirty}
-                                   onFocus={() => handleFocus('content')}
-                                   onBlur={() => handleBlur('content')}
+                                   onChange={richFieldHandlers.content.onChange}
+                                   onDirty={markDirty}
+                                   onFocus={richFieldHandlers.content.onFocus}
+                                   onBlur={richFieldHandlers.content.onBlur}
                                    placeholder="撰寫教案內容，可以直接貼上圖片，或輸入 @ 插入…"
                                    minHeight="150px"
                                    readOnly={isInteractionLocked}
@@ -1853,10 +1912,10 @@ function PlanEditorInner({
                                     fieldName="openingClosingRemarks"
                                     getPasteBudget={remainingPasteBytes}
                                     value={currentPlan.openingClosingRemarks || ""}
-                                    onChange={(val) => handleRichUpdate({ openingClosingRemarks: val })}
-                                  onDirty={markDirty}
-                                    onFocus={() => handleFocus('openingClosingRemarks')}
-                                    onBlur={() => handleBlur('openingClosingRemarks')}
+                                    onChange={richFieldHandlers.openingClosingRemarks.onChange}
+                                    onDirty={markDirty}
+                                    onFocus={richFieldHandlers.openingClosingRemarks.onFocus}
+                                    onBlur={richFieldHandlers.openingClosingRemarks.onBlur}
                                     placeholder="開場與結語，或輸入 @ 插入…"
                                     minHeight="88px"
                                     readOnly={isInteractionLocked}
@@ -1876,10 +1935,10 @@ function PlanEditorInner({
                                   fieldName="remarks"
                                   getPasteBudget={remainingPasteBytes}
                                   value={currentPlan.remarks || ""}
-                                  onChange={(val) => handleRichUpdate({ remarks: val })}
+                                  onChange={richFieldHandlers.remarks.onChange}
                                   onDirty={markDirty}
-                                  onFocus={() => handleFocus('remarks')}
-                                  onBlur={() => handleBlur('remarks')}
+                                  onFocus={richFieldHandlers.remarks.onFocus}
+                                  onBlur={richFieldHandlers.remarks.onBlur}
                                   placeholder="加入備註（選填），或輸入 @ 插入…"
                                   minHeight="88px"
                                   readOnly={isInteractionLocked}
@@ -1900,7 +1959,7 @@ function PlanEditorInner({
 
 
       {/* ── MOBILE BOTTOM FORMAT BAR & SHEETS (Google Docs M3 Expressive) ── */}
-      {!showHistoryBar && (
+      {!showHistoryBar && isMobile && (
         <>
           <MobileFormatBar
             editor={activeEditor}
@@ -1941,7 +2000,7 @@ function PlanEditorInner({
         </>
       )}
 
-      <ShortcutsDialog open={isShortcutsOpen} onOpenChange={setIsShortcutsOpen} />
+      {isShortcutsOpen && <ShortcutsDialog open={isShortcutsOpen} onOpenChange={setIsShortcutsOpen} />}
 
       {/* Floating Action Button (FAB) for entering edit mode on mobile (Google Docs M3 Expressive squircle) */}
       {!showHistoryBar && <Button
@@ -1967,6 +2026,9 @@ function PlanEditorInner({
           <div className="fixed inset-x-0 bottom-0 z-[60] h-[min(65dvh,34rem)] overflow-hidden rounded-t-xl border bg-card shadow-xl md:sticky md:inset-x-auto md:bottom-auto md:top-0 md:z-30 md:h-[100dvh] md:w-72 md:shrink-0 md:self-start md:rounded-none md:border-y-0 md:border-r-0 md:shadow-none lg:w-80">
             <VersionHistorySidebar
               versions={versions}
+              onLoadMore={loadMoreVersions}
+              loading={versionsLoading}
+              failed={versionsFailed}
               selectedVersionId={selectedVersionId}
               memberNicknames={memberNicknames}
               onSelectVersion={(version) => {
@@ -1979,7 +2041,7 @@ function PlanEditorInner({
                 }
                 if (isMobile) setIsSidebarOpen(false);
               }}
-              onDelete={isRestoring || !onDeleteVersion ? undefined : handleDeleteVersion}
+              onDelete={isRestoring ? undefined : handleDeleteVersion}
               onClose={() => setIsSidebarOpen(false)}
               onBackToCurrent={() => {
                 if (isRestoring) return;
@@ -1987,7 +2049,7 @@ function PlanEditorInner({
                 if (isMobile) setIsSidebarOpen(false);
               }}
               onUpdateVersionName={onUpdateVersionName}
-              onSaveVersion={onSaveVersion ? handleSaveVersion : undefined}
+              onSaveVersion={handleSaveVersion}
             />
           </div>
         </>

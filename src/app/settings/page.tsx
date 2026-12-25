@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/auth-context";
 import { withPersonnelNames } from "@/lib/plan-personnel";
@@ -20,16 +21,25 @@ import {
   X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { exportProjectBackupZip } from "@/lib/export-excel";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { useSearchParams } from "next/navigation";
 import { MemberSettings } from "@/components/MemberSettings";
-import { WorkspaceSettings } from "@/components/WorkspaceSettings";
-import { VersionReleaseNotes } from "@/components/VersionReleaseNotes";
-import { FeedbackSettings } from "@/components/FeedbackSettings";
-import { VERSION_HISTORY } from "@/data/version-history";
+import type { VersionHistoryEntry } from "@/data/version-history";
+
+const WorkspaceSettings = dynamic(
+  () => import("@/components/WorkspaceSettings").then((mod) => mod.WorkspaceSettings),
+  { ssr: false }
+);
+const VersionReleaseNotes = dynamic(
+  () => import("@/components/VersionReleaseNotes").then((mod) => mod.VersionReleaseNotes),
+  { ssr: false }
+);
+const FeedbackSettings = dynamic(
+  () => import("@/components/FeedbackSettings").then((mod) => mod.FeedbackSettings),
+  { ssr: false }
+);
 
 export default function SettingsPage() {
   const { role, logout, memberNicknames, nicknameIndex } = useAuth();
@@ -48,8 +58,20 @@ export default function SettingsPage() {
   const [deleteInput, setDeleteInput] = useState("");
 
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
-  const [currentVersion, setCurrentVersion] = useState(VERSION_HISTORY[0]?.version || "dev");
+  const [versionHistory, setVersionHistory] = useState<VersionHistoryEntry[]>([]);
+  const [currentVersion, setCurrentVersion] = useState(process.env.NEXT_PUBLIC_APP_VERSION || "dev");
   const [activeTab, setActiveTab] = useState<"account" | "workspace" | "preferences" | "versions" | "feedback" | "danger">("account");
+
+  useEffect(() => {
+    if (!isVersionHistoryOpen || versionHistory.length > 0) return;
+    let cancelled = false;
+    void import("@/data/version-history").then(({ VERSION_HISTORY }) => {
+      if (!cancelled) setVersionHistory(VERSION_HISTORY);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVersionHistoryOpen, versionHistory.length]);
 
   const activeCamp = camps.find(c => c.id === activeCampId);
   const isAdmin = role === 'admin';
@@ -352,6 +374,7 @@ export default function SettingsPage() {
                                 setIsDeleting("downloading");
                                 toast({ title: language === 'zh' ? '備份中' : 'Backing up', description: language === 'zh' ? '正在打包所有教案 (Word) 與清單 (Excel) 為 ZIP...' : 'Packaging files...' });
                                 try {
+                                  const { exportProjectBackupZip } = await import("@/lib/export-excel");
                                   await exportProjectBackupZip(activeCampId, activeCamp?.name || 'Project', camps, plans.map(plan => withPersonnelNames(plan, memberNicknames, nicknameIndex)), tables);
                                   toast({ title: language === 'zh' ? '備份完成' : 'Backup completed', description: language === 'zh' ? 'ZIP 備份已下載，即將刪除專案。' : 'ZIP downloaded. Deleting...' });
                                 } catch (e) {
@@ -424,7 +447,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="min-h-0 space-y-6 overflow-y-auto p-4 sm:p-6">
-                {VERSION_HISTORY.map(entry => <VersionReleaseNotes key={entry.id} entry={entry} />)}
+                {versionHistory.map(entry => <VersionReleaseNotes key={entry.id} entry={entry} />)}
               </div>
             </motion.div>
           </div>

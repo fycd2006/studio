@@ -17,7 +17,7 @@ export interface SentUpdates {
 /** 保護期上限。寫入失敗時不會有回覆，不能讓沒存進去的內容一直擋住雲端版本。 */
 export const SENT_TTL_MS = 10_000;
 
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;

@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { RotationTableData, LessonPlan, PropItem, Camp, Group } from "@/types/plan";
 import { campItemBlocks, type CampItemEdit } from "@/lib/camp-items";
+import type { AddTable, StationEdit } from "@/hooks/use-table-history";
 import type { CampUpdate } from "@/lib/plans-context";
 import { AdminTimer } from "@/components/AdminTimer";
 import { StationRotationView } from "@/components/StationRotationView";
@@ -11,12 +12,19 @@ import { TeamRotationView } from "@/components/TeamRotationView";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
 import { Clock, Table as TableIcon, Plus, Lock, Unlock, Undo2, Redo2, Package2, ZoomIn, ZoomOut, Maximize, MoreHorizontal, FileDown, Zap, Calendar, Users, Flag } from "lucide-react";
-import { SmartRotationWizardModal } from "@/components/SmartRotationWizardModal";
+import dynamic from "next/dynamic";
 import { GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AdminDialog } from "@/components/AdminDialog";
-import { PlanPreviewDialog } from "@/components/PlanPreviewDialog";
 import { PropsConfirmList, PropsPurchaseList } from "@/components/PropsBoard";
+
+const SmartRotationWizardModal = dynamic(
+  () => import("@/components/SmartRotationWizardModal").then(mod => ({ default: mod.SmartRotationWizardModal })),
+  { ssr: false }
+);
+const PlanPreviewDialog = dynamic(
+  () => import("@/components/PlanPreviewDialog").then(mod => ({ default: mod.PlanPreviewDialog })),
+  { ssr: false }
+);
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -41,7 +49,6 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { useActionBarStore } from "@/store/action-bar-store";
 import { resolveAssigneeWithNickname, splitPersonnel, withPersonnelNames } from "@/lib/plan-personnel";
-import { exportAdminExcel } from "@/lib/export-excel";
 
 const rotationViews = [
   { id: "team", label: "小隊行程" },
@@ -52,7 +59,7 @@ type RotationView = (typeof rotationViews)[number]["id"];
 
 interface AdminSectionProps {
   tables: RotationTableData[];
-  onAddTable: (dayOrData?: string | Partial<RotationTableData>) => void;
+  onAddTable: AddTable;
   onUpdateTable: (id: string, updates: Partial<RotationTableData>) => void;
   onDeleteTable: (id: string) => void;
   onUndoTable?: () => void;
@@ -146,7 +153,16 @@ export function AdminSection({
   const shouldAutoEnterSaver = searchParams.get('saver') === '1';
   const [isLocked, setIsLocked] = useState(true);
   const [selectedDay, setSelectedDay] = useState<string>("Day 1");
-  const [activeMainTab, setActiveMainTab] = useState<MainTab>('timer');
+  const [activeMainTab, setActiveMainTab] = useState<MainTab>(() => {
+    const tabFromQuery = (searchParams.get('tab') || '').toLowerCase();
+    if (tabFromQuery === 'timer' || tabFromQuery === 'tables' || tabFromQuery === 'props') {
+      return tabFromQuery;
+    }
+    if (typeof window !== 'undefined') {
+      return resolveMainTabFromHash(window.location.hash);
+    }
+    return 'timer';
+  });
   const teamPreferenceKey = JSON.stringify(["rotation-team", member?.uid, activeCampId]);
   const viewScope = JSON.stringify([teamPreferenceKey, role]);
   const [rotationView, setRotationView] = useState<{ scope: string; view: RotationView } | null>(null);
@@ -166,7 +182,7 @@ export function AdminSection({
     updatedPlans: Array<{ id: string; location: string; lead: string; assistant: string }>
   ) => {
     const plansById = new Map(plans.map(plan => [plan.id, plan]));
-    onAddTable({
+    const table = {
       ...schedule,
       stations: schedule.stations.map(station => {
         const plan = plansById.get(station.id);
@@ -176,30 +192,37 @@ export function AdminSection({
           assistantAssignees: stationAssignees(station, "assistant", plan, memberNicknames, nicknameIndex),
         };
       }),
-    });
+    };
 
-    updatedPlans.forEach((p) => {
-      const original = plans.find(plan => plan.id === p.id);
-      if (!original) return;
+    const edits: StationEdit[] = [];
+    for (const p of updatedPlans) {
+      const original = plansById.get(p.id);
+      if (!original) {
+        toast({ title: "操作失敗", variant: "destructive" });
+        return false;
+      }
       const displayed = withPersonnelNames(original, memberNicknames, nicknameIndex);
       const leadMember = stripHtml(p.lead);
       const assistantMember = stripHtml(p.assistant);
       const match = (name: string) => resolveAssigneeWithNickname({ name, uid: null }, memberNicknames, nicknameIndex);
       const lead = splitPersonnel(leadMember).map(match);
       const assistant = splitPersonnel(assistantMember).map(match);
-      onUpdatePlan(p.id, {
+      const updates = {
         ...(p.location !== stripHtml(original.location) ? { location: p.location } : {}),
         ...(leadMember !== displayed.leadMember ? { leadMember: lead.map(entry => entry.name).join("、"), leadAssignees: lead } : {}),
         ...(assistantMember !== displayed.assistantMember
           ? { assistantMember: assistant.map(entry => entry.name).join("、"), assistantAssignees: assistant } : {}),
-      });
-    });
+      };
+      if (Object.keys(updates).length) edits.push({ original, updates });
+    }
+    if (!await onAddTable(table, edits)) return false;
 
     toast({
       title: "⚡ 智能闖關表已生成",
       description: `已成功生成「${schedule.title}」，主副關主與地點已全域同步至教案庫。`,
     });
-  }, [onAddTable, onUpdatePlan, toast, plans, memberNicknames, nicknameIndex]);
+    return true;
+  }, [onAddTable, toast, plans, memberNicknames, nicknameIndex]);
 
   // Zoom state for tables and props list
   const [zoom, setZoom] = useState(1);
@@ -221,20 +244,21 @@ export function AdminSection({
 
   const handlePrint = () => window.print();
 
-  const handleExportExcel = useCallback(() => {
+  const handleExportExcel = useCallback(async () => {
     if (!activeCampId) {
       toast({ title: "無可匯出專案", description: "請先選擇一個營隊專案。", variant: "destructive" });
       return;
     }
     const campName = camps.find((c) => c.id === activeCampId)?.name || "專案";
     try {
-      exportAdminExcel(activeCampId, campName, camps, plans.map(plan => withPersonnelNames(plan, memberNicknames, nicknameIndex)), tables);
+      const { exportAdminExcel } = await import("@/lib/export-excel");
+      await exportAdminExcel(activeCampId, campName, camps, plans.map(plan => withPersonnelNames(plan, memberNicknames, nicknameIndex)), tables);
       toast({ title: "匯出成功", description: "Excel 檔案已開始下載。" });
     } catch (e) {
       console.error("Export excel failed", e);
       toast({ title: "匯出失敗", description: "無法產生 Excel 檔案。", variant: "destructive" });
     }
-  }, [activeCampId, camps, plans, tables, toast]);
+  }, [activeCampId, camps, plans, tables, toast, memberNicknames, nicknameIndex]);
 
   // Pinch-to-zoom gesture handlers
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
@@ -280,13 +304,13 @@ export function AdminSection({
   useEffect(() => {
     const tabFromQuery = (searchParams.get('tab') || '').toLowerCase();
     if (tabFromQuery === 'timer' || tabFromQuery === 'tables' || tabFromQuery === 'props') {
-      if (tabFromQuery !== activeMainTab) setActiveMainTab(tabFromQuery as MainTab);
+      setActiveMainTab(prev => (prev === tabFromQuery ? prev : tabFromQuery as MainTab));
       return;
     }
 
     const tabFromHash = resolveMainTabFromHash(window.location.hash);
-    if (tabFromHash !== activeMainTab) setActiveMainTab(tabFromHash);
-  }, [searchParams, resolveMainTabFromHash, activeMainTab]);
+    setActiveMainTab(prev => (prev === tabFromHash ? prev : tabFromHash));
+  }, [searchParams, resolveMainTabFromHash]);
 
   useEffect(() => {
     const handleTabSync = (e: Event) => {
@@ -335,11 +359,11 @@ export function AdminSection({
     return key;
   };
 
-  const findPlanGroup = (plan: LessonPlan) => plan.groupId
+  const findPlanGroup = useCallback((plan: LessonPlan) => plan.groupId
     ? groups.find(g => g.id === plan.groupId || normalizeKey(g.slug) === normalizeKey(plan.groupId))
-    : undefined;
+    : undefined, [groups]);
 
-  const resolvePlanMainType = (plan: LessonPlan): 'activity' | 'teaching' => {
+  const resolvePlanMainType = useCallback((plan: LessonPlan): 'activity' | 'teaching' => {
     const byGroupIdOrSlug = findPlanGroup(plan);
     const categoryKey = mapCategoryToSlug(plan.category);
     const groupSlugKey = mapCategoryToSlug(byGroupIdOrSlug?.slug);
@@ -352,10 +376,19 @@ export function AdminSection({
 
     if (teachingHint) return 'teaching';
     return 'activity';
-  };
+  }, [findPlanGroup]);
 
-  const teachingPlans = plans.filter(p => resolvePlanMainType(p) === 'teaching').sort((a, b) => a.order - b.order);
-  const activityPlans = plans.filter(p => resolvePlanMainType(p) === 'activity').sort((a, b) => a.order - b.order);
+  const { teachingPlans, activityPlans } = useMemo(() => {
+    const teaching: LessonPlan[] = [];
+    const activity: LessonPlan[] = [];
+    for (const p of plans) {
+      if (resolvePlanMainType(p) === 'teaching') teaching.push(p);
+      else activity.push(p);
+    }
+    teaching.sort((a, b) => a.order - b.order);
+    activity.sort((a, b) => a.order - b.order);
+    return { teachingPlans: teaching, activityPlans: activity };
+  }, [plans, resolvePlanMainType]);
   const previewPlan = preview && activeMainTab === 'props'
     ? plans.find(plan => plan.id === preview.id)
     : undefined;
@@ -376,17 +409,22 @@ export function AdminSection({
     );
   };
 
-  const groupByCategory = (lessonPlans: LessonPlan[]) => {
-    return lessonPlans.reduce((acc, plan) => {
-      const cat = plan.scheduledName || '未分類 / Uncategorized';
-      if (!acc[cat]) { acc[cat] = []; }
-      acc[cat].push(plan);
-      return acc;
-    }, {} as Record<string, LessonPlan[]>);
-  };
-
-  const activityGroups = groupByCategory(activityPlans);
-  const teachingGroups = groupByCategory(teachingPlans);
+  const { activityGroups, teachingGroups } = useMemo(() => {
+    if (activeMainTab !== 'props') {
+      return { activityGroups: {} as Record<string, LessonPlan[]>, teachingGroups: {} as Record<string, LessonPlan[]> };
+    }
+    const groupByCategory = (lessonPlans: LessonPlan[]) =>
+      lessonPlans.reduce((acc, plan) => {
+        const cat = plan.scheduledName || '未分類 / Uncategorized';
+        if (!acc[cat]) { acc[cat] = []; }
+        acc[cat].push(plan);
+        return acc;
+      }, {} as Record<string, LessonPlan[]>);
+    return {
+      activityGroups: groupByCategory(activityPlans),
+      teachingGroups: groupByCategory(teachingPlans),
+    };
+  }, [activeMainTab, activityPlans, teachingPlans]);
 
   /**
    * 道具是一份教案裡的一個陣列，每次都整包寫回去。打完名稱馬上勾選時，兩次寫入
@@ -490,7 +528,7 @@ export function AdminSection({
   };
 
   return (
-    <div className="flex flex-col bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground animate-in fade-in duration-500 relative transition-colors font-sans min-h-screen">
+    <div className="flex flex-col bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground relative transition-colors font-sans min-h-screen">
       <main className="flex-1 min-w-0 w-full relative flex flex-col">
         <div className={cn("w-full pt-14 sm:pt-16 pb-8 md:pb-12 transition-all duration-300 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pt-14 sm:pt-16 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
           <Tabs value={activeMainTab} onValueChange={handleMainTabChange} className={cn("w-full flex flex-col items-stretch flex-1", activeMainTab === 'props' ? "space-y-0" : "space-y-4 sm:space-y-6")}>
@@ -587,7 +625,7 @@ export function AdminSection({
             )}
 
             <div className="w-full flex-1 relative">
-              <TabsContent value="timer" className="m-0 h-full w-full">
+              <TabsContent value="timer" className="m-0 h-full w-full route-enter">
                 <AdminTimer
                   isLocked={tableReadOnly}
                   autoEnterSaverMode={shouldAutoEnterSaver}
@@ -600,7 +638,7 @@ export function AdminSection({
                 />
               </TabsContent>
 
-              <TabsContent value="tables" className="m-0 data-[state=active]:flex flex-col space-y-3.5 pb-28">
+              <TabsContent value="tables" className="m-0 data-[state=active]:flex flex-col space-y-3.5 pb-28 route-enter">
                 {/* Site-Native v4 Single-Row Page Header */}
                 <div data-testid="admin-action-bar" className="mx-auto w-full max-w-[960px] pt-2 sm:pt-3">
                   {/* Desktop */}
@@ -646,7 +684,7 @@ export function AdminSection({
                           })}
                         </DropdownMenuContent>
                       </DropdownMenu>
-                      <span className="truncate text-sm text-muted-foreground">
+                      <span data-testid="rotation-active-title" className="truncate text-sm text-muted-foreground">
                         {activeTable?.title || "尚未排程"}
                       </span>
                     </div>
@@ -708,6 +746,7 @@ export function AdminSection({
 
                       {role === 'admin' && !tableReadOnly && (
                         <Button
+                          data-testid="rotation-open-wizard"
                           onClick={() => setIsWizardOpen(true)}
                           size="sm"
                           className="h-8 rounded-md px-3 font-mono text-xs uppercase tracking-wider gap-1 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white shadow-[0_4px_14px_rgba(249,115,22,0.28)] cursor-pointer"
@@ -741,10 +780,10 @@ export function AdminSection({
                                 <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
                                   <Plus className="size-3.5" /> 新增空白表
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                <DropdownMenuItem data-testid="rotation-undo" onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
                                   <Undo2 className="size-3.5" /> 復原 (Undo)
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
+                                <DropdownMenuItem data-testid="rotation-redo" onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-md px-2.5 py-2 text-xs">
                                   <Redo2 className="size-3.5" /> 重做 (Redo)
                                 </DropdownMenuItem>
                                 <div className="my-1 mx-2 h-px bg-stone-200/70 dark:bg-white/10" />
@@ -921,6 +960,7 @@ export function AdminSection({
                       return (
                         <button
                           key={item.id}
+                          data-testid={`rotation-tab-${item.id}`}
                           type="button"
                           aria-pressed={active}
                           onClick={() => setSelectedTableId(item.id)}
@@ -998,7 +1038,7 @@ export function AdminSection({
                 )}
               </TabsContent>
 
-              <TabsContent value="props" className="m-0 data-[state=active]:flex flex-col flex-1 min-h-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+              <TabsContent value="props" className="m-0 data-[state=active]:flex flex-col flex-1 min-h-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] route-enter">
                 <div
                   className="w-full flex-1 flex flex-col"
                   style={{ touchAction: 'pan-x pan-y' }}
@@ -1034,13 +1074,15 @@ export function AdminSection({
       )}
 
       {/* Smart Rotation Wizard Modal */}
-      <SmartRotationWizardModal
-        isOpen={isWizardOpen}
-        onClose={() => setIsWizardOpen(false)}
-        plans={plans}
-        defaultDay={selectedDay}
-        onGenerate={handleWizardGenerate}
-      />
+      {isWizardOpen && (
+        <SmartRotationWizardModal
+          isOpen={isWizardOpen}
+          onClose={() => setIsWizardOpen(false)}
+          plans={plans}
+          defaultDay={selectedDay}
+          onGenerate={handleWizardGenerate}
+        />
+      )}
     </div>
   );
 }

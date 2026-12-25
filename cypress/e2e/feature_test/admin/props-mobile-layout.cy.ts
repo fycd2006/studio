@@ -232,15 +232,27 @@ describe('行政中心 — 道具總覽手機版面', () => {
 
       cy.viewport(size[0], size[1]);
       cy.reload(); // 用這個尺寸重新載入，跟真的在這種裝置上打開一樣
-      cy.getByTestId('admin-props-tab-all-props').click();
+      cy.window().then(win => win.scrollTo(0, 0));
+      cy.getByTestId('admin-props-tab-all-props').click({ scrollBehavior: false });
       panel().should('contain.text', LONG_NAME).and('contain.text', LONG_ITEM);
       panel().find('[role="checkbox"]').should('have.length', 6).and('be.disabled');
+      // The new panel also animates vertically. A left edge of zero alone does not
+      // mean its fractional row positions have settled. Keep both measurements at the top.
+      cy.document().then(doc => doc.fonts.ready);
       waitForSettledPanel();
+      panel().should($p => {
+        for (const node of [$p[0], ...$p.parents().toArray()]) {
+          expect(node.getAnimations().filter(a => a.playState === 'running'), '進場動畫已完成').to.be.empty;
+        }
+      });
+      cy.window().its('scrollY').should('eq', 0);
 
       panel().then(($panel) => {
         const locked = layoutOf($panel);
-        cy.getByTestId('admin-lock-toggle').click();
+        // 比較同一個捲動位置。Cypress 預設會把已可見的按鈕捲到頂端，連帶移動 sticky 分類列。
+        cy.getByTestId('admin-lock-toggle').should('be.visible').click({ scrollBehavior: false });
         panel().find('[role="checkbox"]').should('have.length', 6).and('be.enabled');
+        cy.window().its('scrollY').should('eq', 0);
         panel().should(($t) => {
           expect(layoutOf($t), '解鎖前後每一列的位置與大小').to.deep.eq(locked);
         });
@@ -250,8 +262,10 @@ describe('行政中心 — 道具總覽手機版面', () => {
       panel().find('button[title*="新增"], button[title*="刪除"]').should('not.exist');
 
       // 第一列的「第一次確認」與營期物品的「第二次確認」各勾一個
-      panel().find('[role="checkbox"]').first().click();
+      const firstConfirmation = () => panel().find('[role="checkbox"]').first();
+      firstConfirmation().should('be.visible').click({ scrollBehavior: false });
       cy.getByTestId(`camp-item-row-${itemId}`).find('[role="checkbox"]').last().click();
+      firstConfirmation().should('have.attr', 'data-state', 'checked');
       cy.dbDocsUntil<PlanDoc>('lessonPlans', (docs) => docs.find((d) => d.id === planId)?.isPropsPacked === true)
         .then((docs) => {
           const plan = docs.find((d) => d.id === planId);

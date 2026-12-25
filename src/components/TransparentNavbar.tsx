@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useActionBarStore } from "@/store/action-bar-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -9,7 +9,6 @@ import {
   Menu,
   Home,
   FolderOpen,
-  ShieldCheck,
   Settings,
   ChevronUp,
   Plus,
@@ -20,9 +19,9 @@ import {
   Package2,
 } from "lucide-react";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
-import { usePlans } from "@/hooks/use-plans";
+import { usePlanNavigation } from "@/hooks/use-plans";
 import { useAlarmAudio } from "@/lib/alarm-audio";
-import { usePresence } from "@/hooks/use-presence";
+import { usePresenceStore } from "@/store/presence-store";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { MobileFloatingDock } from "@/components/MobileFloatingDock";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/i18n-context";
@@ -51,16 +51,17 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   // Read scroll state from store (ActionBar writes it)
   const isNavbarVisible = useActionBarStore((s) => s.isNavbarVisible);
   const setIsNavbarVisible = useActionBarStore((s) => s.setIsNavbarVisible);
-  const hasActionBar = useActionBarStore((s) => s.hasActionBar);
-  const isFullscreen = useActionBarStore((s) => s.isFullscreen);
 
   const pathname = usePathname();
   const router = useRouter();
   const { toast } = useToast();
   const { t, language } = useTranslation();
   const { role, member } = useAuth();
-  const { camps, activeCampId, activePlanId, groups: allGroups, addPlan } = usePlans();
-  const { activeViewers } = usePresence(activePlanId);
+  const { camps, activeCampId, activePlanId, groups: allGroups, addPlan } = usePlanNavigation();
+  const presencePlanId = usePresenceStore((s) => s.planId);
+  const presenceViewers = usePresenceStore((s) => s.activeViewers);
+  const isPlanDetail = /^\/plans\/[^/]+$/.test(pathname);
+  const activeViewers = isPlanDetail && presencePlanId === activePlanId ? presenceViewers : [];
   const lastScrollY = useRef(0);
   const closeSubmenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -131,7 +132,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     { key: "props", href: "/admin?tab=props", icon: Package2, labelKey: "NAV_PROPS" as const, adminTab: "props" as const },
   ];
 
-  const isItemActive = (item: (typeof NAV_ITEMS)[number]) => {
+  const isItemActive = (item: { href: string; adminTab?: "timer" | "tables" | "props" }) => {
     if (item.adminTab) {
       return pathname === "/admin" && adminTab === item.adminTab;
     }
@@ -141,13 +142,24 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     return pathname.startsWith(item.href);
   };
 
-  const handleNavClick = (href: string, targetAdminTab?: "timer" | "tables" | "props") => {
+  const handleNavClick = (
+    e: MouseEvent<HTMLAnchorElement>,
+    href: string,
+    targetAdminTab?: "timer" | "tables" | "props"
+  ) => {
+    setActiveSubmenu(null);
     if (targetAdminTab) {
       setAdminTab(targetAdminTab);
       window.dispatchEvent(new CustomEvent("admin-tab-change", { detail: targetAdminTab }));
+      if (pathname === "/admin") {
+        e.preventDefault();
+        window.history.pushState(null, "", href);
+      }
+      return;
     }
-    setActiveSubmenu(null);
-    router.push(href);
+    if (pathname === href) {
+      e.preventDefault();
+    }
   };
 
   const handleMouseEnter = (menu: "plans" | "admin") => {
@@ -217,8 +229,24 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     setActiveSubmenu(null);
   }, [pathname]);
 
+  useEffect(() => {
+    const routes = ["/", "/plans", "/admin", "/settings"];
+    const prefetchAll = () => {
+      routes.forEach((route) => router.prefetch(route));
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(prefetchAll);
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetchAll, 300);
+    return () => window.clearTimeout(timer);
+  }, [router]);
+
   // Hide the floating dock on specific full-screen or sub routes if needed
-  const isPlanDetail = /^\/plans\/[^/]+$/.test(pathname);
 
   return (
     <>
@@ -367,6 +395,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
                   <Link
                     href="/settings"
+                    prefetch={true}
                     data-feedback-action="nav-settings"
                     className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg font-medium text-sm text-foreground hover:bg-black/5 dark:hover:bg-white/10 transition-all btn-tactile"
                   >
@@ -398,66 +427,16 @@ export function TransparentNavbar({ groups }: NavbarProps) {
         </div>
       </header>
 
-      {/* ── 2A. MOBILE BOTTOM BAR (Google Play M3 Style, edge-to-edge) ── */}
-      <nav
-        aria-label="Mobile Navigation"
-        className={cn(
-          "fixed bottom-0 inset-x-0 w-full z-50 md:hidden",
-          "bg-[#FAF8F5]/95 dark:bg-[#0B1012]/95 backdrop-blur-2xl border-t border-stone-200/80 dark:border-white/10",
-          "pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2 px-1",
-          "shadow-[0_-4px_24px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.5)] transition-all duration-300",
-          isPlanDetail ? "hidden" : "block"
-        )}
-      >
-        <div className="grid grid-cols-5 items-center justify-items-center w-full max-w-lg mx-auto">
-          {NAV_ITEMS.map((item) => {
-            const active = isItemActive(item);
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                data-feedback-action={`nav-${item.key}`}
-                onClick={() => handleNavClick(item.href, item.adminTab)}
-                className="flex flex-col items-center justify-center w-full py-0.5 focus:outline-none select-none cursor-pointer group"
-                aria-label={t(item.labelKey)}
-              >
-                {/* M3 Active Oval Pill Capsule behind Icon */}
-                <div className="relative w-11 sm:w-13 h-7 flex items-center justify-center rounded-md transition-all">
-                  {active && (
-                    <motion.div
-                      layoutId="mobile-m3-active-pill"
-                      className="absolute inset-0 rounded-md bg-orange-500/15 dark:bg-orange-500/25 border border-orange-500/20"
-                      transition={{ type: "spring", stiffness: 500, damping: 35 }}
-                    />
-                  )}
-                  <Icon
-                    className={cn(
-                      "w-4 h-4 z-10 transition-all duration-200",
-                      active
-                        ? "text-orange-600 dark:text-orange-400 scale-105"
-                        : "text-stone-500 dark:text-stone-400 group-hover:text-foreground"
-                    )}
-                    strokeWidth={active ? 2.2 : 1.7}
-                  />
-                </div>
-
-                {/* Text Label Below Icon */}
-                <span
-                  className={cn(
-                    "text-[10px] tracking-tight mt-1 transition-colors truncate max-w-full px-0.5 font-sans leading-none text-center",
-                    active
-                      ? "font-bold text-foreground"
-                      : "font-medium text-stone-500 dark:text-stone-400 group-hover:text-foreground"
-                  )}
-                >
-                  {t(item.labelKey)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* ── 2A. MOBILE BOTTOM BAR (Stitch Refined Floating Glass Island) ── */}
+      <MobileFloatingDock
+        navItems={NAV_ITEMS}
+        isItemActive={isItemActive}
+        onNavClick={handleNavClick}
+        isPlanDetail={isPlanDetail}
+        isNavbarVisible={isNavbarVisible}
+        audioUnlocked={audioUnlocked}
+        onToggleAudio={toggleAudioUnlock}
+      />
 
       {/* ── 2B. DESKTOP BOTTOM FLOATING DOCK (Hidden on mobile) ── */}
       <div 
@@ -552,10 +531,11 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                     className="relative"
                     onMouseEnter={() => handleMouseEnter("plans")}
                   >
-                    <button
-                      type="button"
+                    <Link
+                      href={item.href}
+                      prefetch={true}
                       data-feedback-action="nav-plans"
-                      onClick={() => handleNavClick(item.href)}
+                      onClick={(e) => handleNavClick(e, item.href)}
                       className={cn(
                         "px-3.5 py-1.5 rounded-md text-xs font-mono uppercase tracking-wider transition-all duration-200 btn-tactile inline-flex items-center justify-center gap-1.5 cursor-pointer",
                         active || activeSubmenu === "plans"
@@ -571,17 +551,18 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                           activeSubmenu === "plans" ? "rotate-180 text-primary opacity-100" : "opacity-60"
                         )}
                       />
-                    </button>
+                    </Link>
                   </div>
                 );
               }
 
               return (
-                <button
+                <Link
                   key={item.key}
-                  type="button"
+                  href={item.href}
+                  prefetch={true}
                   data-feedback-action={`nav-${item.key}`}
-                  onClick={() => handleNavClick(item.href, item.adminTab)}
+                  onClick={(e) => handleNavClick(e, item.href, item.adminTab)}
                   className={cn(
                     "px-3.5 py-1.5 rounded-md text-xs font-mono uppercase tracking-wider transition-all duration-200 btn-tactile inline-flex items-center justify-center gap-1.5 cursor-pointer",
                     active
@@ -591,7 +572,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{t(item.labelKey)}</span>
-                </button>
+                </Link>
               );
             })}
           </nav>

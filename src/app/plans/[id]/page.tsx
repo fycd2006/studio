@@ -26,19 +26,12 @@ export default function PlanEditorPage() {
  const { id } = useParams() as { id: string };
  const router = useRouter();
  const db = useFirestore();
- const { memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
+ const { member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
  
  const { 
  groups,
  updatePlan, 
  setActivePlanId, 
- activePlanVersions,
- savePlanVersion,
- restorePlanVersion,
- updatePlanVersionName,
- deletePlanVersion,
- autoSaveCurrentState,
- getFullVersionState,
  activityTypes
  } = usePlans();
 
@@ -46,14 +39,23 @@ export default function PlanEditorPage() {
 
  // Sync active plan ID when entering this route directly
  useEffect(() => {
- if (id) {
- setActivePlanId(id);
- }
+   if (!id) return;
+   setActivePlanId(id);
+   return () => {
+     setActivePlanId(null);
+   };
  }, [id, setActivePlanId]);
 
  const loadedPlanId = plan?.id;
  useEffect(() => {
-   if (!db || !loadedPlanId || !memberDirectoryReady) return;
+   if (!db || !loadedPlanId || !plan || !memberDirectoryReady) return;
+   const local = readPlanPersonnel(plan);
+   const needsBind = (["lead", "assistant"] as const).some(role => {
+     const entries = role === "lead" ? local.lead : local.assistant;
+     const matched = entries.map(entry => resolveAssigneeWithNickname(entry, memberNicknames, nicknameIndex));
+     return matched.some((entry, index) => entry.uid !== entries[index].uid || entry.name !== entries[index].name);
+   });
+   if (!needsBind) return;
    const ref = doc(db, "lessonPlans", loadedPlanId);
    // Bind legacy names from the latest document without advancing its update time.
    void runTransaction(db, async transaction => {
@@ -70,7 +72,7 @@ export default function PlanEditorPage() {
      }
      if (Object.keys(updates).length) transaction.update(ref, updates);
    }).catch(error => console.warn("無法配對舊教案的關主人員", error));
- }, [db, loadedPlanId, memberDirectoryReady, memberNicknames, nicknameIndex]);
+ }, [db, loadedPlanId, plan, memberDirectoryReady, memberNicknames, nicknameIndex]);
 
   if (!plan) {
     if (!problem) return <LogoLoader fill />;
@@ -98,25 +100,15 @@ export default function PlanEditorPage() {
     );
   }
 
-  const handleUpdate = (id: string, updates: Partial<LessonPlan>) => {
-    updatePlan(id, updates);
-  };
-
   return (
     <div className="min-h-screen relative flex flex-col bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors">
  <div className="flex-1 min-w-0 flex flex-col">
- <PlanEditor 
+ <PlanEditor
+ key={JSON.stringify([member?.uid, plan.campId, plan.id])}
  plan={plan} 
  groups={groups}
- onUpdate={handleUpdate} 
+ onUpdate={updatePlan}
  isSaving={false} 
- versions={activePlanVersions || []}
- onSaveVersion={savePlanVersion}
- onRestoreVersion={restorePlanVersion}
- onDeleteVersion={deletePlanVersion}
- onUpdateVersionName={updatePlanVersionName}
- onAutoSave={autoSaveCurrentState}
- getFullVersionState={getFullVersionState}
  activityTypes={activityTypes}
  />
  </div>
