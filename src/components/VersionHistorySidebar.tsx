@@ -124,15 +124,15 @@ export function VersionHistorySidebar({
   );
 
   const versionRow = (version: PlanVersion) => (
-    <div key={version.id} className={cn("rounded-lg border border-transparent", selectedVersionId === version.id &&
-      "border-orange-300 bg-orange-50 dark:border-amber-600/60 dark:bg-amber-400/10")}>
+    <div key={version.id} className={cn("rounded-xl", selectedVersionId === version.id &&
+      "bg-tonal-primary-soft/60")}>
       {editingId === version.id ? nameForm(false) : (
         <div className="flex items-center gap-0.5 pr-1">
           <button type="button" data-testid={`version-row-${version.id}`} onClick={() => onSelectVersion(version)}
             aria-pressed={selectedVersionId === version.id}
             className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg p-2.5 text-left hover:bg-muted">
             <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: version.authorColor || "#64748b" }} />
+              style={{ backgroundColor: version.authorColor || "hsl(var(--tonal-primary))" }} />
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold">{version.versionName || version.name}</span>
               <span className="block truncate text-xs text-muted-foreground">
@@ -178,13 +178,13 @@ export function VersionHistorySidebar({
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-3">
-        <div className="rounded-lg border">
+        <div className="rounded-2xl bg-surface-container-high/60">
           {editingId === "current" ? nameForm(true) : (
             <div className="flex items-center gap-1 p-1">
               <button type="button" data-testid="version-current-row" onClick={onBackToCurrent}
                 aria-pressed={selectedVersionId === null}
-                className={cn("flex-1 rounded-md p-2 text-left text-sm font-semibold hover:bg-muted",
-                  selectedVersionId === null && "bg-muted")}>當前版本</button>
+                className={cn("flex-1 rounded-xl p-2 text-left text-sm font-semibold hover:bg-surface-container-hover transition-colors",
+                  selectedVersionId === null && "bg-tonal-primary-soft text-tonal-on-primary-soft")}>當前版本</button>
               {onSaveVersion && (
                 <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="儲存當前版本"
                   data-testid="version-save-trigger" onClick={() => startEdit("current", "")}>

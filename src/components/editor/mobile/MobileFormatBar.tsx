@@ -372,7 +372,7 @@ export function MobileFormatBar({
             aria-label="開啟格式面板"
             aria-pressed={isFormatOpen}
             className={cn(
-              "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all active:scale-95",
+              "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] active:scale-95",
               isFormatOpen
                 ? "bg-orange-600 text-white shadow-sm dark:bg-amber-400 dark:text-[#0B1012]"
                 : "text-stone-800 hover:bg-stone-200/70 dark:text-stone-100 dark:hover:bg-white/10",

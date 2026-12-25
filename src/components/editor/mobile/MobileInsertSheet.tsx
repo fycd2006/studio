@@ -200,7 +200,7 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
                         t.commands.insertTable({ rows, cols, withHeaderRow: false }),
                       )
                     }
-                    className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-stone-200/80 bg-white font-mono text-sm font-semibold text-foreground transition-colors active:scale-95 dark:border-white/10 dark:bg-[#0B1012]"
+                    className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-stone-200/80 bg-white text-sm font-semibold text-foreground transition-colors active:scale-95 dark:border-white/10 dark:bg-[#0B1012]"
                   >
                     <Table2 className="h-4 w-4 text-orange-500" />
                     <span>

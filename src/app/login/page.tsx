@@ -156,45 +156,42 @@ export default function LoginPage() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: [0.23, 1, 0.32, 1] }}
         data-testid="login-card"
-        className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-8"
+        className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-5"
       >
-        <div className="mb-6 flex flex-col items-center">
-          <div data-splash-target className="mb-3 h-16 w-16">
+        <div className="mb-4 flex flex-col items-center">
+          <div data-splash-target className="mb-2 h-14 w-14">
             <LogoMark id="login-logo" />
           </div>
-          <span className="text-[10px] font-mono tracking-widest uppercase text-white/60 mb-1">
-            // VOLUNTEER IDENTITY ACCESS //
-          </span>
           <h1 className="text-center text-2xl font-normal tracking-tight text-white">
             NTUT CHONG DE
           </h1>
-          <p className="mt-0.5 text-center text-xs font-mono tracking-widest uppercase text-white/70">
+          <p className="mt-0.5 text-center text-xs tracking-wide text-white/75">
             Camp Management Platform
           </p>
         </div>
 
-        <div className="w-full rounded-2xl border border-white/35 dark:border-white/15 bg-white/92 dark:bg-[#111619]/92 backdrop-blur-xl px-5 pb-5 pt-6 text-card-foreground shadow-2xl sm:px-7 sm:pb-6 sm:pt-7">
+        <div className="w-full rounded-[28px] border border-white/35 dark:border-white/10 bg-[#FAF8F5]/95 dark:bg-[#161B1E]/95 backdrop-blur-xl px-5 pb-4 pt-5 text-card-foreground shadow-2xl sm:px-6 sm:pb-5 sm:pt-6">
           <AccountLogin />
         </div>
 
-        <div className="mt-6 w-full space-y-2">
+        <div className="mt-4 grid w-full grid-cols-2 gap-2">
           <a
             href="https://lihi2.cc/3yxOC"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 py-2.5 text-xs font-mono text-white transition-colors"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 px-3 py-2 text-xs font-medium text-white transition-colors"
           >
-            <Facebook className="h-4 w-4" strokeWidth={1.5} />
-            <span className="truncate">NTUT Chong De Facebook</span>
+            <Facebook className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">Facebook</span>
           </a>
           <a
             href="https://www.instagram.com/taipeitech_cd?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw=="
             target="_blank"
             rel="noopener noreferrer"
-            className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 py-2.5 text-xs font-mono text-white transition-colors"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 px-3 py-2 text-xs font-medium text-white transition-colors"
           >
-            <Instagram className="h-4 w-4" strokeWidth={1.5} />
-            <span className="truncate">NTUT Chong De Instagram</span>
+            <Instagram className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">Instagram</span>
           </a>
         </div>
       </motion.div>

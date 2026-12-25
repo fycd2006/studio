@@ -2,17 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer utilities {
-  .font-fira-code { font-family: var(--font-fira-code), 'Fira Code', monospace; }
-  .font-fira-sans { font-family: var(--font-fira-sans), 'Fira Sans', sans-serif; }
-}
-
 @layer base {
   /* ═══════════════════════════════════════════════
      🌞 LIGHT MODE — Warm Cream Craft Paper (Fluid Glass inspired)
      ═══════════════════════════════════════════════ */
   :root {
-    --background: 38 28% 97.5%; /* #FAF8F5 */
+    --background: 37 30% 95.5%; /* #F6F2EB Daylight Warm Paper */
     --foreground: 20 20% 12%;
     --card: 0 0% 100%;
     --card-foreground: 20 20% 12%;
@@ -23,7 +18,22 @@
     --secondary: 35 25% 94%;
     --secondary-foreground: 24 80% 35%;
     --muted: 35 15% 92%;
-    --muted-foreground: 20 10% 45%;
+    --muted-foreground: 24 10% 38%;
+    --fg-secondary: 24 10% 31%;
+    --hairline-border: rgba(31, 25, 21, 0.1);
+    --hairline-border-hover: rgba(31, 25, 21, 0.22);
+    --surface-container: 34 31% 92%;
+    --surface-container-high: 35 28% 86%;
+    --surface-container-hover: 34 25% 81%;
+    --tonal-primary: 17 88% 40%;
+    --tonal-on-primary: 0 0% 100%;
+    --tonal-primary-soft: 23 100% 89%;
+    --tonal-on-primary-soft: 20 100% 15%;
+    --tonal-alert: 0 75% 42%;
+    --tonal-alert-soft: 6 100% 92%;
+    --tonal-on-alert-soft: 358 100% 13%;
+    --tonal-ok-soft: 152 81% 90%;
+    --tonal-on-ok-soft: 163 88% 20%;
     --accent: 32 95% 55%;
     --accent-foreground: 20 20% 12%;
     --destructive: 0 84% 60%;
@@ -33,7 +43,7 @@
     --ring: 24 95% 53%;
     --radius: 8px;
 
-    --sidebar-background: 38 28% 97.5%;
+    --sidebar-background: 37 30% 95.5%;
     --sidebar-foreground: 20 20% 12%;
     --sidebar-primary: 24 95% 53%;
     --sidebar-primary-foreground: 0 0% 100%;
@@ -42,7 +52,7 @@
     --sidebar-border: 35 15% 88%;
     --sidebar-ring: 24 95% 53%;
 
-    --bar-theme: 38 28% 97.5%;
+    --bar-theme: 37 30% 95.5%;
     --bar-theme-border: 35 15% 88%;
   }
 
@@ -61,7 +71,22 @@
     --secondary: 206 11% 12.5%;
     --secondary-foreground: 206 5% 58%; /* #8E9498 */
     --muted: 206 6% 37%; /* #5A6065 */
-    --muted-foreground: 206 5% 58%;
+    --muted-foreground: 206 10% 64%;
+    --fg-secondary: 206 12% 74%;
+    --hairline-border: rgba(255, 255, 255, 0.1);
+    --hairline-border-hover: rgba(255, 255, 255, 0.24);
+    --surface-container: 203 15% 10%;
+    --surface-container-high: 202 14% 15%;
+    --surface-container-hover: 201 14% 19%;
+    --tonal-primary: 22 100% 77%;
+    --tonal-on-primary: 21 100% 13%;
+    --tonal-primary-soft: 22 78% 17%;
+    --tonal-on-primary-soft: 23 100% 89%;
+    --tonal-alert: 6 100% 84%;
+    --tonal-alert-soft: 357 100% 21%;
+    --tonal-on-alert-soft: 6 100% 92%;
+    --tonal-ok-soft: 162 71% 14%;
+    --tonal-on-ok-soft: 152 76% 80%;
     --accent: 24 100% 55%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 70% 55%;
@@ -164,7 +189,7 @@
   line-height: 1.4;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  font-family: var(--font-fira-code), 'JetBrains Mono', monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* Fluid Glass Floating Surface (Engineering Spec 5.1) */
@@ -201,19 +226,9 @@
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Clean Engineering Spec Label */
-.architectural-tag {
-  font-family: var(--font-fira-code), 'JetBrains Mono', monospace;
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #8E9498;
-  font-weight: 500;
-}
-
 /* Tactile Spring Interaction */
 .btn-tactile {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 .btn-tactile:hover {
   transform: translateY(-1px);
@@ -376,8 +391,17 @@
    ═══════════════════════════════════════════════ */
 @media (prefers-reduced-motion: reduce) {
   .animate-float,
-  .theme-toggle-spin {
+  .theme-toggle-spin,
+  .animate-marquee,
+  .dark .glow-card:hover,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-ping {
     animation: none !important;
+  }
+  .btn-tactile:hover,
+  .btn-tactile:active {
+    transform: none;
   }
   .btn-shimmer::after {
     display: none;
@@ -651,7 +675,7 @@
   margin: 1rem 0;
 }
 .tiptap code {
-  font-family: var(--font-fira-code), monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.875em;
   background: hsl(var(--muted));
   padding: 0.12em 0.35em;

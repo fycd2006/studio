@@ -32,6 +32,8 @@ export interface TimerContextType {
   reset: () => void;
   /** 僅管理員可用：加秒數（計時中直接順延截止時刻，不中斷回合）。 */
   addSeconds: (deltaSeconds: number) => void;
+  /** 僅管理員可用：設定新時長並立刻開始倒數（單次寫入避免與 snapshot 競態）。 */
+  startWithDuration: (d: number) => void;
 }
 
 const TimerContext = createContext<TimerContextType | undefined>(undefined);
@@ -230,6 +232,17 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         timeLeft: nextSeconds,
         targetEndTime: 0,
         isRunning: false,
+        updatedAt: nowTime
+      }).catch(console.error);
+    },
+    startWithDuration: (d: number) => {
+      if (!db || role !== 'admin' || d <= 0) return;
+      const nowTime = getCorrectedNow();
+      updateDoc(doc(db, 'userSettings', 'global'), {
+        duration: d,
+        timeLeft: d,
+        targetEndTime: nowTime + d * 1000,
+        isRunning: true,
         updatedAt: nowTime
       }).catch(console.error);
     }

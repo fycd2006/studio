@@ -115,7 +115,7 @@ export const Sidebar = React.forwardRef<
  {/* Desktop click-outside overlay that appears when unpinned and expanded */}
  <div 
  className={cn(
- "duration-300 fixed inset-0 z-50 hidden md:block transition-all",
+ "duration-300 fixed inset-0 z-50 hidden md:block transition-[transform,opacity]",
  state === "expanded" && !isPinned ? "pointer-events-auto bg-transparent" : "opacity-0 pointer-events-none bg-transparent"
  )}
  onClick={() => setOpen(false)}
@@ -168,7 +168,7 @@ export const SidebarGroup = React.forwardRef<HTMLDivElement, React.ComponentProp
 SidebarGroup.displayName = "SidebarGroup"
 
 export const SidebarGroupLabel = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(({ className, ...props }, ref) => (
- <div ref={ref} data-sidebar="group-label" className={cn("duration-200 flex h-7 shrink-0 items-center rounded-md px-2 text-[10px] font-black text-fg-muted font-mono uppercase tracking-[0.2em] outline-none transition-[margin,opa] ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0", className)} {...props} />
+ <div ref={ref} data-sidebar="group-label" className={cn("duration-200 flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium text-fg-muted outline-none transition-[margin,opacity] ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0", className)} {...props} />
 ))
 SidebarGroupLabel.displayName = "SidebarGroupLabel"
 

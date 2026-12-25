@@ -145,23 +145,21 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
   };
 
   /* ── border tokens ── */
-  const borderCell = "border-r border-b border-stone-200/80 dark:border-white/10";
-  const borderLast = "border-b border-stone-200/80 dark:border-white/10";
+  const borderCell = "border-r border-b border-foreground/[0.08]";
+  const borderLast = "border-b border-foreground/[0.08]";
 
   return (
     <div className="space-y-3">
       {label && (
-        <label className="text-[11px] font-mono font-bold text-fg-muted uppercase tracking-[0.2em] px-1">
+        <label className="text-xs font-semibold text-muted-foreground px-1">
           {label}
         </label>
       )}
 
       <div
         className={cn(
-          "w-full rounded-lg overflow-hidden transition-colors",
-          "border border-stone-200/80 dark:border-white/10",
-          "bg-white/80 dark:bg-white/[0.02]",
-          "shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:shadow-none",
+          "w-full rounded-2xl overflow-hidden transition-colors",
+          "bg-surface-container",
           readOnly && "opacity-90",
         )}
         onFocus={onFocus}
@@ -183,20 +181,20 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
 
             {/* ──────── HEADER ──────── */}
             <thead>
-              <tr className="bg-stone-100/50 dark:bg-white/[0.04]">
-                <th className={cn("text-left px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-fg-muted font-mono", borderCell)}>
+              <tr className="bg-surface-container-high/60">
+                <th className={cn("text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
                   {t("PROP_NAME")}
                 </th>
-                <th className={cn("text-center px-1 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-fg-muted font-mono", borderCell)}>
+                <th className={cn("text-center px-1 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
                   Qty
                 </th>
-                <th className={cn("text-center px-1 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-fg-muted font-mono", borderCell)}>
+                <th className={cn("text-center px-1 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
                   Unit
                 </th>
-                <th className={cn("text-left px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-fg-muted font-mono", borderCell)}>
+                <th className={cn("text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
                   {t("OP_REMARKS")}
                 </th>
-                <th className={cn("text-center px-1 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-fg-muted font-mono no-print", borderLast)} />
+                <th className={cn("text-center px-1 py-2.5 text-xs font-semibold text-muted-foreground no-print", borderLast)} />
               </tr>
             </thead>
 
@@ -254,17 +252,17 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                         variant="ghost"
                         size="icon"
                         disabled={readOnly}
-                        className="h-8 w-8 text-fg-muted sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-500 dark:hover:text-rose-400 transition-all"
+                        className="h-8 w-8 text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-500 dark:hover:text-rose-400 transition-[opacity,color]"
                         onClick={() => handleRemoveRow(row.id)}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </Button>
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={5} className="text-center py-10 text-fg-muted font-mono text-[12px] font-bold uppercase tracking-widest">
+                  <td colSpan={5} className="text-center py-10 text-muted-foreground text-xs font-medium">
                     {t("EMPTY_SLOT")}
                   </td>
                 </tr>
@@ -281,13 +279,13 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                       onClick={handleAddRow}
                       className={cn(
                         "w-full flex items-center justify-center gap-2 py-2.5",
-                        "text-[12px] font-bold uppercase tracking-widest",
-                        "text-orange-500 dark:text-amber-400",
-                        "hover:bg-stone-100/60 dark:hover:bg-white/[0.04]",
+                        "text-xs font-semibold",
+                        "text-tonal-primary",
+                        "hover:bg-surface-container-high/60",
                         "transition-colors cursor-pointer border-none bg-transparent",
                       )}
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       {language === "zh" ? "新增道具" : "Add Prop"}
                     </button>
                   </td>

@@ -110,12 +110,12 @@ function CheckCell({ mark: { icon: Icon, tone, label }, name, value, disabled, f
       className={cn(
         "group grid h-9 w-full touch-manipulation select-none place-items-center rounded-[2px]",
         first ? "rounded-l-[10px]" : "rounded-r-[10px]",
-        "bg-stone-200/80 text-stone-600 dark:bg-white/[0.08] dark:text-stone-300",
+        "bg-surface-container text-fg-secondary dark:bg-white/[0.11] dark:text-fg-secondary",
         "transition-[filter,background-color,color] duration-150 active:duration-0 motion-reduce:transition-none",
         "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         "enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-[0.85] dark:enabled:hover:brightness-125 dark:enabled:active:brightness-150",
         // 鎖定時讓點擊落到外層，才能提示要先解鎖
-        "disabled:pointer-events-none disabled:data-[state=unchecked]:opacity-50",
+        "disabled:pointer-events-none disabled:data-[state=unchecked]:opacity-85",
         CHECKED_COLOR[tone],
       )}
     >
@@ -401,7 +401,7 @@ export function PropsPurchaseList({
                   </Button>
                 )}
               </div>
-              <div className="md:col-start-4 md:row-start-1">
+              <div className="md:col-start-4 md:row-start-1 md:divide-y md:divide-foreground/[0.08]">
                 {plan.props?.length > 0 ? (
                   plan.props.map((prop) => renderItem(plan, prop))
                 ) : (

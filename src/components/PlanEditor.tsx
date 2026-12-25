@@ -158,9 +158,9 @@ const FieldContainer = ({
         return (
           <div 
             style={{ backgroundColor: `hsl(${hue}, 72%, 42%)` }}
-            className="absolute -top-3 right-2 z-10 text-white text-[10px] font-bold px-2 py-0.5 rounded-sm shadow-md flex items-center gap-1.5 animate-in fade-in-30 zoom-in-95 duration-200 pointer-events-auto"
+            className="absolute -top-3 right-2 z-10 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm shadow-md flex items-center gap-1.5 animate-in fade-in-30 zoom-in-95 duration-200 pointer-events-auto"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white" />
             <span>{info.name} 編輯中</span>
             {onTakeover && (
               <button
@@ -169,7 +169,7 @@ const FieldContainer = ({
                   e.stopPropagation();
                   onTakeover(field);
                 }}
-                className="ml-1 px-1.5 py-0.5 bg-black/30 hover:bg-black/50 active:scale-95 text-[9px] font-medium rounded transition-all cursor-pointer underline hover:no-underline"
+                className="ml-1 px-1.5 py-0.5 bg-black/30 hover:bg-black/50 active:scale-95 text-[11px] font-medium rounded transition-[background-color,transform] cursor-pointer underline hover:no-underline"
                 title="若對方意外斷線或未釋放，可點擊強制接管編輯"
               >
                 強制接管
@@ -198,7 +198,7 @@ const SectionHeader = ({ title, icon: Icon, tag, actions }: {
     <div className="flex shrink-0 items-center gap-2">
       {actions}
       {tag && (
-        <span className="architectural-tag text-[10px] tracking-technical text-fg-muted hidden sm:inline-flex">
+        <span className="text-xs text-fg-muted hidden sm:inline-flex">
           {tag}
         </span>
       )}
@@ -1227,7 +1227,7 @@ function PlanEditorInner({
             {/* Row 1: Document Info & Global Actions (Collapsible) */}
             <div
               className={cn(
-                "w-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-all duration-200 ease-in-out overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1012]",
+                "w-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-[max-height,opacity,padding] duration-200 ease-in-out overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1012]",
                 isTopBarCollapsed
                   ? "max-h-0 opacity-0 py-0 border-b-0 pointer-events-none"
                   : "max-h-20 opacity-100 py-1.5 sm:py-2 border-b border-stone-200/60 dark:border-white/5"
@@ -1245,7 +1245,7 @@ function PlanEditorInner({
                       router.push('/plans');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-mono font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer group shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer group shrink-0"
                   title="返回上一頁"
                   aria-label="返回上一頁"
                 >
@@ -1260,7 +1260,7 @@ function PlanEditorInner({
                   const params = getUnifiedGroupBadgeParams(currentGroup?.slug || currentPlan.category, currentGroup?.nameZh || '');
                   return (
                     <span className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-sm text-[10px] font-mono font-medium tracking-wider uppercase border shrink-0",
+                      "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border shrink-0",
                       params.softBg,
                       params.softText,
                       params.softBorder
@@ -1276,7 +1276,7 @@ function PlanEditorInner({
                   data-testid="editor-title-input"
                   value={toInputText(currentPlan.activityName)}
                   onChange={(e) => handlePlanUpdate({ activityName: e.target.value })}
-                  className="text-sm sm:text-base font-bold font-headline tracking-tight bg-transparent hover:bg-stone-200/50 dark:hover:bg-white/5 focus:bg-white dark:focus:bg-stone-900 border border-transparent hover:border-stone-300/70 dark:hover:border-white/15 focus:border-orange-500/50 rounded-lg px-2 py-0.5 transition-all text-foreground truncate max-w-[140px] sm:max-w-[240px] md:max-w-[380px] lg:max-w-[500px] focus:outline-none placeholder:text-muted-foreground/40"
+                  className="text-sm sm:text-base font-bold font-headline tracking-tight bg-transparent hover:bg-stone-200/50 dark:hover:bg-white/5 focus:bg-white dark:focus:bg-stone-900 border border-transparent hover:border-stone-300/70 dark:hover:border-white/15 focus:border-orange-500/50 rounded-lg px-2 py-0.5 transition-colors text-foreground truncate max-w-[140px] sm:max-w-[240px] md:max-w-[380px] lg:max-w-[500px] focus:outline-none placeholder:text-muted-foreground/40"
                   placeholder={t('ENTER_TITLE')}
                   readOnly={isInteractionLocked}
                   title="教案名稱 (點擊修改)"
@@ -1333,11 +1333,11 @@ function PlanEditorInner({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-36 rounded-lg border border-stone-200/80 dark:border-white/10 bg-white dark:bg-[#14191C] shadow-2xl p-1.5 z-[60]">
-                    <DropdownMenuItem data-testid="editor-export-pdf" onClick={handlePrint} className="text-xs font-mono py-2 px-3 rounded-md cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 flex items-center gap-2">
+                    <DropdownMenuItem data-testid="editor-export-pdf" onClick={handlePrint} className="text-xs py-2 px-3 rounded-md cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 flex items-center gap-2">
                       <FileText className="w-4 h-4 text-rose-500" />
                       <span>PDF (.pdf)</span>
                     </DropdownMenuItem>
-                    <DropdownMenuItem data-testid="editor-export-word" onClick={handleExportWord} className="text-xs font-mono py-2 px-3 rounded-md cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 flex items-center gap-2">
+                    <DropdownMenuItem data-testid="editor-export-word" onClick={handleExportWord} className="text-xs py-2 px-3 rounded-md cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 flex items-center gap-2">
                       <FileText className="w-4 h-4 text-orange-500" />
                       <span>WORD (.docx)</span>
                     </DropdownMenuItem>
@@ -1393,7 +1393,7 @@ function PlanEditorInner({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-8 px-2 rounded-lg text-xs font-fira-code text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 gap-1 shrink-0"
+                      className="h-8 px-2 rounded-lg text-xs tabular-nums text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 gap-1 shrink-0"
                       title="縮放頁面"
                     >
                       <span>{Math.round(pageZoom * 100)}%</span>
@@ -1401,13 +1401,13 @@ function PlanEditorInner({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-40 rounded-lg border border-stone-200/80 dark:border-white/10 bg-white dark:bg-[#14191C] shadow-2xl p-1.5 z-[60]">
-                    <DropdownMenuItem onClick={handleZoomIn} disabled={pageZoom >= 2} className="text-xs py-2 px-3 rounded-md gap-2 cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 font-mono">
+                    <DropdownMenuItem onClick={handleZoomIn} disabled={pageZoom >= 2} className="text-xs py-2 px-3 rounded-md gap-2 cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5">
                       <ZoomIn className="h-3.5 w-3.5" /> 放大
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleZoomOut} disabled={pageZoom <= 0.3} className="text-xs py-2 px-3 rounded-md gap-2 cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 font-mono">
+                    <DropdownMenuItem onClick={handleZoomOut} disabled={pageZoom <= 0.3} className="text-xs py-2 px-3 rounded-md gap-2 cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5">
                       <ZoomOut className="h-3.5 w-3.5" /> 縮小
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleFitAll} className="text-xs py-2 px-3 rounded-md gap-2 cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5 font-mono">
+                    <DropdownMenuItem onClick={handleFitAll} className="text-xs py-2 px-3 rounded-md gap-2 cursor-pointer hover:bg-stone-100 dark:hover:bg-white/5">
                       <Maximize className="h-3.5 w-3.5" /> 回到 100%
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -1466,10 +1466,10 @@ function PlanEditorInner({
             >
               <div className="rounded-xl border border-stone-200/80 dark:border-white/10 bg-white/70 dark:bg-white/[0.02] backdrop-blur-md p-3 space-y-2.5">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+                  <span className="text-xs font-medium text-muted-foreground">
                     章節大綱
                   </span>
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
                     {outlineItems.filter((item) => item.done).length}/{outlineItems.length}
                   </span>
                 </div>
@@ -1504,14 +1504,14 @@ function PlanEditorInner({
                 <div className="border-t border-stone-200/70 dark:border-white/10 pt-2 px-1 space-y-1 text-[11px] text-muted-foreground">
                   <div className="flex items-center justify-between">
                     <span>內文字數</span>
-                    <span className="font-mono text-foreground">{totalCharCount}</span>
+                    <span className="tabular-nums text-foreground">{totalCharCount}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span>道具項目</span>
-                    <span className="font-mono text-foreground">{currentPlan.props?.length ?? 0}</span>
+                    <span className="tabular-nums text-foreground">{currentPlan.props?.length ?? 0}</span>
                   </div>
-                  <p className="pt-1 text-[10px] leading-relaxed text-muted-foreground/80">
-                    提示：在段落輸入 <kbd className="rounded border px-1 font-mono text-[10px]">@</kbd> 插入表格、清單等
+                  <p className="pt-1 text-[11px] leading-relaxed text-muted-foreground/80">
+                    提示：在段落輸入 <kbd className="rounded border px-1 text-[11px] font-medium">@</kbd> 插入表格、清單等
                   </p>
                 </div>
               </div>
@@ -1538,7 +1538,7 @@ function PlanEditorInner({
                     zoom: pageZoom,
                   }}
                   className={cn(
-                    "transition-all duration-200 ease-out",
+                    "transition-opacity duration-200 ease-out",
                     !isPrintMode && "[&_.prose]:text-[inherit] [&_.prose_p]:text-[inherit] [&_.prose_li]:text-[inherit] [&_.prose_h1]:text-[2em] [&_.prose_h2]:text-[1.5em] [&_.prose_h3]:text-[1.17em]"
                   )}
                 >
@@ -1550,7 +1550,7 @@ function PlanEditorInner({
                     </div>
                   ) : (
                     <div className={cn(
-                      "w-full overflow-visible transition-all",
+                      "w-full overflow-visible transition-opacity",
                       isPrintMode
                         ? "studio-sheet rounded-none sm:rounded-xl"
                         : "studio-sheet rounded-none border-x-0 border-t-0 my-0 sm:rounded-xl sm:border sm:hairline-divider sm:my-6"
@@ -1589,7 +1589,7 @@ function PlanEditorInner({
                               </div>
                             )}
 
-                            <div className="rounded-xl border border-stone-200/80 dark:border-white/10 bg-stone-50/75 dark:bg-white/[0.025] p-3.5 sm:p-4 space-y-3">
+                            <div className="rounded-2xl bg-surface-container/60 dark:bg-[#0B1012]/65 p-3.5 sm:p-4 space-y-3">
                               {/* Property Row: Activity Type */}
                               <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
                                 <div className="flex w-28 shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -1612,7 +1612,7 @@ function PlanEditorInner({
 
                               {!isScriptMode && (
                                 <>
-                                  <div className="border-t border-stone-200/60 dark:border-white/5 pt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+                                  <div className="border-t border-foreground/[0.08] pt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
                                     <div className="space-y-1.5">
                                       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                                         <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
@@ -1673,7 +1673,7 @@ function PlanEditorInner({
                                     </div>
                                   </div>
 
-                                  <div className="border-t border-stone-200/60 dark:border-white/5 pt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+                                  <div className="border-t border-foreground/[0.08] pt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
                                     <div className="flex items-center gap-2.5">
                                       <div className="flex w-20 shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
                                         <Clock className="size-3.5 text-orange-500" aria-hidden="true" />
@@ -1731,7 +1731,7 @@ function PlanEditorInner({
                           </section>
 
                           <section id="section-purpose" className="scroll-mt-28" onClick={() => handleReadModeTap("purpose")}>
-                            <SectionHeader title={t('MISSION_OBJ')} icon={Target} tag="MISSION" />
+                            <SectionHeader title={t('MISSION_OBJ')} icon={Target} />
                             {isHistoryMode ? (
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.purpose} newValue={previewPlan?.purpose} />
                             ) : (
@@ -1754,7 +1754,7 @@ function PlanEditorInner({
 
                           {!isScriptMode && (
                             <section id="section-process" className="scroll-mt-28" onClick={() => handleReadModeTap("process")}>
-                              <SectionHeader title={t('PROCEDURES')} icon={Layout} tag="WORKFLOW" />
+                              <SectionHeader title={t('PROCEDURES')} icon={Layout} />
                               {isHistoryMode ? (
                                 <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.process} newValue={previewPlan?.process} />
                               ) : (
@@ -1877,13 +1877,13 @@ function PlanEditorInner({
 
                           {isHistoryMode && (previewPlan?.divisionOfLabor || previousPlan?.divisionOfLabor) && (
                             <section>
-                              <SectionHeader title="分工" icon={Users} tag="DIVISION OF LABOR" />
+                              <SectionHeader title="分工" icon={Users} />
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.divisionOfLabor} newValue={previewPlan?.divisionOfLabor} />
                             </section>
                           )}
 
                           <section id="section-props" className="scroll-mt-28 w-full flex flex-col">
-                            <SectionHeader title={t('MATERIALS')} icon={Package} tag="MATERIALS & PROPS" />
+                            <SectionHeader title={t('MATERIALS')} icon={Package} />
                             {isHistoryMode ? (
                               <DiffHighlighter type="table" oldValue={(previousPlan ?? previewPlan)?.props} newValue={previewPlan?.props} />
                             ) : (
@@ -1903,7 +1903,7 @@ function PlanEditorInner({
 
                           {!isScriptMode && (
                             <section id="section-remarks" className="scroll-mt-28" onClick={() => handleReadModeTap("openingClosingRemarks")}>
-                              <SectionHeader title={t('OPENING_CLOSING') || "開場與結語"} icon={StickyNote} tag="REMARKS" />
+                              <SectionHeader title={t('OPENING_CLOSING') || "開場與結語"} icon={StickyNote} />
                               {isHistoryMode ? (
                                 <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.openingClosingRemarks} newValue={previewPlan?.openingClosingRemarks} />
                               ) : (
@@ -1926,7 +1926,7 @@ function PlanEditorInner({
                           )}
 
                           <section id="section-notes" className="scroll-mt-28" onClick={() => handleReadModeTap("remarks")}>
-                            <SectionHeader title="備註" icon={StickyNote} tag="OPERATIONAL NOTES" />
+                            <SectionHeader title="備註" icon={StickyNote} />
                             {isHistoryMode ? (
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.remarks} newValue={previewPlan?.remarks} />
                             ) : (
@@ -2012,7 +2012,7 @@ function PlanEditorInner({
         title="進入編輯模式"
         aria-label="進入編輯模式"
         className={cn(
-          "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-2xl bg-orange-600 text-white dark:bg-amber-400 dark:text-[#0B1012] shadow-[0_10px_28px_rgba(234,88,12,0.34)] dark:shadow-[0_10px_28px_rgba(251,191,36,0.3)] border-none transition-all duration-300 ease-out active:scale-95 md:hidden",
+          "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_10px_28px_rgba(194,65,12,0.28)] border-none transition-[transform,opacity,background-color] duration-300 ease-out active:scale-95 md:hidden",
           !isEditingMode && isFabVisible && activeMobileSheet === null ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-8 opacity-0 pointer-events-none"
         )}
       >

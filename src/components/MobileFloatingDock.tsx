@@ -245,14 +245,14 @@ export function MobileFloatingDock({
       {/* Breathable bottom veil so scrolling cards dissolve softly behind the dock */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-40 h-28 md:hidden bg-gradient-to-t from-[#FAF8F5]/90 via-[#FAF8F5]/[0.48] to-transparent dark:from-[#0B1012]/[0.86] dark:via-[#0B1012]/[0.42] dark:to-transparent"
+        className="pointer-events-none fixed bottom-0 inset-x-0 z-40 h-28 md:hidden bg-gradient-to-t from-background via-background/85 to-transparent"
       />
 
       {/* Unified Floating Glass Island */}
       <div
         ref={dockRef}
         className={cn(
-          "fixed inset-x-4 z-50 md:hidden transition-all duration-300",
+          "fixed inset-x-4 z-50 md:hidden transition-[transform,opacity] duration-300",
           !isNavbarVisible && !isDrawerOpen && "translate-y-1 opacity-90"
         )}
         style={{ bottom: "max(0.875rem, env(safe-area-inset-bottom))" }}
@@ -292,9 +292,9 @@ export function MobileFloatingDock({
                         className={cn(
                           "h-[7px] w-[7px] shrink-0 rounded-full",
                           isAlertTone
-                            ? "bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.18)] animate-pulse"
+                            ? "bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.18)]"
                             : isTimerLive
-                              ? "bg-[#F97316] shadow-[0_0_0_3px_rgba(249,115,22,0.16)] animate-pulse"
+                              ? "bg-[#F97316] shadow-[0_0_0_3px_rgba(249,115,22,0.16)]"
                               : "bg-[#574D45]/40 dark:bg-white/35"
                         )}
                       />
@@ -306,7 +306,7 @@ export function MobileFloatingDock({
                     <div className="flex items-center gap-2.5 shrink-0">
                       <span
                         className={cn(
-                          "font-mono text-[17px] font-bold tracking-[-0.02em] tabular-nums leading-none",
+                          "text-[17px] font-bold tracking-[-0.02em] tabular-nums leading-none",
                           isAlertTone
                             ? "text-red-700 dark:text-red-300"
                             : "text-[#C2410C] dark:text-[#FB923C]"
@@ -329,7 +329,7 @@ export function MobileFloatingDock({
                   <div className="mb-3 h-[3px] w-full overflow-hidden rounded-full bg-[#1F1915]/[0.06] dark:bg-white/[0.08]">
                     <div
                       className={cn(
-                        "h-full rounded-full transition-all duration-500",
+                        "h-full rounded-full transition-[width] duration-500",
                         isAlertTone
                           ? "bg-gradient-to-r from-red-500 to-red-600"
                           : "bg-gradient-to-r from-[#F97316] to-[#EA580C]"
@@ -346,10 +346,10 @@ export function MobileFloatingDock({
                         data-testid="mobile-dock-drawer-toggle"
                         onClick={handleToggleRunning}
                         className={cn(
-                          "flex h-11 items-center justify-center rounded-[14px] text-[12.5px] font-semibold transition-transform active:scale-[0.96]",
+                          "flex h-11 items-center justify-center rounded-full text-[12.5px] font-semibold transition-transform active:scale-[0.96]",
                           isAlertTone
-                            ? "bg-red-500/[0.12] text-red-700 dark:bg-red-500/20 dark:text-red-300"
-                            : "bg-[#EA580C]/[0.11] text-[#C2410C] dark:bg-orange-500/20 dark:text-orange-300"
+                            ? "bg-tonal-alert text-white"
+                            : "bg-tonal-primary text-tonal-on-primary"
                         )}
                       >
                         {timer.isRunning
@@ -364,7 +364,7 @@ export function MobileFloatingDock({
                         type="button"
                         data-testid="mobile-dock-drawer-add-min"
                         onClick={handleAddMinute}
-                        className="flex h-11 items-center justify-center rounded-[14px] bg-[#1F1915]/[0.045] text-[12.5px] font-semibold text-[#1F1915] transition-transform active:scale-[0.96] dark:bg-white/[0.08] dark:text-[#F4F6F8]"
+                        className="flex h-11 items-center justify-center rounded-full bg-surface-container-high text-[12.5px] font-semibold text-foreground transition-transform active:scale-[0.96]"
                       >
                         {language === "en" ? "+1 min" : "+1 分"}
                       </button>
@@ -372,7 +372,7 @@ export function MobileFloatingDock({
                         type="button"
                         data-testid="mobile-dock-drawer-audio"
                         onClick={onToggleAudio}
-                        className="flex h-11 items-center justify-center gap-[5px] rounded-[14px] bg-[#1F1915]/[0.045] text-[12.5px] font-semibold text-[#1F1915] transition-transform active:scale-[0.96] dark:bg-white/[0.08] dark:text-[#F4F6F8]"
+                        className="flex h-11 items-center justify-center gap-[5px] rounded-full bg-surface-container-high text-[12.5px] font-semibold text-foreground transition-transform active:scale-[0.96]"
                       >
                         {audioUnlocked && (
                           <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#059669]" />
@@ -391,7 +391,7 @@ export function MobileFloatingDock({
                         type="button"
                         data-testid="mobile-dock-drawer-detail"
                         onClick={handleOpenTimerPage}
-                        className="flex h-11 items-center justify-center rounded-[14px] bg-gradient-to-br from-[#EA580C] to-[#C2410C] text-[12.5px] font-semibold text-white shadow-[0_4px_12px_-3px_rgba(234,88,12,0.40)] transition-transform active:scale-[0.96]"
+                        className="flex h-11 items-center justify-center rounded-full bg-surface-container-high text-[12.5px] font-semibold text-foreground transition-transform active:scale-[0.96]"
                       >
                         {language === "en" ? "Details" : "詳情"}
                       </button>
@@ -402,7 +402,7 @@ export function MobileFloatingDock({
                         type="button"
                         data-testid="mobile-dock-drawer-audio"
                         onClick={onToggleAudio}
-                        className="flex h-11 items-center justify-center gap-1.5 rounded-[14px] bg-[#1F1915]/[0.045] text-[12.5px] font-semibold text-[#1F1915] transition-transform active:scale-[0.96] dark:bg-white/[0.08] dark:text-[#F4F6F8]"
+                        className="flex h-11 items-center justify-center gap-1.5 rounded-full bg-surface-container-high text-[12.5px] font-semibold text-foreground transition-transform active:scale-[0.96]"
                       >
                         {audioUnlocked && (
                           <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#059669]" />
@@ -421,7 +421,7 @@ export function MobileFloatingDock({
                         type="button"
                         data-testid="mobile-dock-drawer-detail"
                         onClick={handleOpenTimerPage}
-                        className="flex h-11 items-center justify-center rounded-[14px] bg-gradient-to-br from-[#EA580C] to-[#C2410C] text-[12.5px] font-semibold text-white shadow-[0_4px_12px_-3px_rgba(234,88,12,0.40)] transition-transform active:scale-[0.96]"
+                        className="flex h-11 items-center justify-center rounded-full bg-tonal-primary text-[12.5px] font-semibold text-tonal-on-primary transition-transform active:scale-[0.96]"
                       >
                         {language === "en" ? "Open Timer" : "前往計時"}
                       </button>
@@ -505,10 +505,7 @@ export function MobileFloatingDock({
                     {timerLiveVisual && (
                       <span
                         aria-hidden="true"
-                        className={cn(
-                          "pointer-events-none absolute inset-[2px_4px]",
-                          isAlertTone && "animate-pulse"
-                        )}
+                        className="pointer-events-none absolute inset-[2px_4px]"
                         style={{
                           background: isAlertTone
                             ? "radial-gradient(circle at 50% 45%, rgba(239, 68, 68, 0.22), transparent 70%)"
@@ -522,7 +519,7 @@ export function MobileFloatingDock({
                       <span className="relative z-10 flex h-5 w-full items-center justify-center">
                         <span
                           className={cn(
-                            "absolute inset-0 flex items-center justify-center transition-all duration-300",
+                            "absolute inset-0 flex items-center justify-center transition-[transform,opacity] duration-300",
                             timerLiveVisual
                               ? "scale-50 -rotate-45 opacity-0 pointer-events-none"
                               : "scale-100 rotate-0 opacity-100"
@@ -536,7 +533,7 @@ export function MobileFloatingDock({
                         <span
                           data-testid="mobile-dock-timer-digits"
                           className={cn(
-                            "absolute inset-0 flex items-center justify-center font-mono text-[14.5px] font-bold leading-5 tracking-[-0.02em] tabular-nums transition-all duration-300",
+                            "absolute inset-0 flex items-center justify-center text-[14.5px] font-bold leading-5 tracking-[-0.02em] tabular-nums transition-[transform,opacity] duration-300",
                             timerLiveVisual
                               ? "translate-y-0 scale-100 opacity-100"
                               : "translate-y-1 scale-75 opacity-0 pointer-events-none"
@@ -572,7 +569,7 @@ export function MobileFloatingDock({
                       >
                         <span
                           className={cn(
-                            "block h-full rounded-full transition-all duration-500",
+                            "block h-full rounded-full transition-[width] duration-500",
                             isAlertTone
                               ? "bg-red-600 dark:bg-red-400 dark:shadow-[0_0_8px_rgba(248,113,113,0.75)]"
                               : "bg-[#EA580C] dark:bg-[#F97316] dark:shadow-[0_0_8px_rgba(249,115,22,0.7)]"

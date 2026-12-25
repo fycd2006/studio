@@ -184,7 +184,7 @@ export default function EditorModePage() {
           "fixed bottom-[calc(env(safe-area-inset-bottom)+16px)] right-4 z-50",
           "inline-flex h-14 w-14 items-center justify-center rounded-lg",
           "bg-primary text-primary-foreground shadow-lg shadow-primary/20",
-          "transition-all duration-300 ease-out",
+          "transition-[transform,opacity] duration-300 ease-out",
           "hover:scale-105 active:scale-95",
           !isEditing && isFabVisible ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-6 opacity-0 pointer-events-none",
         ].join(" ")}

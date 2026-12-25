@@ -39,10 +39,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { Camp, Group } from "@/types/plan";
 
 const cardClass =
-  "overflow-hidden rounded-xl border border-stone-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.03] backdrop-blur-md text-card-foreground shadow-xs";
+  "overflow-hidden rounded-[28px] bg-white text-card-foreground ring-1 ring-foreground/[0.05] shadow-[0_1px_2px_rgba(37,30,25,0.05),0_10px_28px_-18px_rgba(37,30,25,0.14)] dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_40px_-24px_rgba(0,0,0,0.78)]";
 
 const popoverContentClass =
-  "w-auto overflow-hidden rounded-xl border border-stone-200/80 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-[#14191C]/95";
+  "w-auto overflow-hidden rounded-2xl border border-foreground/10 bg-white/95 p-0 shadow-xl backdrop-blur-xl dark:bg-[#161B1E]/95";
 
 function parseLocalDate(iso?: string): Date | null {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
@@ -98,7 +98,7 @@ function TimelineSingleDatePicker({
         <button
           type="button"
           aria-label={label}
-          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50 px-3.5 py-2 text-left font-mono text-xs transition-all hover:border-orange-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/30 dark:border-white/10 dark:bg-white/5"
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent bg-surface-container/70 px-3.5 py-2 text-left text-xs tabular-nums transition-colors hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/30 dark:border-white/10 dark:bg-white/5 dark:hover:border-orange-500/50"
         >
           <span className={cn("truncate", value ? "text-foreground" : "font-sans text-muted-foreground")}>
             {value || "點選日期"}
@@ -110,7 +110,7 @@ function TimelineSingleDatePicker({
         <div className="flex items-center justify-between gap-3 border-b border-stone-200/70 px-3.5 py-2.5 text-xs dark:border-white/10">
           <span className="font-medium text-muted-foreground">點選{label}日期</span>
           {value && (
-            <span className="rounded-md bg-orange-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-orange-700 dark:text-orange-300">
+            <span className="rounded-md bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-orange-700 dark:text-orange-300">
               {value}
             </span>
           )}
@@ -226,7 +226,7 @@ function TimelineRangeDatePicker({
         <button
           type="button"
           aria-label={`${label}日期區間`}
-          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50 px-3.5 py-2 text-left font-mono text-xs transition-all hover:border-orange-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/30 dark:border-white/10 dark:bg-white/5"
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent bg-surface-container/70 px-3.5 py-2 text-left text-xs tabular-nums transition-colors hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/30 dark:border-white/10 dark:bg-white/5 dark:hover:border-orange-500/50"
         >
           <span className={cn("truncate", displayLabel ? "text-foreground" : "font-sans text-muted-foreground")}>
             {displayLabel || "點選開始與結束日期"}
@@ -244,7 +244,7 @@ function TimelineRangeDatePicker({
             <>
               <span className="font-medium text-muted-foreground">點選兩個日期設定{label}區間</span>
               {displayLabel && (
-                <span className="rounded-md bg-orange-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-orange-700 dark:text-orange-300">
+                <span className="rounded-md bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-orange-700 dark:text-orange-300">
                   {displayLabel}
                 </span>
               )}
@@ -415,9 +415,9 @@ function CustomGroupRow({
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
-        className="h-9 rounded-lg border-stone-200/80 bg-white font-mono text-xs dark:border-white/10 dark:bg-white/5"
+        className="h-9 rounded-lg border-stone-200/80 bg-white text-xs dark:border-white/10 dark:bg-white/5"
       />
-      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10">
+      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
         {planCount} 份教案
       </span>
       <div className="flex justify-end">
@@ -676,12 +676,11 @@ export function WorkspaceSettings({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="architectural-tag">01</span>
-            <h2 className="flex items-center gap-2 text-sm font-mono font-medium uppercase tracking-widest text-foreground">
+            <h2 className="flex items-center gap-2 text-base font-medium tracking-tight text-foreground">
               <Layout className="size-4 text-orange-500" aria-hidden="true" />
               {t("PROJECT_DIRECTORY")}
             </h2>
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10">
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
               {visibleCamps.length} 個專案
             </span>
           </div>
@@ -702,7 +701,7 @@ export function WorkspaceSettings({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-9 gap-1.5 rounded-lg border-orange-500/40 px-4 font-mono text-xs uppercase tracking-wider text-orange-600 transition-all hover:bg-orange-500/10 dark:text-orange-400"
+                className="h-9 gap-1.5 rounded-full border-0 bg-tonal-primary-soft px-4 text-xs font-medium text-tonal-primary transition-colors hover:bg-tonal-primary-soft/80"
                 onClick={() => {
                   setIsAddingProject(prev => !prev);
                   if (isAddingProject) setNewProjectName("");
@@ -716,7 +715,7 @@ export function WorkspaceSettings({
         </div>
 
         {isAdmin && isAddingProject && (
-          <div className={cn(cardClass, "space-y-3 border-orange-500/30 p-5 shadow-md")}>
+          <div className={cn(cardClass, "space-y-3 p-5")}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <Input
                 placeholder={t("CREATE_PROJECT_PLACEHOLDER")}
@@ -736,7 +735,7 @@ export function WorkspaceSettings({
                 <Button
                   type="button"
                   disabled={!trimmedNewProject}
-                  className="h-10 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-5 font-mono text-xs text-white shadow-xs hover:from-orange-600 hover:to-orange-700"
+                  className="h-10 rounded-full bg-tonal-primary px-5 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                   onClick={handleCreateProject}
                 >
                   <Check className="mr-1.5 size-4" aria-hidden="true" />
@@ -745,7 +744,7 @@ export function WorkspaceSettings({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-10 rounded-lg px-4 font-mono text-xs text-fg-muted"
+                  className="h-10 rounded-full px-4 text-xs font-medium text-fg-muted"
                   onClick={() => {
                     setIsAddingProject(false);
                     setNewProjectName("");
@@ -780,8 +779,8 @@ export function WorkspaceSettings({
           </div>
         )}
 
-        <div className={cardClass}>
-          <div className="divide-y divide-stone-200/60 dark:divide-white/5">
+        <div className="overflow-hidden bg-transparent dark:rounded-[28px] dark:bg-surface-container">
+          <div className="divide-y divide-foreground/[0.08]">
             {visibleCamps.length === 0 && (
               <div
                 data-testid="settings-camps-empty"
@@ -793,7 +792,7 @@ export function WorkspaceSettings({
                 <h4 className="text-base font-normal text-foreground">
                   {t("NO_ACCESSIBLE_PROJECTS")}
                 </h4>
-                <p className="mt-1.5 max-w-sm font-mono text-xs text-fg-muted">
+                <p className="mt-1.5 max-w-sm text-xs text-fg-muted">
                   {t("NO_ACCESSIBLE_PROJECTS_DESC")}
                 </p>
               </div>
@@ -828,7 +827,7 @@ export function WorkspaceSettings({
                   }}
                 >
                   <div className="flex min-w-0 items-center gap-3.5 sm:gap-5">
-                    <span className="w-6 shrink-0 font-mono text-xs text-fg-muted transition-colors group-hover:text-orange-500">
+                    <span className="w-6 shrink-0 text-xs tabular-nums text-fg-muted transition-colors group-hover:text-orange-500">
                       {idxStr}
                     </span>
                     <div
@@ -863,12 +862,12 @@ export function WorkspaceSettings({
                             {camp.name}
                           </h4>
                           {isCurrent && (
-                            <span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-orange-700 dark:text-orange-300">
+                            <span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2.5 py-0.5 text-[11px] font-medium text-orange-700 dark:text-orange-300">
                               {t("ACTIVE_CORE")}
                             </span>
                           )}
                           {isDefault && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                               <Star className="size-2.5 fill-amber-500 text-amber-500" aria-hidden="true" />
                               {t("DEFAULT_PROJECT")}
                             </span>
@@ -881,7 +880,7 @@ export function WorkspaceSettings({
                           )}
                         </div>
                       )}
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-mono text-fg-muted">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums text-fg-muted">
                         <span>
                           {t("ESTABLISHED")}:{" "}
                           {camp.campStartDate
@@ -1008,7 +1007,7 @@ export function WorkspaceSettings({
                     )}
                     <ChevronRight
                       className={cn(
-                        "size-4 text-stone-300 transition-all group-hover:translate-x-0.5 group-hover:text-orange-500 dark:text-stone-600",
+                        "size-4 text-stone-300 transition-[transform,color] group-hover:translate-x-0.5 group-hover:text-orange-500 dark:text-stone-600",
                         isCurrent && "text-orange-500",
                       )}
                       aria-hidden="true"
@@ -1026,15 +1025,14 @@ export function WorkspaceSettings({
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="architectural-tag">02</span>
-              <h2 className="flex items-center gap-2 text-sm font-mono font-medium uppercase tracking-widest text-foreground">
+              <h2 className="flex items-center gap-2 text-base font-medium tracking-tight text-foreground">
                 <Calendar className="size-4 text-orange-500" aria-hidden="true" />
                 {t("TIMELINE_SETUP")}
               </h2>
               <span className="rounded-full border border-orange-500/25 bg-orange-500/10 px-2.5 py-0.5 text-xs font-medium text-orange-700 dark:text-orange-300">
                 {activeCamp.name}
               </span>
-              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10">
+              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
                 已設定 {filledMilestoneCount} / {timelineFields.length}
               </span>
             </div>
@@ -1137,12 +1135,11 @@ export function WorkspaceSettings({
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="architectural-tag">03</span>
-              <h2 className="flex items-center gap-2 text-sm font-mono font-medium uppercase tracking-widest text-foreground">
+              <h2 className="flex items-center gap-2 text-base font-medium tracking-tight text-foreground">
                 <List className="size-4 text-orange-500" aria-hidden="true" />
                 {language === "zh" ? "組別架構管理" : "Division Structure Management"}
               </h2>
-              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10">
+              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
                 {groups.length} 個組別
               </span>
             </div>
@@ -1155,7 +1152,7 @@ export function WorkspaceSettings({
           </div>
 
           <div className={cn(cardClass, "p-5 sm:p-6")}>
-            <div className="mb-3 hidden px-2 font-mono text-[10px] uppercase tracking-widest text-fg-muted md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] md:gap-3">
+            <div className="mb-3 hidden px-2 text-xs font-medium text-fg-muted md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] md:gap-3">
               <div>{language === "zh" ? "中文名稱" : "Chinese Name"}</div>
               <div>{language === "zh" ? "英文名稱" : "English Name"}</div>
               <div>{language === "zh" ? "路由 / 縮寫" : "Route / Slug"}</div>
@@ -1183,7 +1180,7 @@ export function WorkspaceSettings({
                       <div>
                         <span
                           className={cn(
-                            "inline-flex items-center rounded-md border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider",
+                            "inline-flex items-center rounded-md border px-2.5 py-0.5 text-[11px] font-medium",
                             badgeParams.softBg,
                             badgeParams.softText,
                             badgeParams.softBorder,
@@ -1192,10 +1189,10 @@ export function WorkspaceSettings({
                           /{group.slug}
                         </span>
                       </div>
-                      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10">
+                      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
                         {planCount} 份教案
                       </span>
-                      <span className="rounded-full border border-stone-200/80 bg-background/70 px-2 py-0.5 text-[10px] text-muted-foreground dark:border-white/10">
+                      <span className="rounded-full border border-stone-200/80 bg-background/70 px-2 py-0.5 text-[11px] text-muted-foreground dark:border-white/10">
                         系統預設
                       </span>
                     </div>
@@ -1245,7 +1242,7 @@ export function WorkspaceSettings({
                   }}
                   className="h-9 rounded-lg border-stone-200/80 bg-white text-xs dark:border-white/10 dark:bg-white/5"
                 />
-                <span className="px-1 font-mono text-[11px] italic text-fg-muted">
+                <span className="px-1 text-[11px] italic text-fg-muted">
                   {language === "zh" ? "自動產生 Slug" : "Auto Slug"}
                 </span>
                 <Button
@@ -1253,7 +1250,7 @@ export function WorkspaceSettings({
                   size="sm"
                   disabled={!trimmedGroupZh || duplicateGroup}
                   onClick={handleAddGroup}
-                  className="h-9 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-4 font-mono text-xs text-white shadow-xs hover:from-orange-600 hover:to-orange-700"
+                  className="h-9 rounded-full bg-tonal-primary px-4 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                 >
                   {language === "zh" ? "新增組別" : "Add"}
                 </Button>
@@ -1272,12 +1269,11 @@ export function WorkspaceSettings({
       {isAdmin && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="architectural-tag">04</span>
-            <h2 className="flex items-center gap-2 text-sm font-mono font-medium uppercase tracking-widest text-foreground">
+            <h2 className="flex items-center gap-2 text-base font-medium tracking-tight text-foreground">
               <Tag className="size-4 text-orange-500" aria-hidden="true" />
               {language === "zh" ? "活動類別標籤" : "Activity Category Tags"}
             </h2>
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground dark:bg-white/10">
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
               {activityTypes.length} 個標籤
             </span>
           </div>
@@ -1293,7 +1289,7 @@ export function WorkspaceSettings({
                   >
                     <span>{type}</span>
                     {count > 0 && (
-                      <span className="font-mono text-[10px] text-muted-foreground">· {count}</span>
+                      <span className="text-[11px] tabular-nums text-muted-foreground">· {count}</span>
                     )}
                     <button
                       type="button"
@@ -1343,7 +1339,7 @@ export function WorkspaceSettings({
                   type="button"
                   disabled={!trimmedTag || duplicateTag}
                   onClick={handleAddTag}
-                  className="h-10 shrink-0 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-5 font-mono text-xs text-white shadow-xs hover:from-orange-600 hover:to-orange-700"
+                  className="h-10 shrink-0 rounded-full bg-tonal-primary px-5 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                 >
                   {language === "zh" ? "新增" : "Add"}
                 </Button>

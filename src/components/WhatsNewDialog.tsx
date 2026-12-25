@@ -81,6 +81,20 @@ export function WhatsNewDialog() {
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        if (latestIdRef.current) {
+          window.localStorage.setItem("lastSeenReleaseId", latestIdRef.current);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -97,7 +111,7 @@ export function WhatsNewDialog() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="relative w-full max-w-lg bg-white/95 dark:bg-[#14191C]/95 backdrop-blur-3xl rounded-xl shadow-2xl overflow-hidden border border-stone-200/80 dark:border-white/10 flex flex-col max-h-[85vh]"
+            className="relative w-full max-w-lg bg-[#FAF8F5]/98 dark:bg-[#161B1E]/98 backdrop-blur-3xl rounded-[28px] shadow-2xl overflow-hidden border border-foreground/[0.08] flex flex-col max-h-[85vh]"
           >
             <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3 sm:px-6">
               <div className="flex items-center gap-2.5">
@@ -118,7 +132,7 @@ export function WhatsNewDialog() {
             <div className="p-6 pt-4 bg-white/50 dark:bg-[#0B1012]/50 backdrop-blur-md border-t border-stone-200/80 dark:border-white/10">
               <Button
                 onClick={handleDismiss}
-                className="w-full h-12 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-bold text-sm shadow-lg shadow-orange-500/20 active:scale-[0.98] transition-all"
+                className="w-full h-12 rounded-full bg-tonal-primary hover:bg-tonal-primary/90 text-tonal-on-primary font-semibold text-sm active:scale-[0.98] transition-[background-color,transform]"
               >
                 開始體驗 / Let's Go
               </Button>

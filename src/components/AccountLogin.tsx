@@ -146,8 +146,8 @@ export function AccountLogin() {
   const progress = <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />;
   const workingLabel = binding ? "正在綁定帳號…" : mode === "reset" ? "正在寄送…" : "正在登入…";
   return (
-    <form onSubmit={submit} aria-labelledby="account-title" className="space-y-4">
-      <div className="border-b border-border/80 pb-4">
+    <form onSubmit={submit} aria-labelledby="account-title" className="space-y-3">
+      <div className="border-b border-border/80 pb-3">
         <h2 id="account-title" className="text-2xl font-medium leading-tight tracking-tight">{title}</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{subtitle}</p>
       </div>
@@ -158,7 +158,7 @@ export function AccountLogin() {
         </p>
       )}
       {login && <>
-        <Button type="button" variant="outline" className="h-11 w-full gap-2.5 rounded-lg border-border/80 bg-background/80 hover:bg-muted/80 hover:text-foreground"
+        <Button type="button" variant="outline" className="h-11 w-full gap-2.5 rounded-full border-0 bg-surface-container-high text-foreground hover:bg-surface-container-hover hover:text-foreground"
           disabled={busy || isLoading} onClick={() => void perform(async () => {
             const env = detectBrowserEnv();
             if (env.isInAppBrowser) {
@@ -228,7 +228,7 @@ export function AccountLogin() {
         {sent ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> : <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />}
         <span>{message || notice}</span>
       </div>}
-      <Button type="submit" data-testid="login-submit" className="h-11 w-full rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 text-white shadow-[0_4px_16px_rgba(249,115,22,0.28)] hover:from-orange-600 hover:to-orange-700"
+      <Button type="submit" data-testid="login-submit" className="h-11 w-full rounded-full bg-tonal-primary font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
         disabled={busy || isLoading}>
         {pending === "form" ? <>{progress}{workingLabel}</> : <>{mode === "reset" ? "寄送重設信" : title}<ArrowRight aria-hidden size={16} /></>}
       </Button>

@@ -13,6 +13,7 @@ import {
   teamKey,
 } from "@/lib/rotation-itinerary";
 import { Check, Coffee, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
+import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import {
   Dialog,
   DialogContent,
@@ -239,15 +240,15 @@ export function AdminRotationTable({
       {/* Single Slim Control Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <div role="group" aria-label="總表檢視模式" className="inline-flex shrink-0 rounded-lg bg-stone-900/[0.05] dark:bg-white/[0.06] p-0.5">
+          <div role="group" aria-label="總表檢視模式" className="inline-flex shrink-0 rounded-full bg-surface-container p-1 gap-0.5">
             <button
               type="button"
               aria-pressed={mode === "station"}
               onClick={() => setMode("station")}
               className={cn(
-                "h-7 rounded-md px-3 text-xs font-medium transition-all cursor-pointer",
+                "h-7 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
                 mode === "station"
-                  ? "bg-white dark:bg-[#1E252A] text-foreground shadow-xs"
+                  ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -258,9 +259,9 @@ export function AdminRotationTable({
               aria-pressed={mode === "team"}
               onClick={() => setMode("team")}
               className={cn(
-                "h-7 rounded-md px-3 text-xs font-medium transition-all cursor-pointer",
+                "h-7 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
                 mode === "team"
-                  ? "bg-white dark:bg-[#1E252A] text-foreground shadow-xs"
+                  ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -275,10 +276,10 @@ export function AdminRotationTable({
                 aria-pressed={!traceTeamId}
                 onClick={() => setTraceTeamId(null)}
                 className={cn(
-                  "h-7 shrink-0 rounded-md px-2.5 font-mono text-xs font-medium transition-colors cursor-pointer",
+                  "h-7 shrink-0 rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer",
                   !traceTeamId
-                    ? "bg-stone-900 text-[#FAF8F5] dark:bg-[#F8FAFC] dark:text-[#0B1012]"
-                    : "bg-stone-900/[0.05] dark:bg-white/[0.06] text-muted-foreground hover:text-foreground",
+                    ? "bg-tonal-primary text-tonal-on-primary"
+                    : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
                 )}
               >
                 全
@@ -293,10 +294,10 @@ export function AdminRotationTable({
                     aria-pressed={active}
                     onClick={() => setTraceTeamId(active ? null : team.id)}
                     className={cn(
-                      "h-7 min-w-[28px] shrink-0 rounded-md px-2 font-mono text-xs font-medium transition-colors cursor-pointer",
+                      "h-7 min-w-[28px] shrink-0 rounded-full px-2 text-xs font-medium tabular-nums transition-colors cursor-pointer",
                       active
-                        ? "bg-orange-500 text-white"
-                        : "bg-stone-900/[0.05] dark:bg-white/[0.06] text-muted-foreground hover:text-foreground",
+                        ? "bg-tonal-primary text-tonal-on-primary"
+                        : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
                     )}
                   >
                     {teamNumber(team.name)}
@@ -309,36 +310,38 @@ export function AdminRotationTable({
 
         {!isReadOnly && (
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
+            <TonalPillButton
+              variant="soft"
+              size="sm"
+              className="h-8 px-3"
               onClick={mode === "station" ? addStation : addTeam}
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-orange-500/12 dark:bg-orange-500/20 px-3 font-mono text-xs font-medium text-orange-600 dark:text-orange-400 hover:bg-orange-500/20 transition-colors cursor-pointer"
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-3.5" aria-hidden="true" />
               <span>{mode === "station" ? "關卡" : "小隊"}</span>
-            </button>
-            <button
-              type="button"
+            </TonalPillButton>
+            <TonalPillButton
+              variant="tonal"
+              size="icon"
+              className="h-8 w-8 bg-surface-container hover:bg-surface-container-high"
               onClick={openSettings}
               aria-label="表格設定"
               title="表格設定與重新命名"
-              className="flex size-7 items-center justify-center rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
-              <Settings2 className="size-3.5" />
-            </button>
+              <Settings2 className="size-3.5" aria-hidden="true" />
+            </TonalPillButton>
           </div>
         )}
       </div>
 
-      {/* Borderless Matrix Card */}
-      <div className="rounded-xl border-none bg-white dark:bg-[#14191C] shadow-sm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_14px_36px_rgba(0,0,0,0.45)] p-2 sm:p-3 overflow-hidden">
+      {/* Borderless Tonal Matrix Card */}
+      <TonalCard className="p-2 sm:p-3 overflow-hidden">
         <div className="overflow-x-auto no-scrollbar">
           {mode === "station" ? (
             <table className="w-full min-w-[620px] border-separate border-spacing-y-1">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-20 bg-white dark:bg-[#14191C] px-2.5 py-2 text-left font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    ROUND
+                  <th className="sticky left-0 z-10 w-20 bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
+                    輪次
                   </th>
                   {table.stations.map((station, idx) => (
                     <th key={station.id} className="px-2.5 py-2 text-left align-bottom">
@@ -346,13 +349,13 @@ export function AdminRotationTable({
                         <button
                           type="button"
                           onClick={() => openStationEditor(idx)}
-                          className="w-full rounded-md p-1 -m-1 text-left hover:bg-stone-500/[0.05] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+                          className="w-full rounded-xl p-1 -m-1 text-left hover:bg-surface-container-high transition-colors cursor-pointer"
                         >
                           <div className="flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground">
                             <span className="truncate">{station.name || "未命名關卡"}</span>
-                            <Pencil className="size-3 shrink-0 text-orange-500" />
+                            <Pencil className="size-3 shrink-0 text-tonal-primary" aria-hidden="true" />
                           </div>
-                          <div className="truncate text-[11px] font-normal text-muted-foreground">
+                          <div className="truncate text-[11px] font-normal text-fg-secondary">
                             {stripHtml(station.location) || "地點待填"}
                           </div>
                         </button>
@@ -361,7 +364,7 @@ export function AdminRotationTable({
                           <div className="truncate text-xs sm:text-sm font-semibold text-foreground">
                             {station.name || "未命名關卡"}
                           </div>
-                          <div className="truncate text-[11px] font-normal text-muted-foreground">
+                          <div className="truncate text-[11px] font-normal text-fg-secondary">
                             {stripHtml(station.location) || "地點待填"}
                           </div>
                         </>
@@ -375,20 +378,20 @@ export function AdminRotationTable({
                 {table.rounds.map((round, rIdx) => {
                   const isNow = rIdx === activeRoundIdx;
                   const rowBg = isNow
-                    ? "bg-orange-500/[0.06] dark:bg-orange-500/10"
+                    ? "bg-tonal-primary-soft/55"
                     : rIdx % 2 === 0
-                      ? "bg-[#F2EFE9]/70 dark:bg-[#0D1214]"
+                      ? "bg-background/70"
                       : "bg-transparent";
 
                   return (
                     <tr key={rIdx}>
-                      <td className="sticky left-0 z-10 bg-white dark:bg-[#14191C] px-2.5 py-2.5 rounded-l-lg whitespace-nowrap">
+                      <td className="sticky left-0 z-10 bg-surface-container px-2.5 py-2.5 rounded-l-xl whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => setFocusedRound(rIdx)}
                           className={cn(
-                            "font-mono text-xs font-semibold cursor-pointer",
-                            isNow ? "text-orange-600 dark:text-orange-400" : "text-muted-foreground hover:text-foreground",
+                            "text-xs font-semibold tabular-nums cursor-pointer",
+                            isNow ? "text-tonal-primary" : "text-muted-foreground hover:text-foreground",
                           )}
                         >
                           第 {rIdx + 1} 輪
@@ -396,7 +399,7 @@ export function AdminRotationTable({
                       </td>
                       {table.stations.map((_, sIdx) => {
                         const raw = round.cells[sIdx]?.trim() || "";
-                        const isRest = !raw || [REST, "休息", "輪空"].includes(raw);
+                        const isRest = !raw || [REST, "休", "休息", "輪空"].includes(raw);
                         const assignedTeams = isRest
                           ? []
                           : table.teamOrders.filter((team) => teamInCell(raw, team));
@@ -414,7 +417,7 @@ export function AdminRotationTable({
                             className={cn(
                               "px-1.5 py-1.5",
                               rowBg,
-                              sIdx === table.stations.length - 1 && !(!isReadOnly && table.rounds.length > 1) && "rounded-r-lg",
+                              sIdx === table.stations.length - 1 && !(!isReadOnly && table.rounds.length > 1) && "rounded-r-xl",
                             )}
                           >
                             <button
@@ -422,14 +425,14 @@ export function AdminRotationTable({
                               disabled={isReadOnly}
                               onClick={() => openCellEditor(rIdx, sIdx)}
                               className={cn(
-                                "w-full rounded-md px-2.5 py-2 text-center text-xs sm:text-sm font-medium transition-all",
-                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-orange-500/40",
+                                "w-full whitespace-nowrap rounded-xl px-2 py-2 text-center text-xs sm:px-2.5 sm:text-sm font-medium transition-colors",
+                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50",
                                 dimmed && "opacity-25",
                                 hasTrace
-                                  ? "bg-orange-500 text-white"
+                                  ? "bg-tonal-primary text-tonal-on-primary"
                                   : isRest
                                     ? "text-muted-foreground/70 font-normal"
-                                    : "bg-white dark:bg-[#1E252A] text-foreground shadow-xs",
+                                    : "bg-surface-container-high text-foreground",
                               )}
                             >
                               {labelText}
@@ -438,7 +441,7 @@ export function AdminRotationTable({
                         );
                       })}
                       {!isReadOnly && table.rounds.length > 1 && (
-                        <td className={cn("px-0.5 rounded-r-lg text-center", rowBg)}>
+                        <td className={cn("px-0.5 rounded-r-xl text-center", rowBg)}>
                           <button
                             type="button"
                             title="刪除輪次"
@@ -452,9 +455,9 @@ export function AdminRotationTable({
                                 })),
                               })
                             }
-                            className="p-1 rounded-md text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
+                            className="p-1 rounded-full text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="size-3.5" />
+                            <Trash2 className="size-3.5" aria-hidden="true" />
                           </button>
                         </td>
                       )}
@@ -467,15 +470,15 @@ export function AdminRotationTable({
             <table className="w-full min-w-[600px] border-separate border-spacing-y-1">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-24 bg-white dark:bg-[#14191C] px-2.5 py-2 text-left font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    TEAM
+                  <th className="sticky left-0 z-10 w-24 bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
+                    小隊
                   </th>
                   {table.rounds.map((_, rIdx) => (
                     <th
                       key={rIdx}
                       className={cn(
-                        "px-2 py-2 text-center font-mono text-xs font-medium",
-                        rIdx === activeRoundIdx ? "text-orange-600 dark:text-orange-400" : "text-muted-foreground",
+                        "px-2 py-2 text-center text-xs font-medium tabular-nums",
+                        rIdx === activeRoundIdx ? "text-tonal-primary" : "text-muted-foreground",
                       )}
                     >
                       第 {rIdx + 1} 輪
@@ -485,18 +488,18 @@ export function AdminRotationTable({
               </thead>
               <tbody>
                 {table.teamOrders.map((team, tIdx) => {
-                  const rowBg = tIdx % 2 === 0 ? "bg-[#F2EFE9]/70 dark:bg-[#0D1214]" : "bg-transparent";
+                  const rowBg = tIdx % 2 === 0 ? "bg-background/70" : "bg-transparent";
                   return (
                     <tr key={team.id}>
-                      <td className="sticky left-0 z-10 bg-white dark:bg-[#14191C] px-2.5 py-2.5 rounded-l-lg whitespace-nowrap">
+                      <td className="sticky left-0 z-10 bg-surface-container px-2.5 py-2.5 rounded-l-xl whitespace-nowrap">
                         {!isReadOnly ? (
                           <button
                             type="button"
                             onClick={() => openTeamEditor(team)}
-                            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground hover:text-orange-600 dark:hover:text-orange-400 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground hover:text-tonal-primary cursor-pointer"
                           >
                             <span>{team.name}</span>
-                            <Pencil className="size-3 opacity-60" />
+                            <Pencil className="size-3 opacity-60" aria-hidden="true" />
                           </button>
                         ) : (
                           <span className="text-xs sm:text-sm font-semibold text-foreground">{team.name}</span>
@@ -511,8 +514,8 @@ export function AdminRotationTable({
                             key={rIdx}
                             className={cn(
                               "px-1.5 py-1.5 text-center",
-                              isNow ? "bg-orange-500/[0.06] dark:bg-orange-500/10" : rowBg,
-                              rIdx === table.rounds.length - 1 && "rounded-r-lg",
+                              isNow ? "bg-tonal-primary-soft/55" : rowBg,
+                              rIdx === table.rounds.length - 1 && "rounded-r-xl",
                             )}
                           >
                             <button
@@ -520,11 +523,11 @@ export function AdminRotationTable({
                               disabled={isReadOnly}
                               onClick={() => setTeamSlotEditor({ teamId: team.id, roundIdx: rIdx })}
                               className={cn(
-                                "w-full rounded-md px-2 py-2 text-center transition-all",
-                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-orange-500/40",
+                                "w-full rounded-xl px-2 py-2 text-center transition-colors",
+                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50",
                                 stop.station
                                   ? !isReadOnly
-                                    ? "bg-white dark:bg-[#1E252A] shadow-xs"
+                                    ? "bg-surface-container-high"
                                     : ""
                                   : "text-muted-foreground",
                               )}
@@ -533,7 +536,7 @@ export function AdminRotationTable({
                                 <>
                                   <div className="truncate text-xs font-semibold text-foreground">{stop.label}</div>
                                   {oppText && (
-                                    <div className="font-mono text-[11px] text-muted-foreground">
+                                    <div className="text-[11px] tabular-nums text-muted-foreground">
                                       vs {shortTeamLabel(oppText)}
                                     </div>
                                   )}
@@ -555,8 +558,10 @@ export function AdminRotationTable({
 
         {!isReadOnly && mode === "station" && (
           <div className="flex justify-end px-1.5 pt-2 pb-0.5">
-            <button
-              type="button"
+            <TonalPillButton
+              variant="tonal"
+              size="sm"
+              className="h-8 px-3"
               onClick={() =>
                 onUpdate({
                   rounds: [...table.rounds, { cells: new Array(table.stations.length).fill("") }],
@@ -566,27 +571,22 @@ export function AdminRotationTable({
                   })),
                 })
               }
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] px-3 font-mono text-xs font-medium text-foreground hover:bg-orange-500/10 hover:text-orange-600 dark:hover:text-orange-400 transition-colors cursor-pointer"
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-3.5" aria-hidden="true" />
               <span>{t("ADD_ROUND")}</span>
-            </button>
+            </TonalPillButton>
           </div>
         )}
-      </div>
+      </TonalCard>
 
       {/* Station Editor Dialog */}
       <Dialog open={!!editingStation} onOpenChange={(open) => !open && setEditingStationIdx(null)}>
-        <DialogContent className="max-w-sm rounded-xl border-none bg-white dark:bg-[#14191C] shadow-2xl p-5">
+        <DialogContent className="max-w-sm rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
           <DialogHeader className="text-left space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-widest uppercase text-muted-foreground">
-              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
-              <span>STATION</span>
-            </div>
             <DialogTitle className="text-base font-semibold">編輯關卡資訊</DialogTitle>
             <DialogDescription className="sr-only">修改關卡名稱、地點與主副關主</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2.5 text-xs">
+          <div className="space-y-3 text-xs">
             {(
               [
                 ["name", "關卡名稱"],
@@ -596,50 +596,43 @@ export function AdminRotationTable({
               ] as const
             ).map(([key, label]) => (
               <label key={key} className="block space-y-1">
-                <span className="font-mono text-muted-foreground">{label}</span>
+                <span className="text-muted-foreground font-medium">{label}</span>
                 <input
                   type="text"
                   value={stationDraft[key]}
                   onChange={(e) => setStationDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                  className="h-9 w-full rounded-lg bg-[#F2EFE9] dark:bg-[#0D1214] px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
                 />
               </label>
             ))}
           </div>
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between pt-2">
             {editingStationIdx !== null && table.stations.length > 1 ? (
-              <button
-                type="button"
+              <TonalPillButton
+                variant="ghost"
+                size="sm"
+                className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
                 onClick={() => removeStation(editingStationIdx)}
-                className="inline-flex h-9 items-center gap-1 rounded-md bg-rose-500/10 px-3 font-mono text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 cursor-pointer"
               >
-                <Trash2 className="size-3.5" />
+                <Trash2 className="size-3.5" aria-hidden="true" />
                 <span>移除</span>
-              </button>
+              </TonalPillButton>
             ) : (
               <span />
             )}
-            <button
-              type="button"
-              onClick={saveStationDraft}
-              className="h-9 rounded-md bg-stone-900 px-5 font-mono text-xs font-semibold text-[#FAF8F5] hover:opacity-90 dark:bg-[#F8FAFC] dark:text-[#0B1012] cursor-pointer"
-            >
+            <TonalPillButton variant="primary" size="sm" className="px-5" onClick={saveStationDraft}>
               儲存
-            </button>
+            </TonalPillButton>
           </div>
         </DialogContent>
       </Dialog>
 
       {/* Matchup Cell Editor Dialog */}
       <Dialog open={!!cellEditor && !!cellStation} onOpenChange={(open) => !open && setCellEditor(null)}>
-        <DialogContent className="max-w-sm rounded-xl border-none bg-white dark:bg-[#14191C] shadow-2xl p-5">
+        <DialogContent className="max-w-sm rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
           <DialogHeader className="text-left space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-widest uppercase text-orange-600 dark:text-orange-400">
-              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
-              <span>ROUND {String((cellEditor?.roundIdx ?? 0) + 1).padStart(2, "0")}</span>
-            </div>
-            <DialogTitle className="text-base font-semibold">
-              {cellStation?.name || "未命名關卡"} · 指派小隊
+            <DialogTitle className="text-base font-semibold tabular-nums">
+              第 {(cellEditor?.roundIdx ?? 0) + 1} 輪 · {cellStation?.name || "未命名關卡"}
             </DialogTitle>
             <DialogDescription className="sr-only">指派此輪此關卡的對戰小隊</DialogDescription>
           </DialogHeader>
@@ -661,14 +654,14 @@ export function AdminRotationTable({
                       aria-pressed={selected}
                       onClick={() => toggleTeamInEditingCell(team)}
                       className={cn(
-                        "rounded-md p-2.5 text-left transition-colors cursor-pointer",
+                        "rounded-2xl p-3 text-left transition-colors cursor-pointer",
                         selected
-                          ? "bg-orange-500 text-white"
-                          : "bg-[#F2EFE9] dark:bg-[#0D1214] text-foreground hover:bg-orange-500/10",
+                          ? "bg-tonal-primary text-tonal-on-primary"
+                          : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
                       )}
                     >
                       <div className="text-xs font-semibold">{team.name}</div>
-                      <div className={cn("truncate text-[11px]", selected ? "text-white/85" : "text-muted-foreground")}>
+                      <div className={cn("truncate text-[11px]", selected ? "opacity-85" : "text-muted-foreground")}>
                         {selected ? "已排入" : otherCol >= 0 ? `在${table.stations[otherCol].name}` : "休息"}
                       </div>
                     </button>
@@ -677,7 +670,7 @@ export function AdminRotationTable({
               </div>
 
               <label className="block space-y-1 text-xs">
-                <span className="font-mono text-muted-foreground">自訂格位文字</span>
+                <span className="text-muted-foreground font-medium">自訂格位文字</span>
                 <input
                   type="text"
                   value={cellManualText}
@@ -694,45 +687,39 @@ export function AdminRotationTable({
                     }
                   }}
                   placeholder="例如：1 vs 2 或 —"
-                  className="h-9 w-full rounded-lg bg-[#F2EFE9] dark:bg-[#0D1214] px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="h-10 w-full rounded-full bg-surface-container-high px-4 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
                 />
               </label>
 
               <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
+                <TonalPillButton
+                  variant="tonal"
+                  size="sm"
                   onClick={() => {
                     onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, REST));
                     setCellManualText(REST);
                     setCellEditor(null);
                   }}
-                  className="inline-flex h-9 items-center gap-1 rounded-md bg-stone-900/[0.05] dark:bg-white/[0.06] px-3.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <Coffee className="size-3.5" />
+                  <Coffee className="size-3.5" aria-hidden="true" />
                   <span>設為休息</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCellEditor(null)}
-                  className="h-9 rounded-md bg-stone-900 px-5 font-mono text-xs font-semibold text-[#FAF8F5] hover:opacity-90 dark:bg-[#F8FAFC] dark:text-[#0B1012] cursor-pointer"
-                >
+                </TonalPillButton>
+                <TonalPillButton variant="primary" size="sm" className="px-5" onClick={() => setCellEditor(null)}>
                   完成
-                </button>
+                </TonalPillButton>
               </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
 
-      {/* Team Stop Picker Dialog (replaces 24 native <select> boxes) */}
+      {/* Team Stop Picker Dialog */}
       <Dialog open={!!teamSlotEditor && !!slotTeam} onOpenChange={(open) => !open && setTeamSlotEditor(null)}>
-        <DialogContent className="max-w-xs rounded-xl border-none bg-white dark:bg-[#14191C] shadow-2xl p-5">
+        <DialogContent className="max-w-xs rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
           <DialogHeader className="text-left space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-widest uppercase text-orange-600 dark:text-orange-400">
-              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
-              <span>ROUND {String((teamSlotEditor?.roundIdx ?? 0) + 1).padStart(2, "0")}</span>
-            </div>
-            <DialogTitle className="text-sm font-semibold">{slotTeam?.name} 前往關卡</DialogTitle>
+            <DialogTitle className="text-sm font-semibold tabular-nums">
+              第 {(teamSlotEditor?.roundIdx ?? 0) + 1} 輪 · {slotTeam?.name}
+            </DialogTitle>
             <DialogDescription className="sr-only">設定此小隊本輪前往的關卡</DialogDescription>
           </DialogHeader>
           {teamSlotEditor && slotTeam && (
@@ -751,14 +738,14 @@ export function AdminRotationTable({
                       setTeamSlotEditor(null);
                     }}
                     className={cn(
-                      "flex h-9 w-full items-center justify-between rounded-md px-3 text-left text-xs font-medium cursor-pointer",
+                      "flex h-10 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-colors",
                       active
-                        ? "bg-stone-900 text-[#FAF8F5] dark:bg-[#F8FAFC] dark:text-[#0B1012]"
-                        : "bg-[#F2EFE9] dark:bg-[#0D1214] text-foreground hover:bg-orange-500/10",
+                        ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
+                        : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
                     )}
                   >
                     <span>{opt.label}</span>
-                    {active && <Check className="size-3.5" />}
+                    {active && <Check className="size-3.5" aria-hidden="true" />}
                   </button>
                 );
               })}
@@ -774,17 +761,17 @@ export function AdminRotationTable({
                       setTeamSlotEditor(null);
                     }}
                     className={cn(
-                      "flex h-9 w-full items-center justify-between rounded-md px-3 text-left text-xs font-medium cursor-pointer",
+                      "flex h-10 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-colors",
                       active
-                        ? "bg-orange-500 text-white"
-                        : "bg-[#F2EFE9] dark:bg-[#0D1214] text-foreground hover:bg-orange-500/10",
+                        ? "bg-tonal-primary text-tonal-on-primary"
+                        : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
                     )}
                   >
                     <span className="truncate">
                       {station.name || "未命名關卡"}
                       {duplicate ? `（第 ${i + 1} 關）` : ""}
                     </span>
-                    {active && <Check className="size-3.5 shrink-0" />}
+                    {active && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
                   </button>
                 );
               })}
@@ -795,12 +782,8 @@ export function AdminRotationTable({
 
       {/* Team Rename / Delete Dialog */}
       <Dialog open={!!editingTeam} onOpenChange={(open) => !open && setEditingTeam(null)}>
-        <DialogContent className="max-w-xs rounded-xl border-none bg-white dark:bg-[#14191C] shadow-2xl p-5">
+        <DialogContent className="max-w-xs rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
           <DialogHeader className="text-left space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-widest uppercase text-muted-foreground">
-              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
-              <span>TEAM</span>
-            </div>
             <DialogTitle className="text-sm font-semibold">編輯小隊</DialogTitle>
             <DialogDescription className="sr-only">修改小隊名稱或刪除小隊</DialogDescription>
           </DialogHeader>
@@ -808,59 +791,57 @@ export function AdminRotationTable({
             type="text"
             value={teamNameDraft}
             onChange={(e) => setTeamNameDraft(e.target.value)}
-            className="h-9 w-full rounded-lg bg-[#F2EFE9] dark:bg-[#0D1214] px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
           />
           <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
+            <TonalPillButton
+              variant="ghost"
+              size="sm"
+              className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
               onClick={() => {
                 if (editingTeam) onUpdate(editTeam(table, editingTeam, null));
                 setEditingTeam(null);
               }}
-              className="inline-flex h-9 items-center gap-1 rounded-md bg-rose-500/10 px-3 font-mono text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 cursor-pointer"
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 className="size-3.5" aria-hidden="true" />
               <span>刪除</span>
-            </button>
-            <button
-              type="button"
+            </TonalPillButton>
+            <TonalPillButton
+              variant="primary"
+              size="sm"
+              className="px-5"
               onClick={() => {
                 if (editingTeam && teamNameDraft.trim()) {
                   onUpdate(editTeam(table, editingTeam, teamNameDraft.trim()));
                 }
                 setEditingTeam(null);
               }}
-              className="h-9 rounded-md bg-stone-900 px-5 font-mono text-xs font-semibold text-[#FAF8F5] hover:opacity-90 dark:bg-[#F8FAFC] dark:text-[#0B1012] cursor-pointer"
             >
               儲存
-            </button>
+            </TonalPillButton>
           </div>
         </DialogContent>
       </Dialog>
 
       {/* Table Settings / Rename / Day / Delete Dialog */}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="max-w-xs rounded-xl border-none bg-white dark:bg-[#14191C] shadow-2xl p-5">
+        <DialogContent className="max-w-xs rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
           <DialogHeader className="text-left space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-widest uppercase text-muted-foreground">
-              <span className="inline-block size-1.5 rotate-45 bg-orange-500" aria-hidden="true" />
-              <span>TABLE SETTINGS</span>
-            </div>
             <DialogTitle className="text-base font-semibold">表格設定</DialogTitle>
             <DialogDescription className="sr-only">修改闖關表標題、日期或刪除表格</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2.5 text-xs">
+          <div className="space-y-3 text-xs">
             <label className="block space-y-1">
-              <span className="font-mono text-muted-foreground">表格標題</span>
+              <span className="text-muted-foreground font-medium">表格標題</span>
               <input
                 type="text"
                 value={titleDraft}
                 onChange={(e) => setTitleDraft(e.target.value)}
-                className="h-9 w-full rounded-lg bg-[#F2EFE9] dark:bg-[#0D1214] px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
               />
             </label>
-            <div className="space-y-1">
-              <span className="font-mono text-muted-foreground">所屬日期</span>
+            <div className="space-y-1.5">
+              <span className="text-muted-foreground font-medium">所屬日期</span>
               <div className="flex flex-wrap gap-1.5">
                 {DAY_OPTIONS.map((d) => (
                   <button
@@ -869,10 +850,10 @@ export function AdminRotationTable({
                     aria-pressed={dayDraft === d}
                     onClick={() => setDayDraft(d)}
                     className={cn(
-                      "h-8 rounded-md px-2.5 font-mono text-xs font-medium cursor-pointer",
+                      "h-8 rounded-full px-3 text-xs font-medium tabular-nums cursor-pointer transition-colors",
                       dayDraft === d
-                        ? "bg-orange-500 text-white"
-                        : "bg-[#F2EFE9] dark:bg-[#0D1214] text-foreground",
+                        ? "bg-tonal-primary text-tonal-on-primary"
+                        : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
                     )}
                   >
                     {d}
@@ -881,28 +862,30 @@ export function AdminRotationTable({
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
+          <div className="flex items-center justify-between pt-2">
+            <TonalPillButton
+              variant="ghost"
+              size="sm"
+              className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
               onClick={() => {
                 setSettingsOpen(false);
                 onDelete();
               }}
-              className="inline-flex h-9 items-center gap-1 rounded-md bg-rose-500/10 px-3 font-mono text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 cursor-pointer"
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 className="size-3.5" aria-hidden="true" />
               <span>{t("DELETE_TABLE")}</span>
-            </button>
-            <button
-              type="button"
+            </TonalPillButton>
+            <TonalPillButton
+              variant="primary"
+              size="sm"
+              className="px-5"
               onClick={() => {
                 onUpdate({ title: titleDraft.trim() || table.title, day: dayDraft });
                 setSettingsOpen(false);
               }}
-              className="h-9 rounded-md bg-stone-900 px-5 font-mono text-xs font-semibold text-[#FAF8F5] hover:opacity-90 dark:bg-[#F8FAFC] dark:text-[#0B1012] cursor-pointer"
             >
               儲存
-            </button>
+            </TonalPillButton>
           </div>
         </DialogContent>
       </Dialog>

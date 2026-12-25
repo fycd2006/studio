@@ -12,6 +12,7 @@ const checks = [
   ["單元測試", ["--run", "test:unit"]],
   ["文件路徑", ["scripts/check-docs.mjs"]],
   ["版本一致性", ["scripts/generate-changelog.js", "--check"]],
+  ["設計規範棘輪", ["scripts/check-design-ratchet.mjs"]],
 ];
 
 function run([name, args]) {
