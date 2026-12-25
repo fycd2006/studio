@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
 import zh from '@/locales/zh';
 import en from '@/locales/en';
 
@@ -26,12 +26,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const changeLanguage = (lang: Language) => {
+  const changeLanguage = useCallback((lang: Language) => {
     setLanguage(lang);
     localStorage.setItem('app_lang', lang);
-  };
+  }, []);
 
-  const t = (key: keyof Translations, values?: Record<string, string | number>): string => {
+  const t = useCallback((key: keyof Translations, values?: Record<string, string | number>): string => {
     const translations = language === 'zh' ? zh : en;
     let text = translations[key] || zh[key] || key;
     
@@ -42,10 +42,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
     
     return text;
-  };
+  }, [language]);
+
+  const value = useMemo(() => ({ language, setLanguage: changeLanguage, t }), [language, changeLanguage, t]);
 
   return (
-    <I18nContext.Provider value={{ language, setLanguage: changeLanguage, t }}>
+    <I18nContext.Provider value={value}>
       {children}
     </I18nContext.Provider>
   );

@@ -405,9 +405,9 @@ export default function Home() {
 
           {/* Top Micro-Tag */}
           <motion.div
-            initial={{ opacity: 0, y: -12 }}
+            initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-20 flex flex-wrap items-center justify-between gap-4 mb-6 sm:mb-8"
           >
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-sm bg-white/80 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/10 backdrop-blur-md shadow-xs">
@@ -434,9 +434,9 @@ export default function Home() {
           >
             {/* Technical Tag */}
             <motion.div
-              initial={{ opacity: 0, x: -10 }}
+              initial={{ opacity: 0, x: -6 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.5, delay: 0.1 }}
+              transition={{ duration: 0.2, delay: 0.03, ease: [0.22, 1, 0.36, 1] }}
               className="flex items-center gap-2.5 mb-4 sm:mb-6"
             >
               <span className="w-1.5 h-1.5 rotate-45 bg-orange-500 shrink-0 shadow-[0_0_8px_rgba(249,115,22,0.6)]" />
@@ -449,9 +449,9 @@ export default function Home() {
 
             {/* Massive Display Title (Fluid Glass Regular 400 Weight) */}
             <motion.h1
-              initial={{ opacity: 0, y: 24 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
               className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-normal tracking-[-0.03em] uppercase leading-[0.96] mb-6 sm:mb-8 text-foreground"
             >
               <span className="block font-light text-foreground/80">NTUT</span>
@@ -462,9 +462,9 @@ export default function Home() {
 
             {/* Rotating Mission Statement */}
             <motion.div
-              initial={{ opacity: 0, y: 16 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
               className="max-w-2xl text-base sm:text-lg text-fg-secondary leading-relaxed mb-8 sm:mb-12 font-light min-h-[3.6em] flex items-center overflow-hidden"
             >
               <RotatingText items={heroQuotes} intervalMs={5500} className="w-full" />
@@ -472,37 +472,39 @@ export default function Home() {
 
             {/* Action CTA Cluster */}
             <motion.div
-              initial={{ opacity: 0, y: 16 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
               className="flex flex-wrap items-center gap-3 sm:gap-4"
             >
-              <button
+              <Link
+                href="/plans"
+                prefetch={true}
                 data-feedback-action="nav-plans"
-                onClick={() => router.push("/plans")}
                 className="group relative inline-flex items-center gap-3 px-8 sm:px-10 py-3.5 sm:py-4 rounded-md text-xs font-mono font-medium uppercase tracking-widest text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 shadow-[0_8px_24px_rgba(249,115,22,0.3)] hover:shadow-[0_12px_32px_rgba(249,115,22,0.4)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300"
               >
                 <span>{t("HOME_BTN_PLANS")}</span>
                 <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
-              </button>
+              </Link>
 
-              <button
+              <Link
+                href="/admin"
+                prefetch={true}
                 data-feedback-action="nav-admin"
-                onClick={() => router.push("/admin")}
                 className="inline-flex items-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 rounded-md text-xs font-mono font-normal uppercase tracking-widest text-foreground/80 hover:text-foreground bg-white/80 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 border border-stone-200/90 dark:border-white/15 backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5"
               >
                 <span>{t("HOME_BTN_ADMIN")}</span>
                 <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100" />
-              </button>
+              </Link>
             </motion.div>
           </motion.div>
 
           {/* Bottom HUD Metrics Strip */}
           <motion.div
             style={{ y: heroHudY }}
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.22, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-20 pt-8 border-t border-stone-200/80 dark:border-white/10 grid grid-cols-2 md:grid-cols-4 gap-6 will-change-transform"
           >
             {/* Metric 1 */}

@@ -104,9 +104,7 @@ export default function HistoryOverview() {
 
         {/* ── CONTENT ─────────────────────── */}
         {recentPlans.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
+          <div
             className="rounded-xl bg-white/80 dark:bg-white/[0.02] backdrop-blur-md border border-stone-200/80 dark:border-white/10 p-16 sm:p-20 flex flex-col items-center justify-center text-center shadow-xs"
           >
             <div className="w-16 h-16 rounded-lg bg-stone-100 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 flex items-center justify-center mb-4 text-fg-muted shadow-xs">
@@ -116,7 +114,7 @@ export default function HistoryOverview() {
             <p className="text-xs font-mono text-fg-muted max-w-sm mx-auto leading-relaxed">
               過去 30 天內沒有任何教案被新增或修改。團隊的最新進度將會即時顯示於此。
             </p>
-          </motion.div>
+          </div>
         ) : viewType === "grid" ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {recentPlans.map((plan, i) => {
@@ -125,9 +123,9 @@ export default function HistoryOverview() {
               return (
                 <motion.div
                   key={plan.id}
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.03, duration: 0.3 }}
+                  transition={{ delay: Math.min(i, 6) * 0.018, duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <div
                     className="rounded-xl bg-white/80 dark:bg-white/[0.03] backdrop-blur-md border border-stone-200/80 dark:border-white/10 p-6 text-left w-full group transition-all duration-300 hover:border-orange-500/40 hover:-translate-y-0.5 flex flex-col h-full cursor-pointer relative shadow-xs"
@@ -169,10 +167,7 @@ export default function HistoryOverview() {
             })}
           </div>
         ) : (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3 }}
+          <div
             className="rounded-xl bg-white/80 dark:bg-white/[0.02] backdrop-blur-md border border-stone-200/80 dark:border-white/10 overflow-hidden shadow-xs"
           >
             <table className="w-full text-sm text-left">
@@ -226,7 +221,7 @@ export default function HistoryOverview() {
                 })}
               </tbody>
             </table>
-          </motion.div>
+          </div>
         )}
       </div>
     </div>

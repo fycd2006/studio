@@ -1,63 +1,71 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { doc, getDoc } from "firebase/firestore";
-import { useFirestore } from "@/firebase";
+import { useEffect, useRef } from "react";
+import { doc } from "firebase/firestore";
+import { useDoc, useFirestore, useMemoFirebase, useUser } from "@/firebase";
 import { usePlans } from "@/hooks/use-plans";
-import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth-context";
 import { isCampAccessible } from "@/lib/camp-access";
+import type { LessonPlan } from "@/types/plan";
 
 export type PlanLinkProblem = "not-found" | "locked" | "offline";
 
 /**
- * 用網址打開教案。
- *
- * plans 只有「目前營隊」的教案，所以在裡面找不到不代表教案不存在：
- * 先向伺服器查它屬於哪個營隊，進得去就切過去，進不去或真的沒有才回報原因。
+ * 用網址打開單一教案：直接以 useDoc 訂閱該份文件，避免下載整個營隊的所有教案。
+ * 若該教案屬於其他可進入的營隊，自動切換並提示；鎖定、離線或不存在則回報原因。
  */
 export function usePlanLink(id: string) {
   const db = useFirestore();
-  const { role } = useAuth();
-  const { plans, camps, activeCampId, setActiveCampId } = usePlans();
-  const { toast } = useToast();
-  const [lookup, setLookup] = useState<{ id: string; campId?: string; offline?: boolean } | null>(null);
-  const switchedTo = useRef<string | null>(null);
+  const { user: identity } = useUser();
+  const { role, member } = useAuth();
+  const { camps, activeCampId, switchToLinkedCamp } = usePlans();
+  const user = member ? identity : null;
 
-  const plan = plans.find(p => p.id === id);
-  const isMissing = !plan;
+  const planRef = useMemoFirebase(() => {
+    if (!db || !user || !id) return null;
+    return doc(db, "lessonPlans", id);
+  }, [db, user, id]);
 
-  useEffect(() => {
-    if (!db || !id || !isMissing) return;
-    let active = true;
-    // 連不上伺服器、這台裝置又沒存過時，getDoc 會失敗，不會回報「不存在」
-    getDoc(doc(db, "lessonPlans", id)).then(
-      snapshot => { if (active) setLookup({ id, campId: snapshot.data()?.campId }); },
-      () => { if (active) setLookup({ id, offline: true }); },
-    );
-    return () => { active = false; };
-  }, [db, id, isMissing]);
+  const { data: livePlan, isLoading, error, fromCache } = useDoc<LessonPlan>(planRef, true);
+  const switchedRef = useRef<string | null>(null);
 
-  const result = lookup?.id === id ? lookup : null;
-  const camp = result?.campId ? camps.find(c => c.id === result.campId) : undefined;
-  const canOpen = isCampAccessible(camp, role);
+  const camp = livePlan?.campId ? camps.find((c) => c.id === livePlan.campId) : undefined;
+  const canOpen = Boolean(livePlan && isCampAccessible(camp, role));
 
   useEffect(() => {
-    if (!isMissing || !canOpen || !camp || camp.id === activeCampId) return;
-    switchedTo.current = camp.name;
-    setActiveCampId(camp.id);
-  }, [isMissing, canOpen, camp, activeCampId, setActiveCampId]);
+    if (!livePlan || !canOpen || !camp || camp.id === activeCampId) return;
+    const key = `${camp.id}:${id}`;
+    if (switchedRef.current === key) return;
+    switchedRef.current = key;
+    switchToLinkedCamp(camp.id, id);
+  }, [livePlan, canOpen, camp, activeCampId, switchToLinkedCamp, id]);
 
-  // 等教案真的打開才提示，不然網路慢時提示會先消失
-  useEffect(() => {
-    if (isMissing || !switchedTo.current) return;
-    toast({ title: `已切換到「${switchedTo.current}」`, description: "這份教案屬於這個營隊。" });
-    switchedTo.current = null;
-  }, [isMissing, toast]);
-
-  let problem: PlanLinkProblem | null = null;
-  if (isMissing && result && !canOpen) {
-    problem = result.offline ? "offline" : camp ? "locked" : "not-found";
+  if (!id || isLoading) {
+    return { plan: null, problem: null as PlanLinkProblem | null };
   }
-  return { plan, problem };
+
+  if (error) {
+    return { plan: null, problem: "offline" as PlanLinkProblem };
+  }
+
+  if (!livePlan) {
+    return {
+      plan: null,
+      problem: (fromCache ? "offline" : "not-found") as PlanLinkProblem,
+    };
+  }
+
+  if (!canOpen) {
+    return {
+      plan: null,
+      problem: (camp ? "locked" : "not-found") as PlanLinkProblem,
+    };
+  }
+
+  // Wait one render until activeCampId aligns with the linked plan's camp before mounting PlanEditor.
+  if (camp && camp.id !== activeCampId) {
+    return { plan: null, problem: null as PlanLinkProblem | null };
+  }
+
+  return { plan: livePlan, problem: null as PlanLinkProblem | null };
 }

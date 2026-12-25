@@ -1,3 +1,4 @@
+import { requestPlanArchive } from "@/lib/export-batch";
 import { renderCanvasJsonToPng } from "@/lib/canvas-image";
 import { parseEditorHtml } from "@/lib/editor-html";
 import { prepareClipboardImage } from "@/lib/editor-image";
@@ -810,7 +811,7 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
         })
       );
     } catch (e) {
-      console.error("Failed to embed image in docx", e);
+      throw new Error("Failed to embed image in docx", { cause: e });
     }
   }
 
@@ -1055,27 +1056,7 @@ export async function exportPlansAsZip(
   format: "word" | "pdf",
   options?: { useSaveDialog?: boolean; zipName?: string }
 ) {
-  if (!plans.length) {
-    throw new Error("No plans to export");
-  }
-
-  const sanitizedPlans = plans.map((item) => {
-    const { canvasData: _omitCanvasData, ...rest } = item;
-    return { ...rest, canvasData: null };
-  });
-
-  const response = await fetch("/api/export", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ plans: sanitizedPlans, format }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Batch export API failed (${response.status})`);
-  }
-
+  const response = await requestPlanArchive(plans, format);
   const fallbackName = `plans_${format}_${Date.now()}.zip`;
   const serverName = parseFileNameFromContentDisposition(
     response.headers.get("content-disposition")

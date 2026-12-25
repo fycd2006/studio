@@ -32,7 +32,7 @@ export async function GET() {
 
     // Google Photos Library API severely restricted non-app-created album reads via readonly scope. 
     // We now use a lightning-fast, highly reliable HTML scraper to bypass OAuth 403s on Public Share Links.
-    const res = await fetch(albumUrl, { redirect: 'follow' });
+    const res = await fetch(albumUrl, { redirect: 'follow', signal: AbortSignal.timeout(4000) });
     if (!res.ok) {
       throw new Error(`Failed to fetch public album HTML: ${res.statusText}`);
     }
@@ -63,7 +63,10 @@ export async function GET() {
     }
 
     // Limit payload to 10 random memory highlights for optimal mobile performance
-    return NextResponse.json({ images: images.slice(0, 10) });
+    return NextResponse.json(
+      { images: images.slice(0, 10) },
+      { headers: { 'Cache-Control': 'public, s-maxage=2700, stale-while-revalidate=86400' } },
+    );
   } catch (error) {
     console.error('Hero Image API Error (Scraper):', error);
     const backup = getFallbackImages();

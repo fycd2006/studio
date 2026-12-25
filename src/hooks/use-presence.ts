@@ -1,8 +1,9 @@
 import { useAuth as useAccount } from "@/lib/auth-context";
 import { resolveMemberNickname } from "@/lib/member";
+import { usePresenceStore } from "@/store/presence-store";
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useFirestore, useUser, setDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase';
-import { doc, onSnapshot, deleteField } from 'firebase/firestore';
+import { useFirestore, useUser } from '@/firebase';
+import { doc, onSnapshot, deleteField, FieldPath, runTransaction, setDoc, type DocumentReference } from 'firebase/firestore';
 
 export interface FieldPresence {
   uid: string;
@@ -11,6 +12,29 @@ export interface FieldPresence {
 }
 
 export type PresenceData = Record<string, FieldPresence>;
+
+// A late blur/unmount must not remove a newer lock, even from the same account.
+// Wait for this particular write before checking ownership on the server.
+function registerPresence(ref: DocumentReference, key: string, uid: string, name: string) {
+  const timestamp = Date.now();
+  const written = setDoc(ref, { [key]: { uid, name, timestamp } }, { merge: true })
+    .then(() => true, error => {
+      console.warn('無法更新編輯狀態', error);
+      return false;
+    });
+  return () => {
+    void written.then(async ok => {
+      if (!ok) return;
+      await runTransaction(ref.firestore, async transaction => {
+        const snapshot = await transaction.get(ref);
+        const current = snapshot.data()?.[key] as FieldPresence | undefined;
+        if (current?.uid === uid && current.timestamp === timestamp) {
+          transaction.update(ref, new FieldPath(key), deleteField());
+        }
+      });
+    }).catch(error => console.warn('無法釋放編輯狀態，將由逾時機制清除', error));
+  };
+}
 
 export function usePresence(planId: string | null) {
   const { user: firebaseUser } = useUser();
@@ -24,9 +48,21 @@ export function usePresence(planId: string | null) {
     ...viewer,
     name: resolveMemberNickname(memberNicknames, viewer.uid, viewer.name, "營隊成員"),
   })), [viewers, memberNicknames]);
+
+  useEffect(() => {
+    if (!planId) return;
+    usePresenceStore.getState().setPresence(planId, activeViewers);
+  }, [planId, activeViewers]);
+
+  useEffect(() => {
+    if (!planId) return;
+    return () => {
+      usePresenceStore.getState().clearPresence(planId);
+    };
+  }, [planId]);
   
   // Track fields locked by THIS user defensively so we can unlock them on unmount
-  const lockedFieldsRef = useRef<Set<string>>(new Set());
+  const lockedFieldsRef = useRef(new Map<string, () => void>());
   const lockTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
   useEffect(() => {
@@ -39,6 +75,8 @@ export function usePresence(planId: string | null) {
     let isUnmounted = false;
     const docRef = doc(db, 'planPresence', planId);
     
+    const timers = lockTimersRef.current;
+    const locks = lockedFieldsRef.current;
     const unsubscribe = onSnapshot(docRef, (snapshot) => {
       if (isUnmounted) return;
       if (snapshot.exists()) {
@@ -60,8 +98,14 @@ export function usePresence(planId: string | null) {
             }
           }
         }
-        setPresenceData(activeData);
-        setActiveViewers(viewersList);
+        // Viewer heartbeats alone do not change field locks or the displayed roster.
+        setPresenceData(prev => Object.keys(prev).length === Object.keys(activeData).length &&
+          Object.entries(activeData).every(([key, entry]) =>
+            prev[key]?.uid === entry.uid && prev[key].name === entry.name &&
+            prev[key].timestamp === entry.timestamp) ? prev : activeData);
+        setActiveViewers(prev => prev.length === viewersList.length &&
+          viewersList.every((entry, i) => prev[i].uid === entry.uid && prev[i].name === entry.name)
+          ? prev : viewersList);
       } else {
         setPresenceData({});
         setActiveViewers([]);
@@ -71,17 +115,10 @@ export function usePresence(planId: string | null) {
     return () => {
       isUnmounted = true;
       unsubscribe();
-      lockTimersRef.current.forEach(timer => clearTimeout(timer));
-      lockTimersRef.current.clear();
-      // On unmount or planId change, unlock everything THIS user had locked
-      if (lockedFieldsRef.current.size > 0 && db && user) {
-        const updates: Record<string, any> = {};
-        lockedFieldsRef.current.forEach(field => {
-          updates[field] = deleteField();
-        });
-        setDocumentNonBlocking(doc(db, 'planPresence', planId), updates, { merge: true });
-        lockedFieldsRef.current.clear();
-      }
+      timers.forEach(timer => clearTimeout(timer));
+      timers.clear();
+      locks.forEach(release => release());
+      locks.clear();
     };
   }, [db, planId, user]);
 
@@ -91,25 +128,32 @@ export function usePresence(planId: string | null) {
 
     const docRef = doc(db, 'planPresence', planId);
     
+    let releaseViewer: (() => void) | undefined;
     const registerViewer = () => {
-      setDocumentNonBlocking(docRef, {
-        [`viewer_${user.uid}`]: {
-          uid: user.uid,
-          name: nickname,
-          timestamp: Date.now(),
-        }
-      }, { merge: true });
+      releaseViewer = registerPresence(docRef, 'viewer_' + user.uid, user.uid, nickname);
     };
 
-    registerViewer();
-    const interval = setInterval(registerViewer, 30000);
+    const isVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
+
+    if (isVisible()) {
+      registerViewer();
+    }
+    const interval = setInterval(() => {
+      if (isVisible()) {
+        registerViewer();
+      }
+    }, 30000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        registerViewer();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       clearInterval(interval);
-      // Clean up viewer on unmount
-      setDocumentNonBlocking(docRef, {
-        [`viewer_${user.uid}`]: deleteField()
-      }, { merge: true });
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      releaseViewer?.();
     };
   }, [db, user, planId, nickname]);
 
@@ -126,16 +170,8 @@ export function usePresence(planId: string | null) {
     // Micro-debounce 150ms to prevent burst writes on fast Tab navigation
     const timer = setTimeout(() => {
       lockTimersRef.current.delete(fieldName);
-      lockedFieldsRef.current.add(fieldName);
-      const docRef = doc(db, 'planPresence', planId);
-      
-      setDocumentNonBlocking(docRef, {
-        [fieldName]: {
-          uid: user.uid,
-          name: nickname,
-          timestamp: Date.now(),
-        }
-      }, { merge: true });
+      const ref = doc(db, 'planPresence', planId);
+      lockedFieldsRef.current.set(fieldName, registerPresence(ref, fieldName, user.uid, nickname));
     }, 150);
 
     lockTimersRef.current.set(fieldName, timer);
@@ -149,15 +185,10 @@ export function usePresence(planId: string | null) {
     if (pendingTimer) {
       clearTimeout(pendingTimer);
       lockTimersRef.current.delete(fieldName);
-      return;
     }
 
-    if (!lockedFieldsRef.current.has(fieldName)) return;
+    lockedFieldsRef.current.get(fieldName)?.();
     lockedFieldsRef.current.delete(fieldName);
-    const docRef = doc(db, 'planPresence', planId);
-    setDocumentNonBlocking(docRef, {
-      [fieldName]: deleteField()
-    }, { merge: true });
   }, [db, user, planId]);
 
   // Returns true if locked by SOMEONE ELSE
@@ -182,14 +213,10 @@ export function usePresence(planId: string | null) {
   const forceTakeoverField = useCallback((fieldName: string) => {
     if (!db || !user || !planId || !nickname) return;
     const docRef = doc(db, 'planPresence', planId);
-    lockedFieldsRef.current.add(fieldName);
-    setDocumentNonBlocking(docRef, {
-      [fieldName]: {
-        uid: user.uid,
-        name: nickname,
-        timestamp: Date.now(),
-      }
-    }, { merge: true });
+    const pending = lockTimersRef.current.get(fieldName);
+    if (pending) clearTimeout(pending);
+    lockTimersRef.current.delete(fieldName);
+    lockedFieldsRef.current.set(fieldName, registerPresence(docRef, fieldName, user.uid, nickname));
   }, [db, user, planId, nickname]);
 
   return { lockField, unlockField, forceTakeoverField, isLockedByOther, getLockInfo, activeViewers };

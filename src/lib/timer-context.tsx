@@ -30,6 +30,8 @@ export interface TimerContextType {
   stop: () => void;
   /** 回到「閒置且等於設定時長」。 */
   reset: () => void;
+  /** 僅管理員可用：加秒數（計時中直接順延截止時刻，不中斷回合）。 */
+  addSeconds: (deltaSeconds: number) => void;
 }
 
 const TimerContext = createContext<TimerContextType | undefined>(undefined);
@@ -205,8 +207,33 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         targetEndTime: 0,
         updatedAt: getCorrectedNow()
       }).catch(console.error);
+    },
+    addSeconds: (deltaSeconds: number) => {
+      if (!db || role !== 'admin' || deltaSeconds <= 0) return;
+      const nowTime = getCorrectedNow();
+      if (snapshot.phase === 'running' && snapshot.targetEndTime) {
+        const nextRemaining = snapshot.remaining + deltaSeconds;
+        const nextDuration = Math.max(snapshot.duration, nextRemaining);
+        updateDoc(doc(db, 'userSettings', 'global'), {
+          duration: nextDuration,
+          timeLeft: nextRemaining,
+          targetEndTime: snapshot.targetEndTime + deltaSeconds * 1000,
+          updatedAt: nowTime
+        }).catch(console.error);
+        return;
+      }
+      const base = snapshot.phase === 'finished' ? 0 : snapshot.remaining;
+      const nextSeconds = base + deltaSeconds;
+      const nextDuration = Math.max(snapshot.duration, nextSeconds);
+      updateDoc(doc(db, 'userSettings', 'global'), {
+        duration: nextDuration,
+        timeLeft: nextSeconds,
+        targetEndTime: 0,
+        isRunning: false,
+        updatedAt: nowTime
+      }).catch(console.error);
     }
-  }), [snapshot, settings, db]);
+  }), [snapshot, settings, db, role]);
 
   return (
     <TimerContext.Provider value={value}>

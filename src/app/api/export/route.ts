@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { MAX_BATCH_PLANS } from "@/lib/export-batch";
 import JSZip from "jszip";
 import * as docx from "docx";
 import {
@@ -32,6 +33,11 @@ import { generatePlanPdfBuffer } from "@/lib/pdf-generator";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PDF_MIME = "application/pdf";
 const ZIP_MIME = "application/zip";
+const MAX_CANVAS_IMAGE_BASE64_CHARS = 7_000_000;
+const EXPORT_CONCURRENCY = 4;
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const sectionTitle = (label: string) =>
   new Paragraph({
@@ -150,26 +156,22 @@ const buildDocxBuffer = async (plan: LessonPlan) => {
   if (plan.canvasImage && typeof plan.canvasImage === "string") {
     const imgMatch = plan.canvasImage.match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i);
     if (imgMatch?.[2]) {
-      try {
-        const imgBuffer = Buffer.from(imgMatch[2], "base64");
-        const imgType = imgMatch[1].toLowerCase() === "png" ? "png" : "jpg";
-        children.push(
-          sectionTitle("【教案視覺圖表】"),
-          new Paragraph({
-            children: [
-              new ImageRun({
-                data: imgBuffer,
-                type: imgType,
-                transformation: { width: 580, height: 340 },
-              }),
-            ],
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 120, after: 240 },
-          })
-        );
-      } catch (e) {
-        console.warn("Failed to embed canvasImage in server docx", e);
-      }
+      const imgBuffer = Buffer.from(imgMatch[2], "base64");
+      const imgType = imgMatch[1].toLowerCase() === "png" ? "png" : "jpg";
+      children.push(
+        sectionTitle("【教案視覺圖表】"),
+        new Paragraph({
+          children: [
+            new ImageRun({
+              data: imgBuffer,
+              type: imgType,
+              transformation: { width: 580, height: 340 },
+            }),
+          ],
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 120, after: 240 },
+        })
+      );
     }
   }
 
@@ -199,27 +201,55 @@ const buildDocxBuffer = async (plan: LessonPlan) => {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const plans = body?.plans as LessonPlan[] | undefined;
-    const plan = body?.plan as LessonPlan | undefined;
-    const format = body?.format as "word" | "pdf" | undefined;
+    const body = await request.json().catch(() => null);
+    if (!isPlainRecord(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const plans = body.plans;
+    const plan = body.plan;
+    const format = body.format;
 
-    if (Array.isArray(plans) && plans.length > 0 && (format === "word" || format === "pdf")) {
+    // Let the existing single-document fallback handle oversized canvases.
+    // Never return a successful Word file with the canvas silently omitted.
+    const tooLarge = (item: unknown) => {
+      if (!isPlainRecord(item) || typeof item.canvasImage !== "string") return false;
+      const prefix = /^data:image\/(png|jpeg|jpg);base64,/i.exec(item.canvasImage);
+      return !!prefix && item.canvasImage.length - prefix[0].length > MAX_CANVAS_IMAGE_BASE64_CHARS;
+    };
+    if (format === "word" && (Array.isArray(plans) ? plans.some(tooLarge) : tooLarge(plan))) {
+      return NextResponse.json({ error: "Canvas image too large" }, { status: 413 });
+    }
+
+    if (Array.isArray(plans) && (format === "word" || format === "pdf")) {
+      if (plans.length === 0 || plans.length > MAX_BATCH_PLANS) {
+        return NextResponse.json({ error: "Batch plan count out of range" }, { status: 400 });
+      }
+      if (!plans.every(isPlainRecord)) {
+        return NextResponse.json({ error: "Invalid plan item in batch" }, { status: 400 });
+      }
+
       const zip = new JSZip();
       const usedNames = new Set<string>();
+      const ext = format === "word" ? ".docx" : ".pdf";
+      const jobs = (plans as unknown as LessonPlan[]).map((item) => ({
+        item,
+        entryName: deduplicateFileName(buildPlanBaseFileName(item), ext, usedNames),
+      }));
 
-      for (const item of plans) {
-        const baseName = buildPlanBaseFileName(item);
-        if (format === "word") {
-          const docxBuffer = await buildDocxBuffer(item);
-          const entryName = deduplicateFileName(baseName, ".docx", usedNames);
-          zip.file(entryName, docxBuffer);
-        } else {
-          const pdfBuffer = await generatePlanPdfBuffer(item);
-          const entryName = deduplicateFileName(baseName, ".pdf", usedNames);
-          zip.file(entryName, pdfBuffer);
-        }
-      }
+      let cursor = 0;
+      const workerCount = Math.min(EXPORT_CONCURRENCY, jobs.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < jobs.length) {
+            const job = jobs[cursor++];
+            const buffer =
+              format === "word"
+                ? await buildDocxBuffer(job.item)
+                : await generatePlanPdfBuffer(job.item);
+            zip.file(job.entryName, buffer);
+          }
+        })
+      );
 
       const zipBytes = await zip.generateAsync({ type: "uint8array" });
       const zipFileName = `plans_${format}_${Date.now()}.zip`;
@@ -233,14 +263,15 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    if (!plan || (format !== "word" && format !== "pdf")) {
+    if (!isPlainRecord(plan) || (format !== "word" && format !== "pdf")) {
       return NextResponse.json({ error: "Missing plan or format" }, { status: 400 });
     }
 
-    const baseName = buildPlanBaseFileName(plan);
+    const typedPlan = plan as unknown as LessonPlan;
+    const baseName = buildPlanBaseFileName(typedPlan);
 
     if (format === "word") {
-      const docxBuffer = await buildDocxBuffer(plan);
+      const docxBuffer = await buildDocxBuffer(typedPlan);
       const fileName = `${baseName}.docx`;
       return new NextResponse(new Uint8Array(docxBuffer), {
         headers: {
@@ -251,7 +282,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const pdfBuffer = await generatePlanPdfBuffer(plan);
+    const pdfBuffer = await generatePlanPdfBuffer(typedPlan);
     const fileName = `${baseName}.pdf`;
     return new NextResponse(new Uint8Array(pdfBuffer), {
       headers: {

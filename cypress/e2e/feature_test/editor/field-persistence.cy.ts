@@ -81,6 +81,38 @@ describe('教案編輯器：欄位持久化 (admin)', () => {
 
   const planInDb = (docs: PlanDoc[], id: string) => docs.find((d) => d.id === id);
 
+  it('他人接管後，失焦及離頁只移除自己的鎖與在線狀態', () => {
+    type Presence = { id: string; activityName?: { uid: string }; purpose?: { uid: string } };
+    cy.visitApp('/plans', { campId: scenario.campId });
+    cy.getByTestId(`plan-row-${target()}`).click();
+    cy.getByTestId('editor-title-input', { timeout: 20000 }).should('be.visible');
+    cy.getByTestId('editor-field-activityName').find('input').focus();
+    cy.dbDocsUntil<Presence>('planPresence', docs => {
+      const row = docs.find(d => d.id === target());
+      return !!row?.activityName && Object.hasOwn(row, 'viewer_' + row.activityName.uid);
+    }, { reason: '進入後必須註冊檢視者與編輯中的欄位' });
+
+    // A second client takes ownership while the first input still has focus.
+    const owner = { uid: 'remote-editor', name: '協作者', timestamp: Date.now() };
+    cy.task('db:patchDoc', { collection: 'planPresence', id: target(),
+      data: { activityName: owner, viewer_remote: owner } });
+    cy.getByTestId('editor-field-activityName').should('contain.text', '協作者 編輯中');
+    cy.editorField('purpose').focus();
+    cy.dbDocsUntil<Presence>('planPresence', docs => docs.some(d =>
+      d.id === target() && !!d.purpose && d.activityName?.uid === owner.uid),
+      { reason: '切換欄位後，保留對方的鎖' });
+    cy.getByTestId('editor-back').click();
+    cy.location('pathname', { timeout: 20000 }).should('eq', '/plans');
+    cy.dbDocsUntil<Presence>('planPresence', docs => {
+      const row = docs.find(d => d.id === target());
+      return !!row && !row.purpose && Object.keys(row).filter(k => k.startsWith('viewer_')).length === 1;
+    }, { reason: '離開時釋放自己的鎖與檢視者' }).then(docs => {
+      expect(docs.find(d => d.id === target())).to.deep.equal({
+        id: target(), activityName: owner, viewer_remote: owner,
+      });
+    });
+  });
+
   it('六個富文字欄位打字 → Firestore 真的有、updatedAt 會更新、重載後還在', () => {
     const typed = {
       purpose: '目標：讓學員理解槓桿原理',

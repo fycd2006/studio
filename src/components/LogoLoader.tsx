@@ -32,7 +32,7 @@ function joinLoop(element: HTMLElement) {
  * fill：頁面內容整頁還沒好時用，啟動畫面會等它結束才收掉。
  * page：蓋滿畫面，位置和啟動動畫一致，等太久會出現「重新整理」。
  */
-export function LogoLoader({ page = false, fill = false, label, className }: { page?: boolean; fill?: boolean; label?: string; className?: string }) {
+export function LogoLoader({ page = false, fill = false, showSlow = page, label, className }: { page?: boolean; fill?: boolean; showSlow?: boolean; label?: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = `ll${useId().replace(/\W/g, "")}`;
 
@@ -56,7 +56,7 @@ export function LogoLoader({ page = false, fill = false, label, className }: { p
     >
       <div className="ll-mark" dangerouslySetInnerHTML={{ __html: logoLoaderHtml(id) }} />
       {label ? <p className={page ? "ll-label" : "text-sm text-fg-muted"}>{label}</p> : <span className="sr-only">載入中</span>}
-      {page && <div className="ll-slow" dangerouslySetInnerHTML={{ __html: SLOW_HTML }} />}
+      {showSlow && <div className="ll-slow" dangerouslySetInnerHTML={{ __html: SLOW_HTML }} />}
     </div>
   );
 }

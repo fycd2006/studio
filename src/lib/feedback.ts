@@ -17,7 +17,7 @@ export const feedbackLabels: Record<(typeof feedbackPages)[number] | (typeof fee
   admin: "營務工具", settings: "設定", history: "版本紀錄", other: "其他頁面",
   open: "進入頁面", tap: "點擊", scroll: "捲動", swipe: "滑動",
   "nav-home": "點選首頁", "nav-plans": "點選教案", "nav-admin": "點選營務工具", "nav-settings": "點選設定",
-  "nav-timer": "點選計時", "nav-tables": "點選總表", "nav-props": "點選道具",
+  "nav-timer": "點選計時", "nav-tables": "點選闖關", "nav-props": "點選道具",
   "home-hero-swipe": "滑過首頁照片區", "home-timeline-select": "切換首頁營隊時程",
 };
 

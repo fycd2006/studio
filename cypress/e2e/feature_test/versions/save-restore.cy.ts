@@ -118,45 +118,13 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     cy.location('pathname').should('eq', '/plans');
   };
 
-  const SIDEBAR_OPEN_ATTEMPTS = 5;
-
-  /**
-   * 開啟版本面板。
-   *
-   * ⚠️ 為什麼要「點了沒開就再點一次」：實測（2026-10-16）教案編輯器剛載入的前幾秒內，
-   *    點頂欄的「版本紀錄」會**整個被吞掉** —— 按鈕看得到、點得下去（Cypress 沒有
-   *    任何錯誤，不是被遮罩蓋住、也不是 opacity 0），但面板不會出現，點完再等兩秒
-   *    去看還是沒出現；過幾秒再點一次就會開。
-   *
-   *    探針數據（同一支測試、同一個畫面）：
-   *      剛載入就點                        → 沒開
-   *      同一次測試 2 秒後再點一次          → 有開
-   *      先在欄位打字再點                  → 有開
-   *      固定等 4 秒再點                   → 有開
-   *      只等「已儲存至雲端」出現再點        → 沒開
-   *        （那是 `isSaving ? ... : ...` 的靜態分支，從第一次渲染就在，不代表就緒）
-   *
-   *    注意 **連 Firestore 的內容都已經長出來了還是會被吞** —— 欄位文字只可能來自
-   *    client 端訂閱，所以那時 effect 已經跑過。所以這不是「還沒 hydrate」一句話
-   *    可以解釋的，比較像頂欄在資料到齊後又被重建了一次，點擊打在被換掉的節點上。
-   *    這是產品本身的狀態（見檔末附帶發現三），不是選擇器的問題，所以這裡模擬
-   *    使用者「再點一次」，而不是用 cy.wait 猜一個夠久的秒數。
-   */
-  const openSidebar = (attempt = 1) => {
+  // After a click React removes the trigger before the lazy sidebar chunk mounts.
+  // Re-clicking during that gap waits for a button that should no longer exist.
+  const openSidebar = () => {
     cy.get('body', { log: false }).then(($body) => {
-      if ($body.find('[data-testid="version-sidebar"]').length > 0) return;
-      if (attempt > SIDEBAR_OPEN_ATTEMPTS) {
-        throw new Error(
-          `點了 ${SIDEBAR_OPEN_ATTEMPTS} 次「版本紀錄」，版本面板都沒開 —— ` +
-            '這已經不是渲染時序，是這個功能真的壞了',
-        );
+      if (!$body.find('[data-testid="version-sidebar"]').length) {
+        cy.getByTestId('editor-history-trigger').click();
       }
-      cy.getByTestId('editor-history-trigger').click();
-      // 這個 cy.wait 是**重試的輪詢間隔**（反模式 8 允許的那一類），
-      // 不是拿固定等待代替斷言 —— 成立與否由下面那句 should 決定。
-      // eslint-disable-next-line cypress/no-unnecessary-waiting
-      cy.wait(600, { log: false });
-      cy.then(() => openSidebar(attempt + 1));
     });
     cy.getByTestId('version-sidebar').should('be.visible');
   };
@@ -266,6 +234,35 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
       .then((docs) =>
         docs.filter((v) => v.type === 'patch').sort((a, b) => a.createdAt - b.createdAt),
       );
+
+  it('第 20 筆差異版本能跨頁找到同時戳基準，還原後重載仍正確', () => {
+    cy.dbDocs<PlanDoc>('lessonPlans').then((plans) => {
+      const original = plans.find(p => p.id === target())!;
+      const createdAt = Date.now() - 60_000;
+      // Equal timestamps deliberately force the cursor to use the document ID.
+      for (let i = 0; i <= 20; i++) {
+        const id = `page-${String(i).padStart(2, '0')}`;
+        const content = i === 1
+          ? { type: 'patch', delta: JSON.stringify({ purpose: [V1, V2] }) }
+          : { type: 'snapshot', snapshot: { ...original, purpose: i === 0 ? V1 : V3 } };
+        cy.task('db:patchDoc', { collection: 'planVersions', id, data: {
+          id, planId: target(), createdAt, name: id, isAuto: false, ...content,
+        } });
+      }
+    });
+    openEditor();
+    openSidebar();
+    cy.getByTestId('version-row-page-20').should('be.visible');
+    cy.getByTestId('version-row-page-00').should('not.exist');
+    cy.getByTestId('version-row-page-01').scrollIntoView().click();
+    cy.getByTestId('version-row-page-00').should('exist');
+    cy.getByTestId('editor-version-restore').should('be.enabled').click();
+    cy.toastText().should('include', '已還原版本');
+    cy.editorField('purpose').should('contain.text', V2);
+    waitPurposeInDb(V2, '跨頁重建的內容應已寫入');
+    cy.reload();
+    cy.editorField('purpose').should('contain.text', V2);
+  });
 
   // ── 1. 最基本的保證 ─────────────────────────────────────────
 
@@ -634,13 +631,3 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     });
   });
 });
-
-/*
- * 附帶發現（未修，另記）：教案編輯器剛載入的前幾秒內，點頂欄的「版本紀錄」會被
- * 整個吞掉 —— 按鈕可見、可點、沒有任何遮擋，但面板不出現，過幾秒再點才會開。
- * 量到的時間窗在 dev server 上是「數秒」；正式環境的 chunk 是預先建好的，窗口應該
- * 小得多，但 /plans/[id] 是 server-rendered on demand，SSR 出來的按鈕在接上事件
- * 之前本來就是死的，所以線上也可能發生，只是很短。
- * 要修的話方向是「資料到齊前把頂欄的動作鈕設成 disabled」，讓使用者看得出還不能按，
- * 而不是點了沒反應。這支測試用的是「點了沒開就再點一次」（見 openSidebar）。
- */

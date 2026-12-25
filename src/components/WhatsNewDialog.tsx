@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { VERSION_HISTORY, VersionHistoryEntry } from "@/data/version-history";
+import type { VersionHistoryEntry } from "@/data/version-history";
 import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "lucide-react";
 import { VersionReleaseNotes } from "@/components/VersionReleaseNotes";
@@ -10,15 +10,31 @@ import { VersionReleaseNotes } from "@/components/VersionReleaseNotes";
 export function WhatsNewDialog() {
   const [isOpen, setIsOpen] = useState(false);
   const [missedVersions, setMissedVersions] = useState<VersionHistoryEntry[]>([]);
+  const latestIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     // Only run on client
-    const checkVersion = () => {
+    const checkVersion = async () => {
       try {
+        const appVersion = process.env.NEXT_PUBLIC_APP_VERSION;
+        const expectedLatestId =
+          appVersion && appVersion !== "0.0.0" ? `release-${appVersion}` : null;
         const lastSeen = window.localStorage.getItem("lastSeenReleaseId");
+
+        // Fast path: skip loading the full changelog when the user has already seen this release.
+        if (expectedLatestId && lastSeen === expectedLatestId) {
+          latestIdRef.current = expectedLatestId;
+          return;
+        }
+
+        const { VERSION_HISTORY } = await import("@/data/version-history");
+        if (cancelled) return;
+
         const latest = VERSION_HISTORY[0];
-        
         if (!latest) return;
+        latestIdRef.current = latest.id;
 
         // If no record exists, or it's an old record
         if (lastSeen !== latest.id) {
@@ -52,13 +68,16 @@ export function WhatsNewDialog() {
       }
     };
 
-    checkVersion();
+    void checkVersion();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleDismiss = () => {
     setIsOpen(false);
-    if (VERSION_HISTORY[0]) {
-      window.localStorage.setItem("lastSeenReleaseId", VERSION_HISTORY[0].id);
+    if (latestIdRef.current) {
+      window.localStorage.setItem("lastSeenReleaseId", latestIdRef.current);
     }
   };
 
