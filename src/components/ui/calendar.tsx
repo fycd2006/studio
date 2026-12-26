@@ -44,13 +44,14 @@ function Calendar({
         day_button:
           "inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-sm font-normal transition-colors hover:bg-orange-500/15 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40 dark:hover:text-orange-200",
         selected:
-          "[&>button]:bg-orange-500 [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-orange-600 [&>button]:hover:text-white",
+          "[&>button]:bg-tonal-primary [&>button]:font-medium [&>button]:text-tonal-on-primary [&>button]:hover:bg-tonal-primary [&>button]:hover:text-tonal-on-primary",
         range_start:
-          "rounded-l-md bg-orange-500/15 [&>button]:rounded-md [&>button]:bg-orange-500 [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-orange-600",
+          "rounded-l-md bg-orange-500/15 [&>button]:rounded-md",
         range_end:
-          "rounded-r-md bg-orange-500/15 [&>button]:rounded-md [&>button]:bg-orange-500 [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-orange-600",
+          "rounded-r-md bg-orange-500/15 [&>button]:rounded-md",
+        // 中段的日子同時也是 selected，不加 ! 會套到選取日的字色而看不見
         range_middle:
-          "rounded-none bg-orange-500/15 [&>button]:rounded-none [&>button]:bg-transparent [&>button]:font-normal [&>button]:text-orange-900 [&>button]:hover:bg-orange-500/25 dark:[&>button]:text-orange-100",
+          "rounded-none bg-orange-500/15 [&>button]:!rounded-none [&>button]:!bg-transparent [&>button]:!font-normal [&>button]:!text-foreground",
         today:
           "[&>button]:font-semibold [&>button]:ring-1 [&>button]:ring-orange-500/50",
         outside:

@@ -383,7 +383,7 @@ function CustomGroupRow({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-stone-200/70 bg-stone-50/60 p-3 dark:border-white/5 dark:bg-white/[0.02] md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] md:items-center md:gap-3">
+    <div className="flex flex-col gap-3 rounded-lg border border-stone-200/70 bg-stone-50/60 p-3 dark:border-white/5 dark:bg-white/[0.02] lg:grid lg:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] lg:items-center lg:gap-3">
       <div className="flex items-center gap-2">
         <span className={cn("size-2.5 shrink-0 rounded-full shadow-xs", badgeParams.colorDot)} aria-hidden="true" />
         <Input
@@ -738,7 +738,7 @@ export function WorkspaceSettings({
             >
               <div className="p-px">
                 <div className={cn(cardClass, "space-y-3 p-5")}>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                     <Input
                       placeholder={t("CREATE_PROJECT_PLACEHOLDER")}
                       value={newProjectName}
@@ -838,7 +838,7 @@ export function WorkspaceSettings({
                   key={camp.id}
                   data-testid={`settings-camp-row-${camp.id}`}
                   className={cn(
-                    "group flex flex-col gap-3 p-4 transition-colors hover:bg-orange-500/[0.02] dark:hover:bg-orange-500/[0.04] sm:flex-row sm:items-center sm:justify-between sm:p-5 cursor-pointer",
+                    "group flex flex-col gap-3 p-4 transition-colors hover:bg-orange-500/[0.02] dark:hover:bg-orange-500/[0.04] sm:p-5 lg:flex-row lg:items-center lg:justify-between cursor-pointer",
                     isCurrent && "bg-orange-500/[0.04] dark:bg-orange-500/[0.06]",
                   )}
                   onClick={() => {
@@ -1086,7 +1086,7 @@ export function WorkspaceSettings({
                 return (
                   <div
                     key={field.label}
-                    className="group flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
+                    className="group flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 lg:flex-row lg:items-center"
                   >
                     <div className="flex flex-wrap items-center gap-2.5">
                       <Icon className="size-4 text-orange-500" aria-hidden="true" />
@@ -1182,7 +1182,7 @@ export function WorkspaceSettings({
           </div>
 
           <div className={cn(cardClass, "p-5 sm:p-6")}>
-            <div className="mb-3 hidden px-2 text-xs font-medium text-fg-muted md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] md:gap-3">
+            <div className="mb-3 hidden px-2 text-xs font-medium text-fg-muted lg:grid lg:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] lg:gap-3">
               <div>{t("COL_ZH_NAME")}</div>
               <div>{t("COL_EN_NAME")}</div>
               <div>{t("COL_ROUTE_SLUG")}</div>
@@ -1200,7 +1200,7 @@ export function WorkspaceSettings({
                   return (
                     <div
                       key={group.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200/60 bg-stone-50/40 px-3 py-2.5 dark:border-white/5 dark:bg-white/[0.015] md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] md:gap-3"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-200/60 bg-stone-50/40 px-3 py-2.5 dark:border-white/5 dark:bg-white/[0.015] lg:grid lg:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] lg:gap-3"
                     >
                       <div className="flex items-center gap-2">
                         <span className={cn("size-2.5 shrink-0 rounded-full", badgeParams.colorDot)} aria-hidden="true" />
@@ -1253,7 +1253,7 @@ export function WorkspaceSettings({
             </div>
 
             <div className="space-y-2 rounded-xl border border-orange-500/20 bg-orange-500/[0.04] p-4">
-              <div className="flex flex-col gap-3 md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto] md:items-center">
+              <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[1.2fr_1.4fr_1fr_auto] lg:items-center">
                 <Input
                   placeholder={t("ADD_ZH_NAME_PLACEHOLDER")}
                   value={newGroupNameZh}

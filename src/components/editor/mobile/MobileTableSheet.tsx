@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
 import {
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { mergeCellRight } from "../extensions";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
+import { useOverlayScrim } from "@/lib/theme-color";
 import { cn } from "@/lib/utils";
 
 interface MobileTableSheetProps {
@@ -30,6 +31,8 @@ const tileBtn =
 export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { keyboardOffset, height: viewportHeight } = useVisualViewport();
+  const sheetRef = useRef<HTMLElement>(null);
+  useOverlayScrim(open, 0, sheetRef);
 
   useEffect(() => {
     if (!open) setConfirmDelete(false);
@@ -54,6 +57,7 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
 
   return (
     <section
+      ref={sheetRef}
       data-editor-format-control=""
       data-mobile-sheet-open="true"
       data-testid="mobile-table-sheet"

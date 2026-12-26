@@ -227,4 +227,25 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
       { reason: '流程表應該存進資料庫' });
   });
 
+  it('在表格按右鍵 → 選單打開時，整個畫面只有工具列那一個「刪除表格」', () => {
+    cy.viewport(1400, 900);
+    openEditor();
+    cy.editorField('purpose').click();
+    cy.get('button[aria-label="插入表格"]:visible').click();
+    cy.contains('button', '流程表').click();
+    // 畫面一捲動選單就會關，所以先捲到定位、點進儲存格，再原地按右鍵
+    cy.editorField('purpose').find('td').eq(0).scrollIntoView({ offset: { top: -300, left: 0 } }).click({ scrollBehavior: false });
+    tableTool('刪除表格').should('be.visible');
+    cy.editorField('purpose').find('td').eq(0).rightclick({ scrollBehavior: false });
+    cy.contains('button', '刪除目前列').should('be.visible');
+    cy.get('button').should(($buttons) => {
+      const shown = $buttons.toArray().filter((el) =>
+        el.getClientRects().length > 0 && `${el.getAttribute('aria-label') ?? ''}${el.textContent}`.includes('刪除表格'));
+      expect(shown.length, '「刪除表格」按鈕數量').to.eq(1);
+    });
+    cy.dbDocsUntil<PlanDoc>('lessonPlans', (docs) => /帶領人/.test(planInDb(docs)?.purpose ?? ''),
+      { reason: '表格應該存進資料庫' });
+    // 還沒存完就離開會跳出確認視窗，卡住收尾
+    cy.contains('已儲存至雲端').should('be.visible');
+  });
 });

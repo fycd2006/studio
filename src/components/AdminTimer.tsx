@@ -17,7 +17,6 @@ import {
   Delete,
   ChevronLeft,
   ChevronRight,
-  Megaphone,
   Calendar,
 } from "lucide-react";
 import {
@@ -67,16 +66,6 @@ const QUICK_PRESETS = [
   { label: "15 分", seconds: 900 },
   { label: "40 分", seconds: 2400 },
 ] as const;
-
-const BROADCAST_PRESETS = [
-  { label: "進行二收", text: "請全體工作人員與小隊，現在至大禮堂集合進行二次驗收！" },
-  { label: "準備進關", text: "本輪關卡時間即將結束，請各位值星、關主與小隊準備進下一關！" },
-  { label: "用餐廣播", text: "用餐時間已到，請大廚組與各組小隊依序至餐廳洗手用餐！" },
-  { label: "雨備啟動", text: "因目前雨勢較大，本活動即刻啟動雨天備案，請移至室內教室！" },
-] as const;
-
-/** 會影響全營隊畫面、按錯救不回來的動作，先問一次。 */
-type ConfirmAction = { type: "reset" } | { type: "broadcast"; label: string; text: string };
 
 const KEYPAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0"] as const;
 
@@ -390,11 +379,8 @@ export function AdminTimer({
   const { offsetMs, lastSyncedAt, syncError } = useServerTime();
 
   const [now, setNow] = useState<Date | null>(null);
-  const [broadcastInput, setBroadcastInput] = useState("");
   const [selectedTableId, setSelectedTableId] = useState("");
   const [isKeypadOpen, setIsKeypadOpen] = useState(false);
-  // 開關和內容分開存：視窗收合的動畫期間，文字才不會先變掉
-  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [keypadDigits, setKeypadDigits] = useState("000000");
   const [isSaverMode, setIsSaverMode] = useState(false);
@@ -413,7 +399,6 @@ export function AdminTimer({
   const audioUnlocked = readiness === "ready";
 
   const activeCamp = camps.find((c) => c.id === activeCampId);
-  const currentBroadcastText = activeCamp?.broadcastText || "";
   const dayTables = tables.filter((table) => (table.day || "Day 1") === selectedDay);
   const activeTable = dayTables.find((table) => table.id === selectedTableId) || dayTables[0];
   const totalRounds = activeTable?.rounds.length ?? 0;
@@ -580,15 +565,6 @@ export function AdminTimer({
     toggleSaverMode(true);
   }, [autoEnterSaverMode, isSaverMode, toggleSaverMode]);
 
-  const handlePublishBroadcast = (text: string) => {
-    if (!activeCampId || !onUpdateCamp) return;
-    onUpdateCamp(activeCampId, {
-      broadcastText: text.trim(),
-      broadcastTime: Date.now(),
-    });
-    toast({ title: text.trim() ? "已成功發布值星公告" : "已清除當前值星公告" });
-  };
-
   const handleUpdateRound = (index: number) => {
     if (!activeCampId || !onUpdateCamp || !activeTable || !activeTable.rounds.length) return;
     const nextIndex = Math.max(0, Math.min(index, activeTable.rounds.length - 1));
@@ -639,20 +615,10 @@ export function AdminTimer({
     }
   };
 
-  const askConfirm = (action: ConfirmAction) => {
-    setConfirmAction(action);
-    setIsConfirmOpen(true);
-  };
-
-  const runConfirmedAction = () => {
+  const confirmReset = () => {
     setIsConfirmOpen(false);
-    if (isLocked || !confirmAction) return;
-    if (confirmAction.type === "reset") {
-      void resetTimer();
-      return;
-    }
-    setBroadcastInput(confirmAction.text);
-    handlePublishBroadcast(confirmAction.text);
+    if (isLocked) return;
+    void resetTimer();
   };
 
   const handleAddMinute = async () => {
@@ -924,66 +890,6 @@ export function AdminTimer({
     </TonalCard>
   );
 
-  const renderBroadcastCard = () => (
-    <TonalCard className="p-5 sm:p-6 flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[15px] font-medium text-foreground">值星廣播</h3>
-        {currentBroadcastText && (
-          <button
-            type="button"
-            onClick={() => {
-              handlePublishBroadcast("");
-              setBroadcastInput("");
-            }}
-            className="text-xs font-medium text-tonal-primary hover:opacity-80 px-2 h-7 rounded-full transition-opacity cursor-pointer"
-          >
-            清除公告
-          </button>
-        )}
-      </div>
-
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={broadcastInput}
-          onChange={(e) => setBroadcastInput(e.target.value)}
-          placeholder="輸入即時公告文字，發布後同步至全站"
-          className="h-11 flex-1 min-w-0 rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-        />
-        <TonalPillButton
-          variant="primary"
-          size="md"
-          disabled={!broadcastInput.trim()}
-          onClick={() => handlePublishBroadcast(broadcastInput)}
-          className="h-11 px-5 shrink-0"
-        >
-          發布
-        </TonalPillButton>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {BROADCAST_PRESETS.map((preset) => (
-          <TonalPillButton
-            key={preset.label}
-            variant="tonal"
-            size="sm"
-            title={preset.text}
-            onClick={() => askConfirm({ type: "broadcast", ...preset })}
-          >
-            {preset.label}
-          </TonalPillButton>
-        ))}
-      </div>
-
-      {currentBroadcastText && (
-        <div className="rounded-2xl bg-tonal-primary-soft text-tonal-on-primary-soft px-4 py-2.5 text-[13px] flex items-start gap-2.5">
-          <Megaphone className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span className="leading-relaxed min-w-0 break-words">{currentBroadcastText}</span>
-        </div>
-      )}
-    </TonalCard>
-  );
-
   const openKeypad = () => {
     setKeypadDigits(secondsToKeypad(timer.duration));
     setIsKeypadOpen(true);
@@ -1226,7 +1132,7 @@ export function AdminTimer({
                   data-testid="timer-reset"
                   aria-label="重設時間"
                   title="重設時間"
-                  onClick={() => askConfirm({ type: "reset" })}
+                  onClick={() => setIsConfirmOpen(true)}
                   className={cn(
                     "mt-4 h-10 w-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 active:scale-[0.94] motion-reduce:transition-none",
                     isFinished
@@ -1294,7 +1200,7 @@ export function AdminTimer({
           )}
         </TonalCard>
 
-        {/* Desktop Right Pane: Keypad Panel (when open) or Round + Broadcast Cards */}
+        {/* Desktop Right Pane: Keypad Panel (when open) or Round Card */}
         <div className="min-w-0 flex flex-col gap-5">
           {!isLocked && isKeypadOpen && (
             <m.div
@@ -1336,18 +1242,12 @@ export function AdminTimer({
 
           {/* Admin unlocked controls when keypad is closed on desktop (and always rendered on mobile) */}
           {!isLocked && !isKeypadOpen && (
-            <div data-testid="timer-broadcast-console" className="flex flex-col gap-5">
-              {renderRoundCard()}
-              {renderBroadcastCard()}
-            </div>
+            <div data-testid="timer-round-console">{renderRoundCard()}</div>
           )}
 
-          {/* Keep mobile round + broadcast visible even if keypad sheet is open */}
+          {/* Keep mobile round card visible even if keypad sheet is open */}
           {!isLocked && isKeypadOpen && (
-            <div className="flex flex-col gap-5 md:hidden">
-              {renderRoundCard()}
-              {renderBroadcastCard()}
-            </div>
+            <div className="md:hidden">{renderRoundCard()}</div>
           )}
         </div>
       </div>
@@ -1377,21 +1277,12 @@ export function AdminTimer({
       <ResponsiveSheetDialog
         open={isConfirmOpen && !isLocked}
         onOpenChange={setIsConfirmOpen}
-        title={confirmAction?.type === "broadcast" ? `發布「${confirmAction.label}」？` : "重設計時器？"}
+        title="重設計時器？"
       >
         <div className="space-y-4">
-          {confirmAction?.type === "broadcast" ? (
-            <>
-              <p className="rounded-2xl bg-surface-container-high px-4 py-3 text-sm text-foreground">
-                {confirmAction.text}
-              </p>
-              <p className="text-[13px] text-muted-foreground">發布後，全營隊的畫面會立刻顯示這則公告。</p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              目前剩餘 {formatTime(timer.remaining)}。重設後會回到 {formatTime(timer.duration)}，所有人的畫面會一起更新。
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            目前剩餘 {formatTime(timer.remaining)}。重設後會回到 {formatTime(timer.duration)}，所有人的畫面會一起更新。
+          </p>
           <div className="grid grid-cols-2 gap-2">
             <TonalPillButton
               variant="tonal"
@@ -1403,10 +1294,10 @@ export function AdminTimer({
             <TonalPillButton
               variant="primary"
               className="h-11"
-              data-testid={confirmAction?.type === "broadcast" ? "broadcast-preset-confirm" : "timer-reset-confirm"}
-              onClick={runConfirmedAction}
+              data-testid="timer-reset-confirm"
+              onClick={confirmReset}
             >
-              {confirmAction?.type === "broadcast" ? "確認發布" : "確認重設"}
+              確認重設
             </TonalPillButton>
           </div>
         </div>

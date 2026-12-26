@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
-import { useOverlayScrim, useBottomSurfaceChrome } from "@/lib/theme-color";
+import { useOverlayScrim } from "@/lib/theme-color";
 
 /* ── 1. PageHeader — 全站統一單行頁首（無 eyebrow、無 //、無外框） ── */
 
@@ -226,7 +226,6 @@ export interface BottomSheetProps {
   ariaLabel: string;
   children: React.ReactNode;
   className?: string;
-  surfaceColors?: { light: string; dark: string };
 }
 
 const DRAG_CLOSE_DISTANCE_PX = 72;
@@ -241,19 +240,14 @@ export function BottomSheet({
   ariaLabel,
   children,
   className,
-  surfaceColors,
 }: BottomSheetProps) {
   const isMobile = useIsMobile();
   const [mounted, setMounted] = React.useState(false);
   const [isDragging, setIsDragging] = React.useState(false);
 
-  useOverlayScrim(open && isMobile, 0.45);
-  useBottomSurfaceChrome(
-    open && isMobile,
-    surfaceColors?.light ?? "#FFFFFF",
-    surfaceColors?.dark ?? "#161B1E",
-  );
   const sheetRef = React.useRef<HTMLDivElement>(null);
+  // 抽屜要等 mounted 才在畫面上，早一步讀不到它的底色
+  useOverlayScrim(open && isMobile && mounted, 0.45, sheetRef);
   const scrimRef = React.useRef<HTMLDivElement>(null);
   const dragRef = React.useRef<{
     pointerId: number;

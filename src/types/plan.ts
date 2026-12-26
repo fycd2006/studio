@@ -56,8 +56,6 @@ export interface Camp {
   campItems?: CampItem[];
   activeDay?: string;
   activeRoundIndex?: number;
-  broadcastText?: string;
-  broadcastTime?: number;
 }
 
 export interface Station {

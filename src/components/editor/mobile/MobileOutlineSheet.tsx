@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import { X } from "lucide-react";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
+import { useOverlayScrim } from "@/lib/theme-color";
 import { cn } from "@/lib/utils";
 
 export interface OutlineItem {
@@ -31,6 +32,8 @@ export function MobileOutlineSheet({
   onClose,
 }: MobileOutlineSheetProps) {
   const { keyboardOffset, height: viewportHeight } = useVisualViewport();
+  const sheetRef = useRef<HTMLElement>(null);
+  useOverlayScrim(open, 0.25, sheetRef);
   if (!open) return null;
 
   const doneCount = items.filter((item) => item.done).length;
@@ -44,6 +47,7 @@ export function MobileOutlineSheet({
         className="fixed inset-0 z-40 bg-black/25 md:hidden"
       />
       <section
+        ref={sheetRef}
         data-mobile-sheet-open="true"
         data-testid="mobile-outline-sheet"
         aria-label="章節大綱"

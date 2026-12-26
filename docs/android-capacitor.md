@@ -6,7 +6,7 @@
 
 | 能力 | 實作位置 | 說明 |
 |---|---|---|
-| 頂部狀態列＋底部系統手勢列即時同色 | `android/app/src/main/java/tw/edu/ntut/cdcamp/SystemChromePlugin.java` + `src/lib/theme-color.ts` | 切換淺／深主題、開啟抽屜／彈窗變暗、計時省電模式（OLED／日光）時，頂底系統列與圖示反白毫秒級同步，不再出現異色底條 |
+| 頂部狀態列＋底部系統手勢列即時同色 | `android/app/src/main/java/tw/edu/ntut/cdcamp/SystemChromePlugin.java` + `src/lib/theme-color.ts` | 切換淺／深主題、開啟抽屜／彈窗變暗、計時省電模式（OLED／日光）時，頂底系統列與圖示反白毫秒級同步，不再出現異色底條。底部面板打開時，頂部跟著遮罩變暗，底部手勢列改用面板的顏色（舊版 APK 不支援上下分色，需重新打包安裝） |
 | 外層鎖定不縮放、內層表格可縮放 | `android/app/src/main/java/tw/edu/ntut/cdcamp/MainActivity.java` + `src/components/ui/PinchZoomContainer.tsx` | 停用外層 WebView 縮放，僅保留表格與藍圖畫布的內層兩指縮放 |
 | Android 原生 Google 登入 | `@capacitor-firebase/authentication` + `src/lib/capacitor-bridge.ts` | 避開 Google 封鎖 WebView `signInWithPopup`（403 `disallowed_useragent`） |
 | 原生觸覺回饋與實體返回鍵 | `@capacitor/haptics` + `@capacitor/app` | 依序返回站內瀏覽歷程，最底層才退至背景 |

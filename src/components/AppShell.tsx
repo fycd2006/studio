@@ -5,9 +5,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { usePlanNavigation } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
 import { usePathname } from "next/navigation";
-import { Megaphone, Pause, Play, RefreshCw, Sparkles, X } from "lucide-react";
+import { RefreshCw, Sparkles, X } from "lucide-react";
 import { AnimatePresence, m, useReducedMotion } from "framer-motion";
-import { M3_SPRING_FAST_SPATIAL } from "@/lib/m3-motion";
 import { useToast } from "@/hooks/use-toast";
 import { TransparentNavbar } from "@/components/TransparentNavbar";
 import { TimerAlarmHost } from "@/components/TimerAlarmHost";
@@ -15,6 +14,7 @@ import { InAppBrowserBanner, ExternalBrowserRedirector } from "@/components/InAp
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import { useTranslation } from "@/lib/i18n-context";
 import { cn } from "@/lib/utils";
+import { accessibleCamps } from "@/lib/camp-access";
 import { dismissSplash } from "@/lib/splash";
 import { LogoLoader } from "@/components/LogoLoader";
 
@@ -80,38 +80,6 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   const [isUpdateDismissed, setIsUpdateDismissed] = React.useState(false);
   const [isReloading, setIsReloading] = React.useState(false);
 
-  // V2 Broadcast System States
-  const activeCamp = planData.camps.find(c => c.id === planData.activeCampId);
-  const broadcastText = activeCamp?.broadcastText || "";
-  const broadcastTime = activeCamp?.broadcastTime || 0;
-  const [isBroadcastDismissed, setIsBroadcastDismissed] = React.useState(true);
-  const [isBroadcastPaused, setIsBroadcastPaused] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!broadcastText) {
-      setIsBroadcastDismissed(true);
-      return;
-    }
-    try {
-      const key = `dismissed_broadcast_${planData.activeCampId}_${broadcastTime}`;
-      const dismissed = localStorage.getItem(key);
-      setIsBroadcastDismissed(dismissed === "1");
-    } catch {
-      setIsBroadcastDismissed(false);
-    }
-  }, [broadcastText, broadcastTime, planData.activeCampId]);
-
-  const handleDismissBroadcast = () => {
-    setIsBroadcastDismissed(true);
-    try {
-      const key = `dismissed_broadcast_${planData.activeCampId}_${broadcastTime}`;
-      localStorage.setItem(key, "1");
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const showBroadcast = !!(broadcastText && !isBroadcastDismissed);
   const isPlanDetailRoute = /^\/plans\/[^/]+$/.test(pathname);
 
   const handleApplyUpdate = () => {
@@ -166,7 +134,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
     if (!activeCamp?.isLocked) return;
     toast({
       title: t('PROJECT_LOCKED_TITLE'),
-      description: t('PROJECT_LOCKED_SWITCHED_DESC'),
+      description: t(accessibleCamps(planData.camps, role).length ? 'PROJECT_LOCKED_SWITCHED_DESC' : 'NO_ACCESSIBLE_PROJECTS_DESC'),
       variant: "destructive"
     });
   }, [role, planData.activeCampId, planData.camps, isAuthLoading, toast, t]);
@@ -263,67 +231,6 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       {/* Fluid Glass Minimalist Top Header & Floating Bottom Capsule Nav */}
       <TransparentNavbar groups={planData.groups} />
 
-      {/* V2 Live Broadcast Marquee Banner */}
-      <AnimatePresence>
-        {showBroadcast && (
-          <m.div
-            key="broadcast-banner"
-            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
-            transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
-            role="region"
-            aria-label="值星公告"
-            className="fixed top-14 inset-x-0 z-[69] flex h-11 items-center bg-gradient-to-r from-orange-900 via-orange-800 to-orange-900 text-white shadow-md select-none"
-          >
-            {!prefersReducedMotion && (
-              <m.span
-                key={`broadcast-ring-${broadcastTime}-${broadcastText}`}
-                aria-hidden="true"
-                initial={{ opacity: 0.9 }}
-                animate={{ opacity: 0 }}
-                transition={{ duration: 0.85, ease: "easeOut" }}
-                className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-orange-300/80"
-              />
-            )}
-            <div className="relative flex h-full flex-1 items-center overflow-hidden">
-              <div
-                className="animate-marquee px-3 text-xs font-semibold motion-reduce:animate-none"
-                style={isBroadcastPaused ? { animationPlayState: "paused" } : undefined}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Megaphone className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>【值星公告】 {broadcastText}</span>
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsBroadcastPaused((prev) => !prev)}
-              aria-label={isBroadcastPaused ? "繼續播放公告" : "暫停播放公告"}
-              aria-pressed={isBroadcastPaused}
-              title={isBroadcastPaused ? "繼續播放公告" : "暫停播放公告"}
-              className="flex h-11 w-11 shrink-0 items-center justify-center transition-colors hover:bg-black/15 active:bg-black/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
-            >
-              {isBroadcastPaused ? (
-                <Play className="h-4 w-4 text-white" aria-hidden="true" />
-              ) : (
-                <Pause className="h-4 w-4 text-white" aria-hidden="true" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleDismissBroadcast}
-              aria-label="關閉公告"
-              title="關閉公告"
-              className="flex h-11 w-11 shrink-0 items-center justify-center transition-colors hover:bg-black/15 active:bg-black/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
-            >
-              <X className="h-4 w-4 text-white" aria-hidden="true" />
-            </button>
-          </m.div>
-        )}
-      </AnimatePresence>
-
       <AnimatePresence>
         {hasVersionUpdate && !isUpdateDismissed && (
           <m.div
@@ -334,7 +241,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
             role="status"
             aria-live="polite"
             className="pointer-events-none fixed inset-x-3 z-[70] sm:inset-x-6"
-            style={{ top: showBroadcast ? "108px" : "68px" }}
+            style={{ top: "68px" }}
           >
             <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded-[24px] border border-orange-500/25 bg-[#FAF8F5]/95 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)] backdrop-blur-xl dark:bg-[#161B1E]/95 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] sm:px-4 sm:py-3">
               <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/[0.12] text-orange-600 dark:text-orange-400">
@@ -385,7 +292,6 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Area — pb-28 on desktop / non-editor mobile for Fluid Glass bottom dock clearance */}
       <main
-        style={{ paddingTop: showBroadcast ? "44px" : "0px" }}
         className={cn(
           "flex-1 min-w-0 w-full overflow-x-clip relative",
           isPlanDetailRoute ? "pb-0" : "pb-28",

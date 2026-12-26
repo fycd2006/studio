@@ -13,6 +13,8 @@ export interface PinchZoomContainerProps {
   maxScale?: number;
   className?: string;
   headerLeft?: React.ReactNode;
+  /** 縮放按鈕那一列的樣式，例如電腦版放得下整張表時不用顯示 */
+  controlsClassName?: string;
   isEn?: boolean;
 }
 
@@ -45,6 +47,7 @@ export function PinchZoomContainer({
   maxScale = 1.8,
   className,
   headerLeft,
+  controlsClassName,
   isEn = false,
 }: PinchZoomContainerProps) {
   const internalScrollRef = useRef<HTMLDivElement>(null);
@@ -162,7 +165,7 @@ export function PinchZoomContainer({
   return (
     <div data-zoomable-container="true" className="relative">
       {/* Compact zoom bar + optional swipe cue */}
-      <div className="print:hidden flex items-center justify-between gap-2 px-1 pb-1.5">
+      <div className={cn("no-print print:hidden flex items-center justify-between gap-2 px-1 pb-1.5", controlsClassName)}>
         <div className="min-w-0 flex-1">{headerLeft}</div>
         <div
           className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-surface-container/90 p-0.5 ring-1 ring-foreground/[0.06] dark:bg-surface-container-high/90 dark:ring-white/[0.08]"

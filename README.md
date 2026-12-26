@@ -1,6 +1,6 @@
 # NTUT CD Camp — Volunteer Studio (北科崇德青年志工營隊教案工作台)
 
-一套專為營隊設計的現代化全功能教案編輯、排程調度與活動管理工作台。支援即時協作、版本歷史比對、Google Docs 風格吸頂排版、手機端鍵盤避讓置底工具列、自動輪站調度演算法，以及 PDF / Word 完整匯出功能。
+一套專為營隊設計的現代化全功能教案編輯、排程調度與活動管理工作台。支援即時協作、版本歷史比對、Google Docs 風格吸頂排版、手機端鍵盤避讓置底工具列、自動輪站調度演算法、道具採買清點，以及 PDF / Word 完整匯出功能。手機可用瀏覽器或 Android App 開啟。
 
 ---
 
@@ -9,10 +9,11 @@
 - **框架**：[Next.js 15 (App Router)](https://nextjs.org/) + [React 19](https://react.dev/)
 - **語言**：[TypeScript](https://www.typescriptlang.org/)
 - **樣式與元件**：[Tailwind CSS](https://tailwindcss.com/) + [Radix UI](https://www.radix-ui.com/) + Lucide Icons
-- **後端與資料庫**：[Firebase 11](https://firebase.google.com/) (Firestore、Authentication、Storage)
+- **後端與資料庫**：[Firebase 11](https://firebase.google.com/) (Firestore、Authentication)
 - **動畫與互動**：[Framer Motion](https://www.framer.com/motion/) + [@hello-pangea/dnd](https://github.com/hello-pangea/dnd)
-- **編輯器與畫布**：客製化 O2RichEditor + [Fabric.js](http://fabricjs.com/) 手繪藍圖
-- **匯出工具**：`docx`、`xlsx`、`file-saver`
+- **編輯器與畫布**：以 [Tiptap](https://tiptap.dev/) 製作的 O2RichEditor + [Fabric.js](http://fabricjs.com/) 手繪藍圖
+- **匯出工具**：`docx`、`pdfkit`、`xlsx`、`file-saver`
+- **Android App**：[Capacitor 7](https://capacitorjs.com/) 外殼，開啟時載入線上站
 
 ---
 
@@ -50,10 +51,11 @@ npm run dev
 | `npm run build` | 執行 Next.js 生產環境打包編譯 |
 | `npm run start` | 啟動生產打包後之伺服器 |
 | `npm run lint` | 執行 ESLint 程式碼檢查 |
-| `npm run verify` | **發 PR 前必跑**：型別、Lint、單元測試、文件路徑、版本一致性一次跑完，和 CI 是同一支 |
+| `npm run verify` | **發 PR 前必跑**：型別、Lint、單元測試、文件路徑、版本一致性、設計規範一次跑完，和 CI 是同一支 |
 | `npm run typecheck` | 只跑型別檢查（主專案 + cypress 兩份 tsconfig） |
 | `npm run test:unit` | 只跑單元測試（`tests/unit/`，不到兩秒） |
 | `npm run check:docs` | 檢查文件提到的檔案、指令與連結是否還存在 |
+| `npm run check:design` | 檢查樣式有沒有違反設計規範（見 [DESIGN.md](DESIGN.md)） |
 | `npm run e2e` | 跑 Cypress E2E（自動起 Firebase emulator 與專用 dev server；Windows 請在 Git Bash 執行） |
 | `npm run e2e:open` | 同上，但開 Cypress GUI |
 | `npm run release -- <major\|minor\|patch> <notes.json>` | 準備版本號與更新日誌 |
@@ -109,25 +111,33 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
 │   │   ├── plans/                # 教案列表與分類頁面
 │   │   │   ├── page.tsx          # 教案總覽清單
 │   │   │   └── [id]/page.tsx     # 單一教案編輯頁面
-│   │   ├── admin/                # 後台管理 (人員審核、營隊物品、分組設定)
+│   │   ├── admin/                # 行政中心 (計時、輪站表、道具總覽)
 │   │   ├── api/                  # 後端 API Routes
-│   │   └── auth/ / login/        # 登入與身分驗證
+│   │   ├── settings/             # 個人帳號與營隊專案設定
+│   │   └── login/                # 登入與身分驗證
 │   ├── components/               # 核心 UI 與業務元件
 │   │   ├── PlanEditor.tsx        # 核心教案編輯器 (Google Docs 樣式)
 │   │   ├── MarkdownToolbar.tsx   # 富文本格式工具列 (字型、樣式、顏色、清單、表格)
 │   │   ├── O2RichEditor.tsx      # 雙向綁定富文本輸入框
 │   │   ├── TransparentNavbar.tsx # 全站透明動態導覽列 (支援手機底導與教案自動避讓)
-│   │   ├── PropsTable.tsx        # 道具清單管理表格
+│   │   ├── RollingNumber.tsx     # 首頁倒數的滾動數字
+│   │   ├── PropsBoard.tsx        # 行政中心的道具總覽
+│   │   ├── PropsTable.tsx        # 單一教案內的道具表
+│   │   ├── ui/ReflowZoom.tsx     # 兩指縮放並重新排版（道具總覽用）
+│   │   ├── ui/PinchZoomContainer.tsx # 兩指縮放、可拖曳檢視（表格與畫布用）
 │   │   ├── FabricCanvas.tsx      # 手繪視覺藍圖畫布
 │   │   └── VersionHistorySidebar.tsx # 歷史版本抽屜
 │   ├── lib/                      # 核心業務邏輯與演算法
 │   │   ├── plans-context.tsx     # 全域教案狀態機 (Firestore 即時監聽、CRUD、版本比對)
 │   │   ├── rotation-scheduler.ts # 跑關輪站調度排程演算法
+│   │   ├── theme-color.ts        # 手機頂部與底部系統列的顏色
 │   │   ├── export-utils.ts       # PDF 與 Word (.docx) 匯出模組
 │   │   └── utils.ts              # 工具函式與樣式合併 (cn, Tailwind)
 │   ├── types/                    # TypeScript 型別宣告 (plan.ts 等)
 │   └── hooks/                    # 自訂 React Hooks (usePresence, useToast 等)
+├── android/                      # Android App 外殼 (Capacitor)
 ├── docs/                         # 技術文檔與規格書
+│   ├── android-capacitor.md      # APK 建置、簽章與原生功能
 │   ├── image-processing/         # OpenCV 藝術風格圖片處理引擎文件
 │   └── archive/                  # 歷史規劃與重構記錄
 ├── firestore.rules               # Firestore 資料庫安全性讀寫規則
@@ -162,9 +172,21 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
 - **檔案**：`src/lib/rotation-scheduler.ts`
 - **職責**：營隊關卡與小隊動線自動排程，支援防撞站、時段分派、小隊分組負載平衡。輪數會自動排到每隊走完每一關（例如 8 隊 3 關排 4 輪，4 隊 6 關排 6 輪）。
 
-### 4. 權限與後台系統 (Admin)
-- **檔案**：`src/app/admin/page.tsx`
-- **職責**：帳號身分白名單管理（Admin / Volunteer 權限切換）、活動物品總表與分組自訂。
+### 4. 行政中心 (Admin)
+- **檔案**：`src/app/admin/page.tsx`、`src/components/AdminSection.tsx`、`src/components/PropsBoard.tsx`
+- **職責**：活動計時、輪站表與道具總覽三個分頁。
+- **道具總覽**：
+  - 「活動道具」、「教學道具」用來採買清點（社團已有／待購買），解鎖後可直接編輯；「全營期道具」是核對用的總表，只能勾選。
+  - 手機用兩指縮放，內容會依寬度重新排版，不需要左右滑；縮放後右下角會出現縮小、還原、放大按鈕。
+
+### 5. 首頁倒數
+- **檔案**：`src/app/page.tsx`、`src/components/RollingNumber.tsx`
+- **職責**：依營期設定顯示剩餘天數或營期第幾天。跨過午夜、或從背景切回來時會自動更新，數字以滾動動畫呈現；裝置開啟「減少動態效果」時直接換成新數字。
+
+### 6. 手機系統列與 Android App
+- **檔案**：`src/lib/theme-color.ts`、`src/lib/capacitor-bridge.ts`、`android/`
+- **職責**：讓手機頂部狀態列與底部手勢列跟畫面同色。底部面板打開時，頂部跟著遮罩變暗，底部維持面板的顏色。
+- 網站部署後 App 會直接載入新版；只有改到 `android/` 的原生程式才需要重新打包並安裝 APK，步驟見 [docs/android-capacitor.md](docs/android-capacitor.md)。
 
 ---
 
@@ -184,7 +206,7 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
      - `refactor(auth): simplify role verification hook`
 3. **提交 PR 前自我檢查**：
    ```bash
-   npm run verify     # 型別、Lint、單元測試、文件路徑、版本一致性
+   npm run verify     # 型別、Lint、單元測試、文件路徑、版本一致性、設計規範
    npm run build      # 確認打包建置無報錯
    ```
    - PR 會自動跑 `verify` 與 E2E。E2E 目前只呈現結果、不擋合併，紅了可以在該次執行下載截圖與錄影。

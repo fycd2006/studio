@@ -11,6 +11,7 @@ import { AdminTimer } from "@/components/AdminTimer";
 import { StationRotationView } from "@/components/StationRotationView";
 import { stationAssignees } from "@/lib/rotation-personnel";
 import { TeamRotationView } from "@/components/TeamRotationView";
+import { CAMP_DAYS, defaultCampDay, localDate, readPickedDay } from "@/lib/camp-day";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
@@ -19,6 +20,7 @@ import dynamic from "next/dynamic";
 import { GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { PropsConfirmList, PropsPurchaseList } from "@/components/PropsBoard";
+import { ReflowZoom } from "@/components/ui/ReflowZoom";
 
 const SmartRotationWizardModal = dynamic(
   () => import("@/components/SmartRotationWizardModal").then(mod => ({ default: mod.SmartRotationWizardModal })),
@@ -148,29 +150,52 @@ export function AdminSection({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const shouldAutoEnterSaver = searchParams.get('saver') === '1';
-  const [selectedDay, setSelectedDay] = useState<string>("Day 1");
-  const dayOptions = useMemo(() => ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5"], []);
+  const dayOptions = CAMP_DAYS;
+  // 定下來的日期只在同一營隊、同一天有效；隔天切回來會重新算成當天
+  const [settledDay, setSettledDay] = useState<{ campId: string; on: string; day: string } | null>(null);
+  const [today, setToday] = useState(() => localDate());
+  useEffect(() => {
+    const refresh = () => setToday(localDate());
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, []);
+  const campForDay = camps.find((camp) => camp.id === activeCampId);
+  const campTables = tables.filter((table) => table.campId === activeCampId);
+  const daysWithTables = dayOptions.filter((day) => campTables.some((table) => (table.day || "Day 1") === day));
+  const selectedDay =
+    settledDay && settledDay.campId === activeCampId && settledDay.on === today
+      ? settledDay.day
+      : defaultCampDay({ today, start: campForDay?.campStartDate, end: campForDay?.campEndDate, daysWithTables });
+  const tablesReady = campTables.length > 0;
 
   useEffect(() => {
     if (!activeCampId) return;
     try {
-      const saved = window.localStorage.getItem(`admin-selected-day:${activeCampId}`);
-      if (saved && dayOptions.includes(saved)) {
-        setSelectedDay(saved);
-      } else {
-        setSelectedDay("Day 1");
-      }
+      const picked = readPickedDay(window.localStorage.getItem(`admin-selected-day:${activeCampId}`), today);
+      if (picked) setSettledDay({ campId: activeCampId, on: today, day: picked });
     } catch {
-      setSelectedDay("Day 1");
+      // 讀不到就用預設日期
     }
-  }, [activeCampId, dayOptions]);
+  }, [activeCampId, today]);
+
+  // 表載入後就定住，之後刪掉或新增表不會自己跳到別天
+  useEffect(() => {
+    if (!activeCampId || !tablesReady) return;
+    setSettledDay((current) =>
+      current?.campId === activeCampId && current.on === today
+        ? current
+        : { campId: activeCampId, on: today, day: selectedDay },
+    );
+  }, [activeCampId, tablesReady, today, selectedDay]);
 
   const handleSelectDay = useCallback((day: string) => {
-    setSelectedDay(day);
     setSelectedTableId(null);
     if (!activeCampId) return;
+    const on = localDate();
+    setToday(on);
+    setSettledDay({ campId: activeCampId, on, day });
     try {
-      window.localStorage.setItem(`admin-selected-day:${activeCampId}`, day);
+      window.localStorage.setItem(`admin-selected-day:${activeCampId}`, JSON.stringify({ day, on }));
     } catch {
       // Ignore storage quota/privacy mode failures
     }
@@ -928,14 +953,14 @@ export function AdminSection({
                   </div>
                 )}
 
-                {view === "station" ? (
+                {activeTable && view === "station" ? (
                   <StationRotationView
                     key={teamPreferenceKey}
                     tables={activeTables}
                     plans={plans}
                     initialRoundIndex={initialRoundIndex}
                   />
-                ) : view === "team" ? (
+                ) : activeTable && view === "team" ? (
                   <TeamRotationView
                     key={teamPreferenceKey}
                     tables={activeTables}
@@ -968,13 +993,33 @@ export function AdminSection({
                   />
                 ) : (
                   <TonalCard className="mx-auto w-full max-w-md px-6 py-14 text-center space-y-4">
-                    <h2 className="text-lg font-medium text-foreground">{selectedDay} 尚未建立闖關表</h2>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {!tableReadOnly
-                        ? "使用智能排關一鍵產生無衝突賽程，或建立空白表手動調整。"
-                        : "目前尚無輪替表資料。"}
-                    </p>
-                    {!tableReadOnly && (
+                    <h2 className="text-lg font-medium text-foreground">
+                      {isEn ? `No rotation table for ${selectedDay}` : `${selectedDay} 沒有闖關表`}
+                    </h2>
+                    {daysWithTables.length > 0 ? (
+                      <div className="space-y-2.5">
+                        <p className="text-sm text-muted-foreground">{isEn ? "Days with a table" : "這幾天有表"}</p>
+                        <div data-testid="rotation-days-with-tables" className="flex flex-wrap justify-center gap-2">
+                          {daysWithTables.map((day) => (
+                            <TonalPillButton
+                              key={day}
+                              variant="tonal"
+                              className="h-11 px-5 tabular-nums"
+                              onClick={() => handleSelectDay(day)}
+                            >
+                              {day}
+                            </TonalPillButton>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground leading-relaxed">
+                        {!tableReadOnly && view === "full"
+                          ? "使用智能排關一鍵產生無衝突賽程，或建立空白表手動調整。"
+                          : (isEn ? "The activity team hasn't published a schedule yet." : "活動組還沒有發布排程。")}
+                      </p>
+                    )}
+                    {!tableReadOnly && view === "full" && (
                       <div className="flex items-center justify-center gap-2 pt-1">
                         <TonalPillButton
                           variant="primary"
@@ -999,11 +1044,11 @@ export function AdminSection({
               </TabsContent>
 
               <TabsContent value="props" className="m-0 data-[state=active]:flex flex-col flex-1 min-h-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] route-enter">
-                <div className="w-full flex-1 flex flex-col">
+                <ReflowZoom className="w-full flex-1 flex flex-col" isEn={isEn}>
                   {activePropsTab === 'activity' && renderPurchaseList("activity", activityGroups)}
                   {activePropsTab === 'teaching' && renderPurchaseList("teaching", teachingGroups)}
                   {activePropsTab === 'all-props' && renderConfirmList()}
-                </div>
+                </ReflowZoom>
               </TabsContent>
             </div>
           </Tabs>

@@ -19,12 +19,6 @@
       padding: 2rem;
       text-align: center;
     }
-    @media (prefers-color-scheme: dark) {
-      body { background: #020617; color: #f1f5f9; }
-      .card { background: rgba(30, 41, 59, 0.8); border-color: rgba(51, 65, 85, 0.5); }
-      .retry-btn { background: #f48c25; color: #020617; }
-      .retry-btn:hover { background: #fba94c; }
-    }
     .card {
       max-width: 420px;
       width: 100%;
@@ -49,24 +43,31 @@
       margin-bottom: 0.75rem; letter-spacing: -0.02em;
     }
     p {
-      font-size: 0.875rem; color: #78716c;
+      font-size: 0.875rem; color: #57534e;
       line-height: 1.6; margin-bottom: 2rem;
     }
     .retry-btn {
       display: inline-flex; align-items: center; gap: 0.5rem;
-      padding: 0.75rem 2rem;
+      min-height: 44px; padding: 0.75rem 2rem;
       border: none; border-radius: 0.75rem;
-      background: #f48c25; color: white;
+      background: #c2410c; color: white;
       font-size: 0.875rem; font-weight: 700;
-      cursor: pointer; transition: all 0.2s;
+      cursor: pointer; transition: opacity 0.15s;
       letter-spacing: 0.05em; text-transform: uppercase;
     }
-    .retry-btn:hover { background: #e67e1a; transform: translateY(-1px); }
+    .retry-btn:hover { opacity: 0.9; }
     .retry-btn:active { transform: scale(0.97); }
     .brand {
-      margin-top: 2rem; font-size: 0.65rem;
-      color: #a8a29e; font-weight: 600;
+      margin-top: 2rem; font-size: 0.75rem;
+      color: #78716c; font-weight: 600;
       letter-spacing: 0.15em; text-transform: uppercase;
+    }
+    /* 要放在最後，前面的淺色規則才不會蓋回來 */
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1012; color: #f1f5f9; }
+      .card { background: #161b1e; border-color: rgba(255, 255, 255, 0.1); box-shadow: none; }
+      p, .brand { color: #a3aeb5; }
+      .retry-btn { background: #ffb58a; color: #421800; }
     }
   </style>
 </head>

@@ -451,7 +451,6 @@
   }
   .animate-float,
   .theme-toggle-spin,
-  .animate-marquee,
   .dark .glow-card:hover,
   .animate-pulse,
   .animate-bounce,
@@ -505,6 +504,10 @@
   main {
     padding: 0 !important;
     margin: 0 !important;
+  }
+  [data-reflow-zoom] {
+    --reflow-zoom: 1 !important;
+    zoom: 1 !important;
   }
   [data-pinch-zoom-sizer],
   [data-pinch-zoom-content] {
@@ -690,20 +693,6 @@
 }
 .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
-}
-
-/* Live Marquee Ticker Animation */
-.animate-marquee {
-  display: inline-block;
-  white-space: nowrap;
-  animation: marquee 25s linear infinite;
-}
-.animate-marquee:hover {
-  animation-play-state: paused;
-}
-@keyframes marquee {
-  0% { transform: translateX(50vw); }
-  100% { transform: translateX(-100%); }
 }
 
 /* ═══════════════════════════════════════════════

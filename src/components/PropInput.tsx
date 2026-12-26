@@ -45,6 +45,20 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
     if (!disabled) resize();
   }, [localValue, disabled, resize]);
 
+  // 縮放或轉向後欄寬會變，換行跟著變，高度要重算才不會切掉字
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (disabled || !el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [disabled, resize]);
+
   if (disabled) {
     return (
       <div data-testid={testId} className={cn(FIELD_CLASS, className)}>
