@@ -22,16 +22,55 @@ import { triggerHaptic } from "@/lib/m3-motion";
 import { useAuth } from "@/lib/auth-context";
 import { resolveAssigneeWithNickname, splitPersonnel, withPersonnelNames } from "@/lib/plan-personnel";
 
+export interface RotationWizardPreset {
+  dayId: string;
+  slotId: string;
+  day: string;
+  title: string;
+}
+
 interface SmartRotationWizardModalProps {
   isOpen: boolean;
   onClose: () => void;
   plans: LessonPlan[];
   tables: RotationTableData[];
   onGenerate: (
-    schedule: GeneratedSchedule,
+    schedule: GeneratedSchedule & { scheduleSlotId?: string },
     updatedPlans: Array<{ id: string; location: string; lead: string; assistant: string }>
   ) => Promise<boolean>;
   defaultDay?: string;
+  presetFromSlot?: RotationWizardPreset | null;
+}
+
+function matchBestCategory(
+  slotTitle: string,
+  categories: Array<{ id: string; name: string }>,
+): string | null {
+  const normalized = slotTitle.trim();
+  if (!normalized || categories.length === 0) return null;
+  const real = categories.filter((c) => c.id !== ALL);
+  if (real.length === 0) return null;
+
+  const exact = real.find((c) => c.name === normalized);
+  if (exact) return exact.id;
+
+  const contained = real.find((c) => normalized.includes(c.name) || c.name.includes(normalized));
+  if (contained) return contained.id;
+
+  const keywordGroups = [
+    ["科學闖關", "科學"],
+    ["科學實驗", "實驗"],
+    ["大地品格", "品格"],
+    ["大地遊戲", "大地", "遊戲"],
+    ["闖關"],
+  ];
+  for (const keywords of keywordGroups) {
+    if (keywords.some((kw) => normalized.includes(kw))) {
+      const hit = real.find((c) => keywords.some((kw) => c.name.includes(kw)));
+      if (hit) return hit.id;
+    }
+  }
+  return null;
 }
 
 type Step = 1 | 2 | 3;
@@ -65,6 +104,7 @@ export function SmartRotationWizardModal({
   tables,
   onGenerate,
   defaultDay = "Day 1",
+  presetFromSlot = null,
 }: SmartRotationWizardModalProps) {
   const { memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
 
@@ -82,24 +122,43 @@ export function SmartRotationWizardModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  const day = pickedDay ?? defaultDay;
-  const activityPlans = useMemo(() => plans.filter((plan) => plan.category === "activity"), [plans]);
+  const day = pickedDay ?? presetFromSlot?.day ?? defaultDay;
+  // 同時支援活動組與教學組教案（科學闖關／科學實驗／大地品格／大地遊戲）
   const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const plan of activityPlans) counts.set(categoryOf(plan), (counts.get(categoryOf(plan)) ?? 0) + 1);
-    const list = Array.from(counts, ([name, count]) => ({ id: name, name, count }));
-    return list.length > 1 ? [...list, { id: ALL, name: "全部活動", count: activityPlans.length }] : list;
-  }, [activityPlans]);
+    const map = new Map<string, { count: number; groups: Set<LessonPlan["category"]> }>();
+    for (const plan of plans) {
+      const name = categoryOf(plan);
+      const existing = map.get(name);
+      if (existing) {
+        existing.count++;
+        existing.groups.add(plan.category);
+      } else {
+        map.set(name, { count: 1, groups: new Set([plan.category]) });
+      }
+    }
+    const list = Array.from(map, ([name, info]) => ({
+      id: name,
+      name,
+      count: info.count,
+      groupLabel: info.groups.size > 1 ? "活動／教學" : info.groups.has("teaching") ? "教學" : "活動",
+    }));
+    return list.length > 1 ? [...list, { id: ALL, name: "全部活動", count: plans.length, groupLabel: "全部" }] : list;
+  }, [plans]);
 
+  const presetCategory = useMemo(
+    () => (presetFromSlot?.title ? matchBestCategory(presetFromSlot.title, categories) : null),
+    [presetFromSlot, categories],
+  );
   const category =
     pickedCategory
+    ?? presetCategory
     ?? categories.find((c) => c.id !== ALL && /闖關|遊戲/.test(c.name))?.id
     ?? categories[0]?.id
     ?? ALL;
 
   const categoryPlans = useMemo(
-    () => (category === ALL ? activityPlans : activityPlans.filter((plan) => categoryOf(plan) === category)),
-    [activityPlans, category],
+    () => (category === ALL ? plans : plans.filter((plan) => categoryOf(plan) === category)),
+    [plans, category],
   );
   const planIds = useMemo(() => categoryPlans.map((plan) => plan.id), [categoryPlans]);
   const previous = useMemo(() => lastRotationSetup(tables, planIds), [tables, planIds]);
@@ -111,7 +170,8 @@ export function SmartRotationWizardModal({
   const step: Step = pickedStep ?? (previous ? 3 : 1);
   const teamCount = pickedTeams ?? previous?.teamCount ?? defaultTeamCount(tables);
   const selectedIds = pickedStations ?? previous?.stationIds ?? planIds;
-  const title = pickedTitle.trim() || defaultTitle(day, category);
+  const fallbackTitle = presetFromSlot?.title?.trim() || defaultTitle(day, category);
+  const title = pickedTitle.trim() || fallbackTitle;
 
   const stations = useMemo(
     () => categoryPlans.map((plan) => {
@@ -129,6 +189,7 @@ export function SmartRotationWizardModal({
         : [];
       return {
         id: plan.id,
+        category: plan.category,
         name: stripHtml(plan.activityName) || "未命名關卡",
         ...values,
         unmatched,
@@ -214,7 +275,10 @@ export function SmartRotationWizardModal({
       const updatedPlans = syncToPlans
         ? changed.map(({ id, location, lead, assistant }) => ({ id, location, lead, assistant }))
         : [];
-      if (await onGenerate(schedule, updatedPlans)) onClose();
+      const payload = presetFromSlot?.slotId
+        ? { ...schedule, scheduleSlotId: presetFromSlot.slotId }
+        : schedule;
+      if (await onGenerate(payload, updatedPlans)) onClose();
     } finally {
       setIsSubmitting(false);
     }
@@ -274,7 +338,7 @@ export function SmartRotationWizardModal({
             </div>
             {categories.length === 0 ? (
               <div className="py-6 text-center text-sm text-muted-foreground">
-                還沒有活動教案。先到教案庫新增活動，再回來排關。
+                還沒有教案。先到教案庫新增教案，再回來排關。
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -296,6 +360,9 @@ export function SmartRotationWizardModal({
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                      {c.id !== ALL && (
+                        <span className="shrink-0 text-xs font-normal text-muted-foreground">{c.groupLabel}</span>
+                      )}
                       <span className="shrink-0 text-xs font-normal tabular-nums">{c.count} 關</span>
                       <Check className={cn("size-4 shrink-0", !active && "invisible")} aria-hidden="true" />
                     </button>
@@ -365,7 +432,19 @@ export function SmartRotationWizardModal({
                           className="data-[state=checked]:bg-tonal-primary data-[state=checked]:border-tonal-primary"
                         />
                         <span className={cn("min-w-0 flex-1", !checked && "opacity-60")}>
-                          <span className="block truncate text-sm font-semibold text-foreground">{s.name}</span>
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className="truncate text-sm font-semibold text-foreground">{s.name}</span>
+                            <span
+                              className={cn(
+                                "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                                s.category === "teaching"
+                                  ? "bg-sky-500/15 text-sky-800 dark:text-sky-200"
+                                  : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
+                              )}
+                            >
+                              {s.category === "teaching" ? "教學" : "活動"}
+                            </span>
+                          </span>
                           <span className="block truncate text-xs text-muted-foreground">
                             {s.location.trim() || (
                               <span className="text-amber-700 dark:text-amber-300">地點待填</span>
@@ -526,7 +605,7 @@ export function SmartRotationWizardModal({
                       <Input
                         data-testid="rotation-title"
                         value={pickedTitle}
-                        placeholder={defaultTitle(day, category)}
+                        placeholder={fallbackTitle}
                         onChange={(e) => setPickedTitle(e.target.value)}
                         className="h-11 rounded-xl border-none bg-surface-container-high px-3 text-base text-foreground md:h-10 md:text-sm"
                       />

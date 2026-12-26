@@ -12,6 +12,15 @@ import { StationRotationView } from "@/components/StationRotationView";
 import { stationAssignees } from "@/lib/rotation-personnel";
 import { TeamRotationView } from "@/components/TeamRotationView";
 import { CAMP_DAYS, defaultCampDay, localDate, readPickedDay } from "@/lib/camp-day";
+import { useSchedule } from "@/hooks/use-schedule";
+import { currentMinutesOfDay } from "@/lib/schedule-time";
+import {
+  ROTATION_LEAD_MINUTES,
+  findActiveRotationWindow,
+  getRotationWindowForTable,
+  resolveLiveRotationRole,
+} from "@/lib/schedule-rotation-bridge";
+import type { RotationWizardPreset } from "@/components/SmartRotationWizardModal";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
@@ -152,27 +161,54 @@ export function AdminSection({
   const shouldAutoEnterSaver = searchParams.get('saver') === '1';
   const dayOptions = CAMP_DAYS;
   // 定下來的日期只在同一營隊、同一天有效；隔天切回來會重新算成當天
-  const [settledDay, setSettledDay] = useState<{ campId: string; on: string; day: string } | null>(null);
+  const [settledDay, setSettledDay] = useState<{ campId: string; on: string; day: string; manual?: boolean } | null>(null);
   const [today, setToday] = useState(() => localDate());
+  const [nowMinutes, setNowMinutes] = useState<number | null>(null);
   useEffect(() => {
-    const refresh = () => setToday(localDate());
+    const refresh = () => {
+      setToday(localDate());
+      setNowMinutes(currentMinutesOfDay());
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 30_000);
     document.addEventListener("visibilitychange", refresh);
-    return () => document.removeEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
+  const { schedule, linkSlotToTable } = useSchedule(activeCampId);
   const campForDay = camps.find((camp) => camp.id === activeCampId);
   const campTables = useMemo(() => tables.filter((table) => table.campId === activeCampId), [tables, activeCampId]);
   const daysWithTables = dayOptions.filter((day) => campTables.some((table) => (table.day || "Day 1") === day));
-  const selectedDay =
-    settledDay && settledDay.campId === activeCampId && settledDay.on === today
-      ? settledDay.day
-      : defaultCampDay({ today, start: campForDay?.campStartDate, end: campForDay?.campEndDate, daysWithTables });
+  const activeRotationWindow = useMemo(() => {
+    if (!schedule || nowMinutes === null) return null;
+    return findActiveRotationWindow({
+      schedule,
+      tables: campTables,
+      today,
+      nowMinutes,
+      camp: campForDay,
+      leadMinutes: ROTATION_LEAD_MINUTES,
+    });
+  }, [schedule, campTables, today, nowMinutes, campForDay]);
+  const hasManualDayPick = Boolean(settledDay?.manual && settledDay.campId === activeCampId && settledDay.on === today);
+  const liveWindowDay = activeRotationWindow
+    ? (activeRotationWindow.day.campDayKey || activeRotationWindow.table.day || "Day 1")
+    : null;
+  const selectedDay = hasManualDayPick
+    ? settledDay!.day
+    : liveWindowDay ??
+      (settledDay && settledDay.campId === activeCampId && settledDay.on === today
+        ? settledDay.day
+        : defaultCampDay({ today, start: campForDay?.campStartDate, end: campForDay?.campEndDate, daysWithTables }));
   const tablesReady = campTables.length > 0;
 
   useEffect(() => {
     if (!activeCampId) return;
     try {
       const picked = readPickedDay(window.localStorage.getItem(`admin-selected-day:${activeCampId}`), today);
-      if (picked) setSettledDay({ campId: activeCampId, on: today, day: picked });
+      if (picked) setSettledDay({ campId: activeCampId, on: today, day: picked, manual: true });
     } catch {
       // 讀不到就用預設日期
     }
@@ -184,7 +220,7 @@ export function AdminSection({
     setSettledDay((current) =>
       current?.campId === activeCampId && current.on === today
         ? current
-        : { campId: activeCampId, on: today, day: selectedDay },
+        : { campId: activeCampId, on: today, day: selectedDay, manual: false },
     );
   }, [activeCampId, tablesReady, today, selectedDay]);
 
@@ -193,7 +229,7 @@ export function AdminSection({
     if (!activeCampId) return;
     const on = localDate();
     setToday(on);
-    setSettledDay({ campId: activeCampId, on, day });
+    setSettledDay({ campId: activeCampId, on, day, manual: true });
     try {
       window.localStorage.setItem(`admin-selected-day:${activeCampId}`, JSON.stringify({ day, on }));
     } catch {
@@ -215,7 +251,22 @@ export function AdminSection({
   const teamPreferenceKey = JSON.stringify(["rotation-team", member?.uid, activeCampId]);
   const viewScope = JSON.stringify([teamPreferenceKey, role]);
   const [rotationView, setRotationView] = useState<{ scope: string; view: RotationView } | null>(null);
-  const view = rotationView?.scope === viewScope ? rotationView.view : role === "admin" ? "full" : "team";
+  const autoCrewView = useMemo<RotationView>(() => {
+    if (!activeRotationWindow || role === "admin") return "team";
+    return resolveLiveRotationRole(
+      activeRotationWindow.table,
+      plans,
+      member?.uid,
+      memberNicknames,
+      nicknameIndex,
+    );
+  }, [activeRotationWindow, role, plans, member?.uid, memberNicknames, nicknameIndex]);
+  const view =
+    rotationView?.scope === viewScope
+      ? rotationView.view
+      : role === "admin"
+        ? "full"
+        : autoCrewView;
   const compact = view !== "full";
   const compactTable = activeMainTab === "tables" && compact;
   const tableReadOnly = role !== "admin" || isLocked;
@@ -224,8 +275,70 @@ export function AdminSection({
   /** 正在編輯哪個營隊的營期其他物品。記營隊 id，換營隊就自動離開編輯。 */
   const [editingItemsCampId, setEditingItemsCampId] = useState<string | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [wizardPreset, setWizardPreset] = useState<RotationWizardPreset | null>(null);
+  const handledWizardQueryRef = useRef<string | null>(null);
+  const pendingLinkRef = useRef<{
+    campId: string;
+    dayId: string;
+    slotId: string;
+    title: string;
+    day: string;
+    prevIds: Set<string>;
+  } | null>(null);
   const awaitingTable = useRef<{ title: string; day: string; known: Set<string> } | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+
+  // Handle ?openWizard=1&slotId=...&dayId=... from /schedule "一鍵排關"
+  useEffect(() => {
+    const openWizard = searchParams.get("openWizard");
+    const slotId = searchParams.get("slotId");
+    const dayId = searchParams.get("dayId");
+    if (openWizard !== "1" || !slotId || !dayId) {
+      handledWizardQueryRef.current = null;
+      return;
+    }
+    const queryKey = `${activeCampId ?? ""}:${dayId}:${slotId}`;
+    if (handledWizardQueryRef.current === queryKey) return;
+    if (!schedule || role !== "admin") return;
+
+    const targetDay = schedule.days.find((d) => d.id === dayId);
+    const targetSlot = targetDay?.slots.find((s) => s.id === slotId);
+    if (!targetDay || !targetSlot) return;
+
+    handledWizardQueryRef.current = queryKey;
+    const presetDay = targetDay.campDayKey || selectedDay;
+    setActiveMainTab("tables");
+    setWizardPreset({
+      dayId,
+      slotId,
+      day: presetDay,
+      title: targetSlot.title || "",
+    });
+    setIsWizardOpen(true);
+
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.set("tab", "tables");
+    nextParams.delete("openWizard");
+    nextParams.delete("slotId");
+    nextParams.delete("dayId");
+    const nextUrl = `${pathname}?${nextParams.toString()}${window.location.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  }, [searchParams, schedule, role, activeCampId, selectedDay, pathname]);
+
+  // Link newly created table back to its schedule slot once snapshot arrives
+  useEffect(() => {
+    const pending = pendingLinkRef.current;
+    if (!pending || pending.campId !== activeCampId) return;
+    const candidates = tables.filter((t) => t.campId === pending.campId && !pending.prevIds.has(t.id));
+    if (candidates.length === 0) return;
+    const exactMatch = candidates.find(
+      (t) => (t.day || "Day 1") === pending.day && t.title === pending.title,
+    );
+    const added = exactMatch ?? (candidates.length === 1 ? candidates[0] : null);
+    if (!added) return;
+    pendingLinkRef.current = null;
+    void linkSlotToTable(pending.dayId, pending.slotId, added.id);
+  }, [tables, activeCampId, linkSlotToTable]);
 
   const handleToggleLock = useCallback(() => {
     if (isLocked) {
@@ -258,13 +371,15 @@ export function AdminSection({
   useEffect(() => () => resetLockControl(), [resetLockControl]);
 
   const handleWizardGenerate = useCallback(async (
-    schedule: GeneratedSchedule,
+    generated: GeneratedSchedule & { scheduleSlotId?: string },
     updatedPlans: Array<{ id: string; location: string; lead: string; assistant: string }>
   ) => {
     const plansById = new Map(plans.map(plan => [plan.id, plan]));
-    const table = {
-      ...schedule,
-      stations: schedule.stations.map(station => {
+    const slotId = generated.scheduleSlotId ?? wizardPreset?.slotId;
+    const table: Partial<RotationTableData> = {
+      ...generated,
+      ...(slotId ? { scheduleSlotId: slotId } : {}),
+      stations: generated.stations.map(station => {
         const plan = plansById.get(station.id);
         return {
           ...station,
@@ -299,9 +414,20 @@ export function AdminSection({
       };
       if (Object.keys(updates).length) edits.push({ original, updates });
     }
+    if (wizardPreset && activeCampId) {
+      pendingLinkRef.current = {
+        campId: activeCampId,
+        dayId: wizardPreset.dayId,
+        slotId: wizardPreset.slotId,
+        title: generated.title,
+        day: generated.day,
+        prevIds: new Set(tables.map((t) => t.id)),
+      };
+    }
     // 訂閱可能比存檔結果先到，所以要在送出前就記下「原本有哪些表」
-    awaitingTable.current = { title: table.title, day: table.day, known: new Set(campTables.map(t => t.id)) };
+    awaitingTable.current = { title: generated.title, day: generated.day, known: new Set(campTables.map(t => t.id)) };
     if (!await onAddTable(table, edits)) {
+      pendingLinkRef.current = null;
       awaitingTable.current = null;
       return false;
     }
@@ -309,11 +435,11 @@ export function AdminSection({
     toast({
       title: "闖關表排好了",
       description: updatedPlans.length > 0
-        ? `已新增「${schedule.title}」，改過的地點和關主也存回教案了。`
-        : `已新增「${schedule.title}」，要調整可以直接在表上改。`,
+        ? `已新增「${generated.title}」，改過的地點和關主也存回教案了。`
+        : `已新增「${generated.title}」，要調整可以直接在表上改。`,
     });
     return true;
-  }, [onAddTable, toast, plans, memberNicknames, nicknameIndex, campTables]);
+  }, [onAddTable, toast, plans, memberNicknames, nicknameIndex, wizardPreset, activeCampId, tables, campTables]);
 
   // 排完直接停在新表，就算排的不是目前看的那一天、或那天已經有別張表
   useEffect(() => {
@@ -546,7 +672,16 @@ export function AdminSection({
   };
 
   const activeCamp = camps.find(c => c.id === activeCampId);
-  const activeTable = filteredTables.find(t => t.id === selectedTableId) ?? filteredTables[0] ?? null;
+  const effectiveSelectedTableId =
+    selectedTableId ??
+    (activeRotationWindow && (activeRotationWindow.table.day || "Day 1") === selectedDay
+      ? activeRotationWindow.table.id
+      : null);
+  const activeTable = filteredTables.find(t => t.id === effectiveSelectedTableId) ?? filteredTables[0] ?? null;
+  const activeTableWindow = useMemo(
+    () => (activeTable ? getRotationWindowForTable(schedule, activeTable) : null),
+    [schedule, activeTable],
+  );
   const activeTables = activeTable ? [activeTable] : [];
   const initialRoundIndex = activeCamp?.activeRoundIndex ?? 0;
   const campItems = activeCamp?.campItems || [];
@@ -679,6 +814,7 @@ export function AdminSection({
                   camps={camps}
                   activeCampId={activeCampId}
                   onUpdateCamp={onUpdateCamp}
+                  schedule={schedule}
                 />
               </TabsContent>
 
@@ -977,6 +1113,8 @@ export function AdminSection({
                     tables={activeTables}
                     plans={plans}
                     initialRoundIndex={initialRoundIndex}
+                    whistleRule={activeTableWindow?.whistleRule}
+                    transitionCue={activeTableWindow?.transitionCue}
                   />
                 ) : activeTable && view === "team" ? (
                   <TeamRotationView
@@ -984,6 +1122,8 @@ export function AdminSection({
                     tables={activeTables}
                     storageKey={teamPreferenceKey}
                     initialRoundIndex={initialRoundIndex}
+                    whistleRule={activeTableWindow?.whistleRule}
+                    transitionCue={activeTableWindow?.transitionCue}
                   />
                 ) : activeTable ? (
                   <AdminRotationTable
@@ -1087,10 +1227,14 @@ export function AdminSection({
       {isWizardOpen && (
         <SmartRotationWizardModal
           isOpen={isWizardOpen}
-          onClose={() => setIsWizardOpen(false)}
+          onClose={() => {
+            setIsWizardOpen(false);
+            setWizardPreset(null);
+          }}
           plans={plans}
           tables={campTables}
           defaultDay={selectedDay}
+          presetFromSlot={wizardPreset}
           onGenerate={handleWizardGenerate}
         />
       )}

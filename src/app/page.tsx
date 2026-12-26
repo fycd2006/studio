@@ -1,7 +1,14 @@
 "use client";
 
 import { usePlans } from "@/hooks/use-plans";
+import { useSchedule } from "@/hooks/use-schedule";
 import { useAuth } from "@/lib/auth-context";
+import { localDate } from "@/lib/camp-day";
+import { currentMinutesOfDay } from "@/lib/schedule-time";
+import {
+  findActiveRotationWindow,
+  ROTATION_LEAD_MINUTES,
+} from "@/lib/schedule-rotation-bridge";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { m, useReducedMotion } from "framer-motion";
@@ -70,7 +77,8 @@ export default function Home() {
   const router = useRouter();
   const { role } = useAuth();
   const isAdmin = role === "admin";
-  const { camps, activeCampId, plans, groups, isLoading } = usePlans();
+  const { camps, activeCampId, plans, tables, groups, isLoading } = usePlans();
+  const { schedule, isLoading: scheduleLoading } = useSchedule(activeCampId);
   const { t, language } = useTranslation();
   const activeCamp = camps?.find((c) => c.id === activeCampId);
 
@@ -108,6 +116,31 @@ export default function Home() {
       router.replace("/settings?createProject=1");
     }
   }, [isLoading, camps, isAdmin, router]);
+
+  useEffect(() => {
+    if (!role || isLoading || scheduleLoading || !activeCampId || !schedule) {
+      return;
+    }
+    const campTables = tables.filter((table) => table.campId === activeCampId);
+    if (campTables.length === 0) return;
+    const active = findActiveRotationWindow({
+      schedule,
+      tables: campTables,
+      today: localDate(),
+      nowMinutes: currentMinutesOfDay(),
+      camp: activeCamp,
+      leadMinutes: ROTATION_LEAD_MINUTES,
+    });
+    if (!active) return;
+    const key = `rotation-auto-redirect:${activeCampId}:${active.slot.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      return;
+    }
+    router.replace("/admin?tab=tables");
+  }, [role, isLoading, scheduleLoading, activeCampId, schedule, tables, activeCamp, router]);
 
   const heroQuotes = useMemo(
     () =>

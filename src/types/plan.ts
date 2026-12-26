@@ -85,6 +85,7 @@ export interface RotationTableData {
   ownerId: string;
   title: string;
   day: string;
+  scheduleSlotId?: string;
   stations: Station[];
   rounds: RotationRound[]; 
   teamOrders: TeamOrder[];

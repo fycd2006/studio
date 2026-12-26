@@ -41,6 +41,7 @@ import {
   ChevronDown,
   Star,
   Check,
+  Package2,
 } from "lucide-react";
 import {
   PageHeader,
@@ -934,6 +935,15 @@ export default function PlansOverview() {
             }
             actions={
               <>
+                <Link
+                  href="/admin?tab=props"
+                  data-testid="plans-props-link"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-tonal-primary-soft px-4 text-sm font-medium text-tonal-on-primary-soft transition-[background-color,opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                >
+                  <Package2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{language === "en" ? "Props" : "道具總覽"}</span>
+                </Link>
+
                 <DropdownMenu open={isDownloadMenuOpen} onOpenChange={setIsDownloadMenuOpen}>
                   <DropdownMenuTrigger asChild>
                     <TonalPillButton
@@ -1179,6 +1189,7 @@ export default function PlansOverview() {
 
         {/* ── TOOLBAR (SEARCH + DESKTOP SORT & VIEW PILLS) ── */}
         <div className="mb-5 flex flex-col justify-between gap-3 md:flex-row md:items-center">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="relative min-w-0 flex-1 md:min-w-[280px]">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -1203,6 +1214,15 @@ export default function PlansOverview() {
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
+          </div>
+          <Link
+            href="/admin?tab=props"
+            data-testid="plans-props-link-mobile"
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-tonal-primary-soft px-3.5 text-xs font-semibold text-tonal-on-primary-soft transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:hidden"
+          >
+            <Package2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{language === "en" ? "Props" : "道具總覽"}</span>
+          </Link>
           </div>
 
           <div className="hidden shrink-0 items-center gap-2 md:flex">
