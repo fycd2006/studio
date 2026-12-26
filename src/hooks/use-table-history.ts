@@ -17,6 +17,7 @@ function createTable(campId: string, ownerId: string, input?: string | Partial<T
   return {
     id: id(), campId, ownerId, title: custom?.title || "大地遊戲闖關表",
     day: (typeof input === "string" ? input : custom?.day) || "Day 1",
+    ...(custom?.scheduleSlotId ? { scheduleSlotId: custom.scheduleSlotId } : {}),
     stations: custom ? custom.stations ?? [] : Array.from({ length: 4 }, (_, i) => ({
       id: id(), name: `關卡${i + 1}`, location: "", lead: "", assistant: "",
     })),

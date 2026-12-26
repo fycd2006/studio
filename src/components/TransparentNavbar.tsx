@@ -17,6 +17,7 @@ import {
   Volume2,
   Monitor,
   Clock,
+  CalendarClock,
   FileSpreadsheet,
   Package2,
   Star,
@@ -229,12 +230,22 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const NAV_ITEMS = [
+  const DESKTOP_NAV_ITEMS = [
     { key: "home", href: "/", icon: Home, labelKey: "NAV_HOME" as const },
     { key: "plans", href: "/plans", icon: FolderOpen, labelKey: "NAV_PLANS" as const },
     { key: "timer", href: "/admin?tab=timer", icon: Clock, labelKey: "NAV_TIMER" as const, adminTab: "timer" as const },
+    { key: "schedule", href: "/schedule", icon: CalendarClock, labelKey: "NAV_SCHEDULE" as const },
     { key: "tables", href: "/admin?tab=tables", icon: FileSpreadsheet, labelKey: "NAV_TABLES" as const, adminTab: "tables" as const },
     { key: "props", href: "/admin?tab=props", icon: Package2, labelKey: "NAV_PROPS" as const, adminTab: "props" as const },
+  ];
+
+  // Mobile dock keeps 5 items with Timer centered at index 2.
+  const MOBILE_NAV_ITEMS = [
+    { key: "home", href: "/", icon: Home, labelKey: "NAV_HOME" as const },
+    { key: "plans", href: "/plans", icon: FolderOpen, labelKey: "NAV_PLANS" as const },
+    { key: "timer", href: "/admin?tab=timer", icon: Clock, labelKey: "NAV_TIMER" as const, adminTab: "timer" as const },
+    { key: "schedule", href: "/schedule", icon: CalendarClock, labelKey: "NAV_SCHEDULE" as const },
+    { key: "tables", href: "/admin?tab=tables", icon: FileSpreadsheet, labelKey: "NAV_TABLES" as const, adminTab: "tables" as const },
   ];
 
   const isItemActive = (item: { href: string; adminTab?: "timer" | "tables" | "props" }) => {
@@ -389,7 +400,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   }, [activeSubmenu]);
 
   useEffect(() => {
-    const routes = ["/", "/plans", "/admin", "/settings"];
+    const routes = ["/", "/plans", "/schedule", "/admin", "/settings"];
     const prefetchAll = () => {
       routes.forEach((route) => router.prefetch(route));
     };
@@ -723,6 +734,31 @@ export function TransparentNavbar({ groups }: NavbarProps) {
       {/* Section 4: Navigation */}
       <div className="flex flex-col gap-0.5 border-t border-foreground/[0.07] pt-2 dark:border-white/[0.08]">
         <Link
+          href="/admin?tab=props"
+          onClick={(e) => {
+            closeMenus();
+            setAdminTab("props");
+            window.dispatchEvent(new CustomEvent("admin-tab-change", { detail: "props" }));
+            if (pathname === "/admin") {
+              e.preventDefault();
+              window.history.pushState(null, "", "/admin?tab=props");
+            }
+          }}
+          className={cn(
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            pathname === "/admin" && adminTab === "props"
+              ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
+              : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
+          )}
+        >
+          <Package2
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+          <span>{isEn ? "Props Overview" : "道具總覽"}</span>
+        </Link>
+
+        <Link
           href="/history"
           onClick={closeMenus}
           className={cn(
@@ -879,11 +915,11 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               </div>
             )}
 
-            {pathname === "/admin" && lockVisible && lockOnToggle && (
+            {(pathname === "/admin" || pathname === "/schedule") && lockVisible && lockOnToggle && (
               <LockTogglePill
                 isLocked={lockIsLocked}
                 onToggle={lockOnToggle}
-                testId="admin-lock-toggle"
+                testId={pathname === "/schedule" ? "schedule-lock-toggle" : "admin-lock-toggle"}
               />
             )}
 
@@ -969,7 +1005,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
       {/* ── 2A. MOBILE BOTTOM BAR ── */}
       <MobileFloatingDock
-        navItems={NAV_ITEMS}
+        navItems={MOBILE_NAV_ITEMS}
         isItemActive={isItemActive}
         onNavClick={handleNavClick}
         isPlanDetail={isPlanDetail}
@@ -1070,7 +1106,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           </AnimatePresence>
 
           <nav className="glass-pill flex items-center gap-1 rounded-full border border-hairline-light p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:gap-1.5">
-            {NAV_ITEMS.map((item) => {
+            {DESKTOP_NAV_ITEMS.map((item) => {
               const active = isItemActive(item);
               const Icon = item.icon;
               const linkClass = cn(

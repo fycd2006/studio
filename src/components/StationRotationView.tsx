@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { m, useReducedMotion } from "framer-motion";
-import { ChevronLeft, ChevronRight, Flag, MapPin, RotateCcw } from "lucide-react";
+import { ArrowRight, Bell, ChevronLeft, ChevronRight, Flag, MapPin, RotateCcw } from "lucide-react";
 import type { LessonPlan, RotationTableData } from "@/types/plan";
 import { useAuth } from "@/lib/auth-context";
 import { rotationStop, REST, shortTeamLabel, teamInCell } from "@/lib/rotation-itinerary";
@@ -68,10 +68,14 @@ export function StationRotationView({
   tables,
   plans,
   initialRoundIndex = 0,
+  whistleRule,
+  transitionCue,
 }: {
   tables: RotationTableData[];
   plans: LessonPlan[];
   initialRoundIndex?: number;
+  whistleRule?: string | null;
+  transitionCue?: string | null;
 }) {
   const { member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
   const { language } = useTranslation();
@@ -79,6 +83,9 @@ export function StationRotationView({
   const prefersReducedMotion = useReducedMotion();
   const [showAll, setShowAll] = useState(false);
   const [focusedRound, setFocusedRound] = useState(Math.max(0, initialRoundIndex));
+  const cleanWhistle = whistleRule?.trim() || "";
+  const cleanTransition = transitionCue?.trim() || "";
+  const hasCallout = Boolean(cleanWhistle || cleanTransition);
 
   useEffect(() => {
     setFocusedRound(Math.max(0, initialRoundIndex));
@@ -246,6 +253,28 @@ export function StationRotationView({
               />
             </button>
           ))}
+        </div>
+      )}
+
+      {hasCallout && (
+        <div
+          data-testid="rotation-callout-bar"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl bg-surface-container px-4 py-2.5 text-xs text-fg-secondary tabular-nums"
+        >
+          {cleanWhistle && (
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Bell className="size-3.5 shrink-0 text-tonal-primary" aria-hidden="true" />
+              <span className="font-medium text-foreground shrink-0">{isEn ? "Whistle" : "哨音提醒"}</span>
+              <span className="break-words">{cleanWhistle}</span>
+            </span>
+          )}
+          {cleanTransition && (
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <ArrowRight className="size-3.5 shrink-0 text-tonal-primary" aria-hidden="true" />
+              <span className="font-medium text-foreground shrink-0">{isEn ? "Next" : "結束後轉場"}</span>
+              <span className="break-words">{cleanTransition}</span>
+            </span>
+          )}
         </div>
       )}
 

@@ -31,6 +31,12 @@ service cloud.firestore {
       allow write: if activeAdmin();
     }
 
+    // 營隊流程表
+    match /campSchedules/{campId} {
+      allow read: if isActiveMember();
+      allow write: if activeAdmin();
+    }
+
     // 版本歷程
     match /planVersions/{versionId} {
       allow read, write: if isActiveMember();

@@ -16,7 +16,7 @@ export interface MobileDockNavItem {
   key: string;
   href: string;
   icon: ComponentType<{ className?: string; strokeWidth?: number }>;
-  labelKey: "NAV_HOME" | "NAV_PLANS" | "NAV_TIMER" | "NAV_TABLES" | "NAV_PROPS";
+  labelKey: "NAV_HOME" | "NAV_PLANS" | "NAV_TIMER" | "NAV_SCHEDULE" | "NAV_TABLES" | "NAV_PROPS";
   adminTab?: "timer" | "tables" | "props";
 }
 

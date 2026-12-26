@@ -23,19 +23,57 @@ import { useAuth } from "@/lib/auth-context";
 import { resolveAssigneeWithNickname, splitPersonnel, withPersonnelNames } from "@/lib/plan-personnel";
 import { useTranslation } from "@/lib/i18n-context";
 
+export interface RotationWizardPreset {
+  dayId: string;
+  slotId: string;
+  day: string;
+  title: string;
+}
+
 interface SmartRotationWizardModalProps {
   isOpen: boolean;
   onClose: () => void;
   plans: LessonPlan[];
   onGenerate: (
-    schedule: GeneratedSchedule, 
+    schedule: GeneratedSchedule & { scheduleSlotId?: string },
     updatedPlans: Array<{ id: string; location: string; lead: string; assistant: string }>
   ) => Promise<boolean>;
   defaultDay?: string;
+  presetFromSlot?: RotationWizardPreset | null;
+}
+
+function matchBestCategory(
+  slotTitle: string,
+  categories: Array<{ name: string; count: number }>,
+): string | null {
+  const normalized = slotTitle.trim();
+  if (!normalized || categories.length === 0) return null;
+
+  const exact = categories.find((c) => c.name === normalized);
+  if (exact) return exact.name;
+
+  const contained = categories.find((c) => normalized.includes(c.name) || c.name.includes(normalized));
+  if (contained) return contained.name;
+
+  const keywordGroups = [
+    ["科學闖關", "科學"],
+    ["科學實驗", "實驗"],
+    ["大地品格", "品格"],
+    ["大地遊戲", "大地", "遊戲"],
+    ["闖關"],
+  ];
+  for (const keywords of keywordGroups) {
+    if (keywords.some((kw) => normalized.includes(kw))) {
+      const hit = categories.find((c) => keywords.some((kw) => c.name.includes(kw)));
+      if (hit) return hit.name;
+    }
+  }
+  return null;
 }
 
 interface StationItemState {
   planId: string;
+  category: LessonPlan["category"];
   checked: boolean;
   name: string;
   location: string;
@@ -52,52 +90,74 @@ export function SmartRotationWizardModal({
   plans,
   onGenerate,
   defaultDay = "Day 1",
+  presetFromSlot = null,
 }: SmartRotationWizardModalProps) {
   const { t } = useTranslation();
   const { memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
-  const [day, setDay] = useState(defaultDay);
+  const [day, setDay] = useState(presetFromSlot?.day || defaultDay);
   const [teamCount, setTeamCount] = useState(4);
   const [targetStationCount, setTargetStationCount] = useState(3);
   const [firstRoundRestPlanIds, setFirstRoundRestPlanIds] = useState<string[]>([]);
   const [syncToPlans, setSyncToPlans] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Category stats
+  // Category stats (include BOTH activity and teaching plans)
   const categoryStats = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { count: number; groups: Set<LessonPlan["category"]> }>();
     let totalCount = 0;
     plans.forEach((p) => {
-      if (p.category === "activity") {
-        totalCount++;
-        const cat = stripHtml(p.scheduledName) || "未分類";
-        map.set(cat, (map.get(cat) || 0) + 1);
+      totalCount++;
+      const cat = stripHtml(p.scheduledName) || "未分類";
+      const existing = map.get(cat);
+      if (existing) {
+        existing.count++;
+        existing.groups.add(p.category);
+      } else {
+        map.set(cat, { count: 1, groups: new Set([p.category]) });
       }
     });
     return {
       totalCount,
-      categories: Array.from(map.entries()).map(([name, count]) => ({ name, count })),
+      categories: Array.from(map.entries()).map(([name, info]) => ({
+        name,
+        count: info.count,
+        groupLabel: info.groups.size > 1 ? "活動／教學" : info.groups.has("teaching") ? "教學" : "活動",
+      })),
     };
   }, [plans]);
 
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const hasInitializedCategory = useRef(false);
+  const [tableTitle, setTableTitle] = useState(presetFromSlot?.title || `${day} 大地遊戲闖關表`);
+  const [titleTouched, setTitleTouched] = useState(Boolean(presetFromSlot?.title));
 
   useEffect(() => {
     if (!isOpen) {
       hasInitializedCategory.current = false;
       return;
     }
-    if (!hasInitializedCategory.current && categoryStats.categories.length > 0) {
-      const preferred = categoryStats.categories.find(
-        (c) => c.name.includes("闖關") || c.name.includes("遊戲")
-      ) || categoryStats.categories[0];
-      if (preferred) setSelectedCategory(preferred.name);
-      hasInitializedCategory.current = true;
+    if (!hasInitializedCategory.current) {
+      setDay(presetFromSlot?.day || defaultDay);
+      if (presetFromSlot?.title?.trim()) {
+        setTableTitle(presetFromSlot.title.trim());
+        setTitleTouched(true);
+      } else {
+        setTitleTouched(false);
+      }
+      if (categoryStats.categories.length > 0) {
+        const matched = presetFromSlot?.title
+          ? matchBestCategory(presetFromSlot.title, categoryStats.categories)
+          : null;
+        const preferred =
+          matched
+            ? categoryStats.categories.find((c) => c.name === matched)
+            : categoryStats.categories.find((c) => c.name.includes("闖關") || c.name.includes("遊戲")) ||
+              categoryStats.categories[0];
+        if (preferred) setSelectedCategory(preferred.name);
+        hasInitializedCategory.current = true;
+      }
     }
-  }, [categoryStats.categories, isOpen]);
-
-  const [tableTitle, setTableTitle] = useState(`${day} 大地遊戲闖關表`);
-  const [titleTouched, setTitleTouched] = useState(false);
+  }, [categoryStats.categories, isOpen, presetFromSlot, defaultDay]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -111,9 +171,8 @@ export function SmartRotationWizardModal({
   }, [day, selectedCategory, isOpen, titleTouched]);
 
   const filteredPlans = useMemo(() => {
-    const activityPlans = plans.filter((p) => p.category === "activity");
-    if (selectedCategory === "all") return activityPlans;
-    return activityPlans.filter((p) => (stripHtml(p.scheduledName) || "未分類") === selectedCategory);
+    if (selectedCategory === "all") return plans;
+    return plans.filter((p) => (stripHtml(p.scheduledName) || "未分類") === selectedCategory);
   }, [plans, selectedCategory]);
 
   const [stationItems, setStationItems] = useState<StationItemState[]>([]);
@@ -131,6 +190,7 @@ export function SmartRotationWizardModal({
       const loc = stripHtml(p.location);
       return {
         planId: p.id,
+        category: p.category,
         checked: idx < 3,
         name: stripHtml(p.activityName) || "未命名關卡",
         location: loc,
@@ -273,7 +333,7 @@ export function SmartRotationWizardModal({
     if (checked.length === 0) return;
     setIsSubmitting(true);
     try {
-      const schedule = generateRotationSchedule({
+      const baseSchedule = generateRotationSchedule({
         tableTitle,
         day,
         teamCount,
@@ -282,6 +342,9 @@ export function SmartRotationWizardModal({
           planId: s.planId, name: s.name, location: s.location, lead: s.lead, assistant: s.assistant,
         })),
       });
+      const schedule = presetFromSlot?.slotId
+        ? { ...baseSchedule, scheduleSlotId: presetFromSlot.slotId }
+        : baseSchedule;
       const updatedPlans = syncToPlans
         ? checked
             .filter((s) => s.location !== s.originalLocation || s.lead !== s.originalLead || s.assistant !== s.originalAssistant)
@@ -343,7 +406,7 @@ export function SmartRotationWizardModal({
                   <SelectItem value="all" className="text-xs">全部 ({categoryStats.totalCount})</SelectItem>
                   {categoryStats.categories.map((c) => (
                     <SelectItem key={c.name} value={c.name} className="text-xs">
-                      {c.name} ({c.count})
+                      {c.name}（{c.groupLabel} · {c.count}）
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -505,7 +568,7 @@ export function SmartRotationWizardModal({
           <div className="space-y-2">
             {stationItems.length === 0 ? (
               <div className="p-6 text-center rounded-2xl bg-surface-container-high/60">
-                <p className="text-xs text-muted-foreground">此分類無活動教案</p>
+                <p className="text-xs text-muted-foreground">此分類無教案</p>
               </div>
             ) : (
               stationItems.map((item, idx) => {
@@ -534,6 +597,16 @@ export function SmartRotationWizardModal({
                       <label htmlFor={`s-${item.planId}`} className="text-xs font-semibold text-foreground cursor-pointer truncate flex-1">
                         {item.name}
                       </label>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                          item.category === "teaching"
+                            ? "bg-sky-500/15 text-sky-800 dark:text-sky-200"
+                            : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
+                        )}
+                      >
+                        {item.category === "teaching" ? "教學" : "活動"}
+                      </span>
                       {item.checked && firstRoundRestPlanIds.includes(item.planId) && (
                         <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold">
                           第 1 輪輪空

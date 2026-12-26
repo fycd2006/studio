@@ -18,6 +18,7 @@ export const COLLECTIONS = [
   'camps',
   'lessonPlans',
   'rotationTables',
+  'campSchedules',
   'planVersions',
   'planPresence',
   'userSettings',
@@ -446,7 +447,7 @@ export async function cleanupCampScenario(
     return seen;
   };
 
-  /** 刪一輪：camps → lessonPlans / rotationTables → planVersions / planPresence。回傳各表刪掉幾筆。 */
+  /** 刪一輪：camps → lessonPlans / rotationTables / campSchedules → planVersions / planPresence。回傳各表刪掉幾筆。 */
   const runDeletePass = async () => {
     const counts: Record<string, number> = {};
 
@@ -456,7 +457,7 @@ export async function cleanupCampScenario(
       .get();
     campSnap.docs.forEach((d) => campIds.add(d.id));
 
-    for (const name of ['lessonPlans', 'rotationTables'] as const) {
+    for (const name of ['lessonPlans', 'rotationTables', 'campSchedules'] as const) {
       const seen = await collectChildren(name, 'campId', campIds);
       if (name === 'lessonPlans') Array.from(seen.keys()).forEach((id) => planIds.add(id));
       counts[name] = seen.size;
@@ -479,7 +480,7 @@ export async function cleanupCampScenario(
     const out: Record<string, number> = {
       camps: (await database.collection('camps').where('scenarioId', '==', scenarioId).get()).size,
     };
-    for (const name of ['lessonPlans', 'rotationTables'] as const) {
+    for (const name of ['lessonPlans', 'rotationTables', 'campSchedules'] as const) {
       out[name] = (await collectChildren(name, 'campId', campIds)).size;
     }
     for (const name of ['planVersions', 'planPresence'] as const) {

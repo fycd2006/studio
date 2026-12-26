@@ -42,7 +42,11 @@ import { useTimer } from "@/lib/timer-context";
 import { useAlarmAudio } from "@/lib/alarm-audio";
 import { pushThemeChromeOverride, popThemeChromeOverride } from "@/lib/theme-color";
 import { rotationStop } from "@/lib/rotation-itinerary";
+import { localDate } from "@/lib/camp-day";
+import { currentMinutesOfDay } from "@/lib/schedule-time";
+import { getSuggestedTimerFromSchedule } from "@/lib/schedule-rotation-bridge";
 import type { RotationTableData, LessonPlan, Camp } from "@/types/plan";
+import type { CampSchedule } from "@/types/schedule";
 
 interface AdminTimerProps {
   isLocked: boolean;
@@ -57,7 +61,10 @@ interface AdminTimerProps {
   camps?: Camp[];
   activeCampId?: string | null;
   onUpdateCamp?: (id: string, updates: Partial<Camp>) => void;
+  schedule?: CampSchedule | null;
 }
+
+type TimerSuggestion = ReturnType<typeof getSuggestedTimerFromSchedule>;
 
 const QUICK_PRESETS = [
   { label: "1 分", seconds: 60 },
@@ -125,6 +132,7 @@ interface KeypadBodyProps {
   compact?: boolean;
   activeTable?: RotationTableData;
   currentRoundIndex: number;
+  suggestedTimer?: TimerSuggestion;
   onDigit: (digit: string) => void;
   onBackspace: () => void;
   onClear: () => void;
@@ -139,6 +147,7 @@ function KeypadBody({
   compact = false,
   activeTable,
   currentRoundIndex,
+  suggestedTimer,
   onDigit,
   onBackspace,
   onClear,
@@ -229,6 +238,25 @@ function KeypadBody({
           );
         })}
       </div>
+
+      {/* Schedule suggested round duration pill */}
+      {suggestedTimer && suggestedTimer.roundMinutes > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-2 -mt-1">
+          <TonalPillButton
+            variant={totalSeconds === suggestedTimer.roundMinutes * 60 ? "soft" : "tonal"}
+            size="sm"
+            onClick={() => onPreset(suggestedTimer.roundMinutes * 60)}
+            className="h-8 px-3 text-xs tabular-nums"
+          >
+            流程建議：{suggestedTimer.roundMinutes} 分
+          </TonalPillButton>
+          {suggestedTimer.whistleRule?.trim() && (
+            <span className="text-xs text-muted-foreground break-words">
+              {suggestedTimer.whistleRule.trim()}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Full-width Start pill placed ABOVE the floating keypad */}
       <TonalPillButton
@@ -371,6 +399,7 @@ export function AdminTimer({
   camps = [],
   activeCampId = null,
   onUpdateCamp,
+  schedule = null,
 }: AdminTimerProps) {
   const { t, language } = useTranslation();
   const { toast } = useToast();
@@ -406,6 +435,31 @@ export function AdminTimer({
     0,
     Math.min(activeCamp?.activeRoundIndex ?? 0, Math.max(0, totalRounds - 1)),
   );
+  const suggestedTimer: TimerSuggestion =
+    now && schedule
+      ? getSuggestedTimerFromSchedule({
+          schedule,
+          today: localDate(now),
+          selectedDayKey: selectedDay,
+          nowMinutes: currentMinutesOfDay(now),
+        })
+      : null;
+
+  const handleApplySuggestedDuration = async () => {
+    if (!suggestedTimer || isLocked || suggestedTimer.roundMinutes <= 0) return;
+    const targetSeconds = suggestedTimer.roundMinutes * 60;
+    setKeypadDigits(secondsToKeypad(targetSeconds));
+    const ok = await timer.setDuration(targetSeconds);
+    if (ok) {
+      toast({ title: `已套用流程建議：${suggestedTimer.roundMinutes} 分` });
+    } else {
+      toast({
+        title: "設定時間失敗",
+        description: "無法寫入計時器，請確認網路或權限後重試。",
+        variant: "destructive",
+      });
+    }
+  };
   const prevRoundRef = useRef(currentRoundIndex);
   const roundDirectionRef = useRef<1 | -1>(1);
   if (currentRoundIndex !== prevRoundRef.current) {
@@ -1064,6 +1118,49 @@ export function AdminTimer({
             )}
           </div>
 
+          {suggestedTimer && suggestedTimer.roundMinutes > 0 && (
+            <div
+              data-testid="timer-schedule-suggestion"
+              className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs"
+            >
+              {!isLocked ? (
+                <button
+                  type="button"
+                  onClick={handleApplySuggestedDuration}
+                  className={cn(
+                    "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                    isFinished
+                      ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
+                      : "bg-tonal-primary-soft text-tonal-on-primary-soft hover:brightness-95 dark:hover:brightness-110",
+                  )}
+                >
+                  流程建議：{suggestedTimer.roundMinutes} 分
+                </button>
+              ) : (
+                <span
+                  className={cn(
+                    "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium tabular-nums",
+                    isFinished
+                      ? "bg-black/10 text-tonal-on-alert-soft"
+                      : "bg-surface-container-high text-muted-foreground",
+                  )}
+                >
+                  流程建議：{suggestedTimer.roundMinutes} 分
+                </span>
+              )}
+              {suggestedTimer.whistleRule?.trim() && (
+                <span
+                  className={cn(
+                    "truncate max-w-full",
+                    isFinished ? "text-tonal-on-alert-soft/90" : "text-muted-foreground",
+                  )}
+                >
+                  {suggestedTimer.whistleRule.trim()}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Solid circular SVG ring with bare Reset icon inside */}
           <div className="relative flex items-center justify-center mx-auto my-5 sm:my-6 w-[256px] h-[256px] sm:w-[272px] sm:h-[272px]">
             <svg viewBox="0 0 264 264" className="w-full h-full -rotate-90" aria-hidden="true">
@@ -1225,6 +1322,7 @@ export function AdminTimer({
                   compact
                   activeTable={activeTable}
                   currentRoundIndex={currentRoundIndex}
+                  suggestedTimer={suggestedTimer}
                   onDigit={pushDigit}
                   onBackspace={popDigit}
                   onClear={() => setKeypadDigits("000000")}
@@ -1263,6 +1361,7 @@ export function AdminTimer({
             keypadDigits={keypadDigits}
             activeTable={activeTable}
             currentRoundIndex={currentRoundIndex}
+            suggestedTimer={suggestedTimer}
             onDigit={pushDigit}
             onBackspace={popDigit}
             onClear={() => setKeypadDigits("000000")}

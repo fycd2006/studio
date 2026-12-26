@@ -214,6 +214,7 @@ const zh = {
   NAV_ADMIN: "行政",
   NAV_TIMER: "計時",
   NAV_TABLES: "闖關",
+  NAV_SCHEDULE: "流程",
   NAV_PROPS: "道具",
   NAV_SETTINGS: "設定",
   NAV_ALL_PLANS: "全部教案",
@@ -306,6 +307,21 @@ const zh = {
   ACTIVITY_CATEGORY_TAGS: "活動類別標籤",
   ADD_ACTIVITY_TYPE_PLACEHOLDER: "新增活動類型（例如：晚會活動）",
   ADD_BTN: "新增",
+
+  // Schedule
+  SCHEDULE_TITLE: "流程表",
+  SCHEDULE_TODAY: "今日",
+  SCHEDULE_IMPORT: "匯入流程",
+  SCHEDULE_EXPORT: "匯出流程",
+  SCHEDULE_COPY_CAMP: "複製到營隊",
+  SCHEDULE_NOTES: "營期備註",
+  SCHEDULE_LIVE_NOW: "進行中",
+  SCHEDULE_NEXT_UP: "接下來",
+  SCHEDULE_OPEN_ROTATION: "前往闖關表",
+  SCHEDULE_PHASE_TRAINING: "集訓",
+  SCHEDULE_PHASE_STATIONING: "駐站",
+  SCHEDULE_PHASE_CAMP: "營期",
+  SCHEDULE_PHASE_OTHER: "其他",
 };
 
 export default zh;

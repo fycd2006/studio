@@ -214,6 +214,7 @@ const en = {
   NAV_ADMIN: "Admin",
   NAV_TIMER: "Timer",
   NAV_TABLES: "Stations",
+  NAV_SCHEDULE: "Schedule",
   NAV_PROPS: "Props",
   NAV_SETTINGS: "Settings",
   NAV_ALL_PLANS: "All Plans",
@@ -306,6 +307,21 @@ const en = {
   ACTIVITY_CATEGORY_TAGS: "Activity Category Tags",
   ADD_ACTIVITY_TYPE_PLACEHOLDER: "Add activity type",
   ADD_BTN: "Add",
+
+  // Schedule
+  SCHEDULE_TITLE: "Schedule",
+  SCHEDULE_TODAY: "Today",
+  SCHEDULE_IMPORT: "Import",
+  SCHEDULE_EXPORT: "Export",
+  SCHEDULE_COPY_CAMP: "Copy to Camp",
+  SCHEDULE_NOTES: "Camp Notes",
+  SCHEDULE_LIVE_NOW: "Now",
+  SCHEDULE_NEXT_UP: "Next Up",
+  SCHEDULE_OPEN_ROTATION: "Open Stations",
+  SCHEDULE_PHASE_TRAINING: "Training",
+  SCHEDULE_PHASE_STATIONING: "Stationing",
+  SCHEDULE_PHASE_CAMP: "Camp",
+  SCHEDULE_PHASE_OTHER: "Other",
 };
 
 export default en;

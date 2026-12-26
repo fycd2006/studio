@@ -10,8 +10,8 @@ test("單一教案頁不需要全營隊教案清單也不需要輪站表", () =>
   });
 });
 
-test("總覽、首頁與歷史頁需要教案清單，不需要輪站表", () => {
-  for (const path of ["/", "/plans", "/history"]) {
+test("總覽與歷史頁需要教案清單，不需要闖關表", () => {
+  for (const path of ["/plans", "/history"]) {
     assert.deepEqual(getRouteDataScope(path), {
       isPlanDetail: false,
       needsAllPlans: true,
@@ -20,8 +20,8 @@ test("總覽、首頁與歷史頁需要教案清單，不需要輪站表", () =>
   }
 });
 
-test("行政中樞與設定頁需要教案清單與輪站表", () => {
-  for (const path of ["/admin", "/admin/rotation", "/settings"]) {
+test("首頁、流程頁、行政中樞與設定頁需要教案清單與闖關表", () => {
+  for (const path of ["/", "/schedule", "/admin", "/admin/rotation", "/settings"]) {
     assert.deepEqual(getRouteDataScope(path), {
       isPlanDetail: false,
       needsAllPlans: true,
