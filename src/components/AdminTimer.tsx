@@ -1341,34 +1341,6 @@ export function AdminTimer({
         </div>
       </div>
 
-      {/* When desktop keypad is open, flow Round + Broadcast cards below cleanly so they stay visible */}
-      {!isLocked && isKeypadOpen && (
-        <div
-          data-testid="timer-broadcast-console"
-          className="hidden md:grid md:grid-cols-2 gap-5"
-        >
-          {renderRoundCard()}
-          {renderBroadcastCard()}
-        </div>
-      )}
-
-      {/* Mobile Material 3 Expressive Squircle FAB above bottom dock */}
-      {!isLocked && (
-        <button
-          type="button"
-          data-testid="timer-mobile-fab"
-          aria-label="設定新計時"
-          onClick={openKeypad}
-          className={cn(
-            "md:hidden fixed right-4 bottom-[90px] z-30 h-14 w-14 rounded-[16px] bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] inline-flex items-center justify-center cursor-pointer",
-            "transition-transform duration-150 active:scale-[0.94] motion-reduce:transition-none",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2",
-          )}
-        >
-          <Plus className="h-6 w-6" strokeWidth={2.2} aria-hidden="true" />
-        </button>
-      )}
-
       {/* Mobile Persistent BottomSheet with slide-down drag & animation */}
       {!isLocked && (
         <BottomSheet

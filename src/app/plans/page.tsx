@@ -1238,11 +1238,23 @@ export default function PlansOverview() {
                     <span className="relative z-10 inline-flex items-center gap-1.5">
                       {option.icon}
                       <span>{option.label}</span>
-                      {isActive && option.id !== "smart" && (
+                      {option.id !== "smart" && (
                         sortDirection === "asc" ? (
-                          <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                          <ArrowUp
+                            className={cn(
+                              "h-3 w-3 transition-opacity duration-150 motion-reduce:transition-none",
+                              isActive ? "opacity-100" : "opacity-0",
+                            )}
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                          <ArrowDown
+                            className={cn(
+                              "h-3 w-3 transition-opacity duration-150 motion-reduce:transition-none",
+                              isActive ? "opacity-100" : "opacity-0",
+                            )}
+                            aria-hidden="true"
+                          />
                         )
                       )}
                     </span>

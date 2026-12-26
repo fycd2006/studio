@@ -50,6 +50,16 @@ export function VersionHistorySidebar({
   const prefersReducedMotion = useReducedMotion();
   const { keyboardOffset } = useVisualViewport();
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !editingId) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [editingId, onClose]);
+
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = sentinel.current;

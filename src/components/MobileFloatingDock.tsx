@@ -597,7 +597,7 @@ export function MobileFloatingDock({
                     {active && !timerLiveVisual && (
                       <m.span
                         layoutId="mobile-dock-active-bar"
-                        className="absolute bottom-1 left-1/2 z-10 h-[2px] w-3.5 -translate-x-1/2 rounded-full bg-[#EA580C] dark:bg-[#F97316] dark:shadow-[0_0_8px_rgba(249,115,22,0.65)]"
+                        className="absolute inset-x-0 bottom-1 z-10 mx-auto h-[2px] w-3.5 rounded-full bg-[#EA580C] dark:bg-[#F97316] dark:shadow-[0_0_8px_rgba(249,115,22,0.65)]"
                         transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 36 }}
                       />
                     )}
