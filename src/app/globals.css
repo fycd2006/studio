@@ -236,31 +236,29 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* Progressive Frosted Edge Mist — adapts dynamically to --background (Light/Dark) */
+/* Progressive Edge Mist — smooth multi-stop fade adapting dynamically to --background (Light/Dark).
+   Intentionally avoids pairing backdrop-filter + mask-image on fixed edge overlays, which triggers
+   dark Skia compositor band artifacts in Android WebView when page height is shorter than viewport. */
 .edge-mist-top {
   background: linear-gradient(
     to bottom,
-    hsl(var(--background) / 0.96) 0%,
-    hsl(var(--background) / 0.78) 54%,
+    hsl(var(--background) / 0.98) 0%,
+    hsl(var(--background) / 0.92) 38%,
+    hsl(var(--background) / 0.62) 68%,
+    hsl(var(--background) / 0.22) 86%,
     hsl(var(--background) / 0) 100%
   );
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, rgba(0, 0, 0, 0.72) 72%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, rgba(0, 0, 0, 0.72) 72%, transparent 100%);
 }
 
 .edge-mist-bottom {
   background: linear-gradient(
     to top,
-    hsl(var(--background) / 0.98) 0%,
-    hsl(var(--background) / 0.80) 48%,
+    hsl(var(--background) / 1) 0%,
+    hsl(var(--background) / 0.94) 34%,
+    hsl(var(--background) / 0.64) 64%,
+    hsl(var(--background) / 0.22) 84%,
     hsl(var(--background) / 0) 100%
   );
-  backdrop-filter: blur(16px) saturate(145%);
-  -webkit-backdrop-filter: blur(16px) saturate(145%);
-  mask-image: linear-gradient(to top, #000 0%, #000 42%, rgba(0, 0, 0, 0.72) 70%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 42%, rgba(0, 0, 0, 0.72) 70%, transparent 100%);
 }
 
 /* Architectural Hairline 1px Dividers */
