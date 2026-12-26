@@ -26,9 +26,9 @@ import { useTranslation } from "@/lib/i18n-context";
 import {
   currentMinutesOfDay,
   readPickedScheduleDay,
-  recalculateDayTimes,
   resolveDefaultScheduleDay,
 } from "@/lib/schedule-time";
+import { insertByTime } from "@/lib/schedule-edit";
 import { formatScheduleSyncError } from "@/lib/schedule-sync";
 import { downloadScheduleDocx, downloadScheduleXlsx } from "@/lib/schedule-export";
 import {
@@ -150,6 +150,25 @@ export function SchedulePageClient() {
     };
   }, []);
 
+  // Ctrl/Cmd+Z 復原、Ctrl+Y 或 Ctrl+Shift+Z 重做，在格子裡打字時也有效
+  const canEdit = isAdmin && !isLocked && !previewCrew;
+  useEffect(() => {
+    if (!canEdit) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing || e.keyCode === 229) return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      const target = e.target as HTMLElement | null;
+      // 面板裡的草稿、還沒套用的時間，交給瀏覽器自己的復原
+      if (target?.closest?.('[role="dialog"], [role="alertdialog"], [data-local-edit]')) return;
+      e.preventDefault();
+      if (key === "y" || e.shiftKey) void redo();
+      else void undo();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [canEdit, undo, redo]);
+
   const days = useMemo(() => schedule?.days ?? [], [schedule?.days]);
 
   // Auto-resolve today's day + daily localStorage memory.
@@ -210,8 +229,10 @@ export function SchedulePageClient() {
   };
 
   const handleUpdateDay = useCallback(
-    (dayId: string, updater: (day: ScheduleDay) => ScheduleDay) => {
-      void updateDays((prev) => prev.map((d) => (d.id === dayId ? updater(d) : d)));
+    (dayId: string, updater: (day: ScheduleDay) => ScheduleDay, historyKey?: string) => {
+      void updateDays((prev) => prev.map((d) => (d.id === dayId ? updater(d) : d)), {
+        historyKey: historyKey && `${dayId}:${historyKey}`,
+      });
     },
     [updateDays],
   );
@@ -238,12 +259,10 @@ export function SchedulePageClient() {
         (prev) =>
           prev.map((day) => {
             if (day.id === fromDayId) {
-              const filtered = day.slots.filter((s) => s.id !== slot.id);
-              return { ...day, slots: recalculateDayTimes(filtered, 0).slots };
+              return { ...day, slots: day.slots.filter((s) => s.id !== slot.id) };
             }
             if (day.id === toDayId) {
-              const appended = [...day.slots, slot];
-              return { ...day, slots: recalculateDayTimes(appended, Math.max(0, appended.length - 1)).slots };
+              return { ...day, slots: insertByTime(day.slots, slot) };
             }
             return day;
           }),
@@ -424,7 +443,7 @@ export function SchedulePageClient() {
           }
           actions={
             <div className="flex items-center gap-1.5">
-              {isAdmin && !isLocked && (
+              {canEdit && (
                 <>
                   <TonalPillButton
                     variant="tonal"
@@ -433,7 +452,7 @@ export function SchedulePageClient() {
                     disabled={!canUndo}
                     onClick={() => void undo()}
                     aria-label={isEn ? "Undo" : "復原"}
-                    title={isEn ? "Undo" : "復原"}
+                    title={isEn ? "Undo (Ctrl+Z)" : "復原（Ctrl+Z）"}
                   >
                     <Undo2 className="h-4 w-4" aria-hidden="true" />
                   </TonalPillButton>
@@ -444,7 +463,7 @@ export function SchedulePageClient() {
                     disabled={!canRedo}
                     onClick={() => void redo()}
                     aria-label={isEn ? "Redo" : "重做"}
-                    title={isEn ? "Redo" : "重做"}
+                    title={isEn ? "Redo (Ctrl+Y)" : "重做（Ctrl+Y）"}
                   >
                     <Redo2 className="h-4 w-4" aria-hidden="true" />
                   </TonalPillButton>
@@ -456,6 +475,8 @@ export function SchedulePageClient() {
                   variant={previewCrew ? "soft" : "tonal"}
                   size="sm"
                   data-testid="schedule-preview-crew-btn"
+                  aria-pressed={previewCrew}
+                  aria-label={isEn ? "Preview Crew View" : "預覽組員精簡視角"}
                   onClick={() => setPreviewCrew((prev) => !prev)}
                   title={isEn ? "Preview Crew View" : "預覽組員精簡視角"}
                 >
@@ -478,6 +499,8 @@ export function SchedulePageClient() {
                     variant="tonal"
                     size="sm"
                     data-testid="schedule-import-btn"
+                    aria-label={t("SCHEDULE_IMPORT")}
+                    title={t("SCHEDULE_IMPORT")}
                     onClick={() => setImportOpen(true)}
                   >
                     <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -502,6 +525,8 @@ export function SchedulePageClient() {
                     variant="tonal"
                     size="sm"
                     data-testid="schedule-export-btn"
+                    aria-label={t("SCHEDULE_EXPORT")}
+                    title={t("SCHEDULE_EXPORT")}
                     disabled={!schedule || schedule.days.length === 0}
                   >
                     <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -712,7 +737,7 @@ export function SchedulePageClient() {
               isEn={isEn}
               onUpdateDay={handleUpdateDay}
               onDeleteDay={handleDeleteDay}
-              onUpdateCampNotes={(notes) => void updateCampNotes(notes)}
+              onUpdateCampNotes={(notes) => void updateCampNotes(notes, { historyKey: "camp-notes" })}
               onMoveSlotToDay={handleMoveSlotToDay}
               onUnlinkTable={handleUnlinkTable}
             />

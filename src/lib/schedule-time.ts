@@ -127,6 +127,113 @@ export function currentMinutesOfDay(date = new Date()): number {
   return date.getHours() * 60 + date.getMinutes();
 }
 
+function buildPinnedCollision(
+  nextSlots: ScheduleSlot[],
+  index: number,
+  pinnedSlot: ScheduleSlot,
+  overlapMinutes: number,
+): ScheduleConflict {
+  const curr = nextSlots[index];
+  const flexibleSlots: ScheduleSlot[] = [];
+  for (let j = index - 1; j >= 0; j--) {
+    const candidate = nextSlots[j];
+    if (candidate.isPinned) {
+      break;
+    }
+    if (candidate.isFlexible) {
+      flexibleSlots.push(candidate);
+    }
+    if (candidate.durationMinutes === null) {
+      break;
+    }
+  }
+  flexibleSlots.reverse();
+  const flexibleSlotIds = flexibleSlots.map((slot) => slot.id);
+  const flexHint =
+    flexibleSlots.length > 0
+      ? `；可優先縮短彈性時段：${flexibleSlots.map((slot) => slot.title).join("、")}`
+      : "";
+  return {
+    slotId: curr.id,
+    kind: "pinned_collision",
+    minutes: overlapMinutes,
+    flexibleSlotIds,
+    message: `與固定時段「${pinnedSlot.title}」(${formatMinutes(pinnedSlot.startMinutes)}) 衝突，超時 ${overlapMinutes} 分鐘${flexHint}`,
+  };
+}
+
+/** 找出時間衝突與空檔，只看現有時間，不改動任何時段。 */
+export function detectDayConflicts(nextSlots: ScheduleSlot[]): ScheduleConflict[] {
+  const conflicts: ScheduleConflict[] = [];
+  for (let i = 1; i < nextSlots.length; i++) {
+    const prev = nextSlots[i - 1];
+    const curr = nextSlots[i];
+
+    // 同一起點：兩者皆固定或皆未固定才視為平行，僅其中一個固定則屬撞上固定時段
+    if (curr.startMinutes === prev.startMinutes) {
+      if (Boolean(curr.isPinned) !== Boolean(prev.isPinned)) {
+        const overlapMinutes =
+          prev.durationMinutes === null
+            ? curr.durationMinutes
+            : curr.durationMinutes === null
+              ? prev.durationMinutes
+              : Math.min(prev.durationMinutes, curr.durationMinutes);
+        if (overlapMinutes !== null && overlapMinutes > 0) {
+          const pinnedSlot = curr.isPinned ? curr : prev;
+          conflicts.push(buildPinnedCollision(nextSlots, i, pinnedSlot, overlapMinutes));
+        }
+      }
+      continue;
+    }
+
+    // 以前一組平行時段最晚的結束時間作為比較基準；任一成員無結束時間則不判衝突
+    let prevEnd: number | null = null;
+    let prevRef = prev;
+    let hasUnknownEnd = false;
+    for (let k = i - 1; k >= 0 && nextSlots[k].startMinutes === prev.startMinutes; k--) {
+      const member = nextSlots[k];
+      if (member.durationMinutes === null) {
+        hasUnknownEnd = true;
+        break;
+      }
+      const memberEnd = member.startMinutes + member.durationMinutes;
+      if (prevEnd === null || memberEnd >= prevEnd) {
+        prevEnd = memberEnd;
+        prevRef = member;
+      }
+    }
+    if (hasUnknownEnd || prevEnd === null) continue;
+
+    const diff = curr.startMinutes - prevEnd;
+    if (diff === 0) continue;
+
+    if (diff < 0) {
+      const overlapMinutes = -diff;
+      if (curr.isPinned) {
+        conflicts.push(buildPinnedCollision(nextSlots, i, curr, overlapMinutes));
+      } else {
+        conflicts.push({
+          slotId: curr.id,
+          kind: "overlap",
+          minutes: overlapMinutes,
+          flexibleSlotIds: [],
+          message: `「${prevRef.title}」結束時間晚於「${curr.title}」開始時間 ${overlapMinutes} 分鐘（重疊）`,
+        });
+      }
+    } else {
+      conflicts.push({
+        slotId: curr.id,
+        kind: "gap",
+        minutes: diff,
+        flexibleSlotIds: [],
+        message: `「${prevRef.title}」結束後至「${curr.title}」之間有 ${diff} 分鐘空檔`,
+      });
+    }
+  }
+
+  return conflicts;
+}
+
 /**
  * 依序重算單日時段開始時間（不覆寫 isPinned 時段，也不跨過 durationMinutes === null 自動推擠），
  * 並偵測固定時段衝突（pinned_collision）、重疊（overlap）與空檔（gap）。
@@ -147,63 +254,7 @@ export function recalculateDayTimes(
     curr.startMinutes = prev.startMinutes + prev.durationMinutes;
   }
 
-  const conflicts: ScheduleConflict[] = [];
-  for (let i = 1; i < nextSlots.length; i++) {
-    const prev = nextSlots[i - 1];
-    const curr = nextSlots[i];
-    if (prev.durationMinutes === null) continue;
-
-    const prevEnd = prev.startMinutes + prev.durationMinutes;
-    const diff = curr.startMinutes - prevEnd;
-    if (diff === 0) continue;
-
-    if (diff < 0) {
-      const overlapMinutes = -diff;
-      if (curr.isPinned) {
-        const flexibleSlots: ScheduleSlot[] = [];
-        for (let j = i - 1; j >= 0; j--) {
-          const candidate = nextSlots[j];
-          if (candidate.isFlexible) {
-            flexibleSlots.push(candidate);
-          }
-          if (candidate.isPinned || candidate.durationMinutes === null) {
-            break;
-          }
-        }
-        flexibleSlots.reverse();
-        const flexibleSlotIds = flexibleSlots.map((slot) => slot.id);
-        const flexHint =
-          flexibleSlots.length > 0
-            ? `；可優先縮短彈性時段：${flexibleSlots.map((slot) => slot.title).join("、")}`
-            : "";
-        conflicts.push({
-          slotId: curr.id,
-          kind: "pinned_collision",
-          minutes: overlapMinutes,
-          flexibleSlotIds,
-          message: `與固定時段「${curr.title}」(${formatMinutes(curr.startMinutes)}) 衝突，超時 ${overlapMinutes} 分鐘${flexHint}`,
-        });
-      } else {
-        conflicts.push({
-          slotId: curr.id,
-          kind: "overlap",
-          minutes: overlapMinutes,
-          flexibleSlotIds: [],
-          message: `「${prev.title}」結束時間晚於「${curr.title}」開始時間 ${overlapMinutes} 分鐘（重疊）`,
-        });
-      }
-    } else {
-      conflicts.push({
-        slotId: curr.id,
-        kind: "gap",
-        minutes: diff,
-        flexibleSlotIds: [],
-        message: `「${prev.title}」結束後至「${curr.title}」之間有 ${diff} 分鐘空檔`,
-      });
-    }
-  }
-
-  return { slots: nextSlots, conflicts };
+  return { slots: nextSlots, conflicts: detectDayConflicts(nextSlots) };
 }
 
 /** 依今天日期與營期設定，推測流程表應先顯示哪一天。 */
