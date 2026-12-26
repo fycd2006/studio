@@ -82,7 +82,7 @@ describe('PDF 匯出：API 失敗時的離線 Canvas 多頁備援 (e2e_fixture)'
     cy.wait('@exportApiFail');
 
     cy.toastText().should((text) => {
-      expect(text).to.include('匯出成功');
+      expect(text).to.include('已下載簡化版 PDF');
       expect(text).to.not.include('匯出失敗');
     });
 
