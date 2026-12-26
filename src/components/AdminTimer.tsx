@@ -40,6 +40,7 @@ import { useServerTime } from "@/hooks/use-server-time";
 import { useTranslation } from "@/lib/i18n-context";
 import { useTimer } from "@/lib/timer-context";
 import { useAlarmAudio } from "@/lib/alarm-audio";
+import { pushThemeChromeOverride, popThemeChromeOverride } from "@/lib/theme-color";
 import { rotationStop } from "@/lib/rotation-itinerary";
 import type { RotationTableData, LessonPlan, Camp } from "@/types/plan";
 
@@ -115,17 +116,18 @@ function keypadToSeconds(digits: string): number {
   return h * 3600 + m * 60 + s;
 }
 
-function setAllThemeColorMeta(color: string) {
-  if (typeof document === "undefined") return;
-  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
-    meta.setAttribute("content", color);
-  });
+const TIMER_SAVER_CHROME_ID = "admin-timer-saver";
+
+function applySaverChrome(theme: "oled" | "daylight") {
+  pushThemeChromeOverride(
+    TIMER_SAVER_CHROME_ID,
+    theme === "daylight" ? "#FFFFFF" : "#000000",
+    theme === "daylight" ? "light" : "dark",
+  );
 }
 
 function restoreThemeColor() {
-  if (typeof document === "undefined") return;
-  const isDark = document.documentElement.classList.contains("dark");
-  setAllThemeColorMeta(isDark ? "#0B1012" : "#F7F4F0");
+  popThemeChromeOverride(TIMER_SAVER_CHROME_ID);
 }
 
 interface KeypadBodyProps {
@@ -515,7 +517,7 @@ export function AdminTimer({
     setIsSaverMode(enter);
 
     if (enter) {
-      setAllThemeColorMeta(saverTheme === "daylight" ? "#FFFFFF" : "#000000");
+      applySaverChrome(saverTheme);
     } else {
       restoreThemeColor();
     }
@@ -547,7 +549,7 @@ export function AdminTimer({
 
   useEffect(() => {
     if (!isSaverMode) return;
-    setAllThemeColorMeta(saverTheme === "daylight" ? "#FFFFFF" : "#000000");
+    applySaverChrome(saverTheme);
   }, [isSaverMode, saverTheme]);
 
   useEffect(() => {

@@ -1223,7 +1223,7 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
   return (
     <div ref={slot} className="w-full">
       {createPortal(
-        <div data-drawing={full ? "fullscreen" : "inline"} className={cn("flex w-full flex-col bg-card",
+        <div data-drawing={full ? "fullscreen" : "inline"} data-zoomable-container="true" className={cn("flex w-full flex-col bg-card",
           full ? "h-full" : "rounded-xl border", previewOnly && "overflow-hidden")}>
           <input ref={fileInput} type="file" accept="image/*" hidden
             onChange={(event) => { void addImage(event.target.files?.[0]); event.target.value = ""; }} />
