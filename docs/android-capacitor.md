@@ -69,3 +69,10 @@ keytool -list -v -keystore ntut-cd-camp-release.jks -alias cd-camp
 1. 前往 GitHub Repo → **Actions → Build Android APK → Run workflow**。
 2. 選擇 `release`（已設 Keystore Secrets）或 `debug`。
 3. 執行完成後於該次 Run 的 **Artifacts** 下載 `NTUT-CD-Camp-v*.apk`，傳至社團群組或雲端硬碟即可安裝。
+
+## App 內的更新提醒
+
+使用者的 App 太舊、而且新的 APK 已經放上 GitHub Release，App 才會跳出「App 有新版」，設定頁也會出現更新按鈕。只有網站更新時不會提醒。
+
+- 需要重裝的版本寫在 `src/lib/apk-update.ts` 的 `ANDROID_SHELL_VERSION`。改到 `android/`、`capacitor.config.ts` 或 Capacitor 套件卻沒更新它，`npm run verify` 會紅，並說明要改哪裡。
+- 改了之後要記得發布 APK（執行 Build Android APK，並保留 `publish_release`）。APK 沒放上去，就不會有人看到提醒。

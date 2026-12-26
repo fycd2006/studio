@@ -24,6 +24,13 @@ export function isCapacitorNative(): boolean {
   }
 }
 
+/** 手機上安裝的 Android App 版本；不在 Android App 裡就回傳 null。 */
+export async function getInstalledAndroidVersion(): Promise<string | null> {
+  if (!isCapacitorNative() || Capacitor.getPlatform() !== "android") return null;
+  const { App } = await import("@capacitor/app");
+  return (await App.getInfo()).version;
+}
+
 /**
  * Syncs native Android status bar & system navigation bar color + icon contrast
  * in real time with `src/lib/theme-color.ts`. Supports distinct top/bottom
