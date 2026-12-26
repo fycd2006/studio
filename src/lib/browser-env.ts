@@ -1,3 +1,5 @@
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
+
 export interface BrowserEnv {
   isLine: boolean;
   isKakaoTalk: boolean;
@@ -39,6 +41,22 @@ export function detectBrowserEnv(): BrowserEnv {
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
   const isMobileOrTablet = isIOS || isAndroid || /Mobile|Tablet|Silk/i.test(ua);
+
+  if (isCapacitorNative()) {
+    return {
+      isLine: false,
+      isKakaoTalk: false,
+      isWeChat: false,
+      inAppName: null,
+      isInAppBrowser: false,
+      canAutoRedirect: false,
+      isIOS,
+      isAndroid,
+      isMobileOrTablet: true,
+      isSafari: false,
+      isStandalonePwa: true,
+    };
+  }
 
   const isLine = /\bLine\//i.test(ua);
   const isKakaoTalk = /KAKAOTALK/i.test(ua);

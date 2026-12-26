@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { useFirebase } from "@/firebase/provider";
 import { useToast } from "@/hooks/use-toast";
 import { detectBrowserEnv } from "@/lib/browser-env";
+import { getNativeGoogleIdToken, isCapacitorNative } from "@/lib/capacitor-bridge";
 import { cn } from "@/lib/utils";
 
 const passwordErrors: Record<string, string> = {
@@ -89,6 +90,9 @@ export function MemberPasswordSettings({ user }: { user: User }) {
     try {
       if (hasPassword) {
         await reauthenticateWithCredential(user, EmailAuthProvider.credential(email, currentPassword));
+      } else if (isCapacitorNative()) {
+        const idToken = await getNativeGoogleIdToken();
+        await reauthenticateWithCredential(user, GoogleAuthProvider.credential(idToken));
       } else {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: "select_account", login_hint: google?.email || email });

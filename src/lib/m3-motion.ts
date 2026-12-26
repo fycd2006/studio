@@ -1,4 +1,5 @@
 import type { Transition } from "framer-motion";
+import { triggerNativeHaptic } from "@/lib/capacitor-bridge";
 
 /**
  * Google Material 3 Expressive (M3E) Spring Physics Tokens.
@@ -36,8 +37,9 @@ export const M3_SPRING_FAST_EFFECTS: Transition = {
 /** Subtle tactile haptic tap on supported mobile devices (respects reduced motion). */
 export function triggerHaptic(durationMs = 8): void {
   if (typeof window === "undefined" || typeof navigator === "undefined") return;
-  if (!("vibrate" in navigator)) return;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (triggerNativeHaptic(durationMs)) return;
+  if (!("vibrate" in navigator)) return;
   try {
     navigator.vibrate(durationMs);
   } catch {

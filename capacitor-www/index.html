@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4F0" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B1012" />
+  <title>北科崇德 — 無法連線</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #F7F4F0;
+      --fg: #251E19;
+      --muted: #6C625B;
+      --btn: #C2410C;
+      --btn-fg: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0B1012;
+        --fg: #FFFFFF;
+        --muted: #98A3AB;
+        --btn: #FFB58A;
+        --btn-fg: #421700;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+      display: grid;
+      place-items: center;
+      padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+      touch-action: pan-x pan-y;
+    }
+    main {
+      max-width: 320px;
+      text-align: center;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    p {
+      margin: 0 0 24px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    button {
+      height: 44px;
+      padding: 0 24px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--btn);
+      color: var(--btn-fg);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:active { opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>目前無法連線到工作台</h1>
+    <p>請確認手機網路連線正常後，再點擊下方按鈕重新進入北科崇德營隊工作台。</p>
+    <button type="button" onclick="window.location.replace('https://ntutcdcamp.vercel.app')">
+      重新連線
+    </button>
+  </main>
+</body>
+</html>
