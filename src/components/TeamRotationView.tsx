@@ -54,6 +54,7 @@ function TeamHeroCarousel({
 }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
+  const programmaticTimerRef = useRef<number | null>(null);
   const isProgrammaticRef = useRef(false);
   const roundCount = table.rounds.length;
 
@@ -64,15 +65,26 @@ function TeamHeroCarousel({
     if (width <= 20) return;
     const targetLeft = rIdx * width;
     if (Math.abs(el.scrollLeft - targetLeft) > 8) {
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+      }
       isProgrammaticRef.current = true;
       el.scrollTo({ left: targetLeft, behavior: "smooth" });
-      window.setTimeout(() => { isProgrammaticRef.current = false; }, 320);
+      programmaticTimerRef.current = window.setTimeout(() => {
+        isProgrammaticRef.current = false;
+        programmaticTimerRef.current = null;
+      }, 650);
     }
   }, [rIdx, roundCount]);
 
   useEffect(() => {
     return () => {
       if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+      if (programmaticTimerRef.current !== null) window.clearTimeout(programmaticTimerRef.current);
     };
   }, []);
 

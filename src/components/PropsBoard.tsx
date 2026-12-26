@@ -227,20 +227,20 @@ function AnimatedCount({ value }: { value: string }) {
   }
 
   return (
-    <span className="relative inline-flex h-5 items-center overflow-hidden text-base font-semibold leading-5 tabular-nums text-foreground">
-      <AnimatePresence mode="popLayout" initial={false} custom={dir}>
+    <span className="relative inline-flex h-5 min-w-[1ch] items-center justify-center overflow-hidden text-base font-semibold leading-5 tabular-nums text-foreground">
+      <AnimatePresence mode="wait" initial={false} custom={dir}>
         <m.span
           key={value}
           custom={dir}
           variants={{
-            enter: (d: number) => ({ y: d * 6, opacity: 0 }),
+            enter: (d: number) => ({ y: d * 4, opacity: 0 }),
             center: { y: 0, opacity: 1 },
-            exit: (d: number) => ({ y: d * -6, opacity: 0 }),
+            exit: (d: number) => ({ y: d * -4, opacity: 0 }),
           }}
           initial="enter"
           animate="center"
           exit="exit"
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.09, ease: [0.22, 1, 0.36, 1] }}
           className="inline-block tabular-nums"
         >
           {value}

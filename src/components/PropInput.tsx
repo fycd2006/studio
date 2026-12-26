@@ -36,7 +36,7 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
   const resize = useCallback(() => {
     const el = textareaRef.current;
     if (el) {
-      el.style.height = "auto";
+      el.style.height = "0px";
       el.style.height = `${el.scrollHeight}px`;
     }
   }, []);

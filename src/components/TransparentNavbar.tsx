@@ -25,6 +25,7 @@ import {
   Moon,
   History,
   MessageSquareWarning,
+  X,
 } from "lucide-react";
 import {
   M3_SPRING_DEFAULT_SPATIAL,
@@ -149,6 +150,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   const activeViewers = isPlanDetail && presencePlanId === activePlanId ? presenceViewers : [];
   const lastScrollY = useRef(0);
   const closeSubmenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const plansOpenedByHoverRef = useRef(false);
   const desktopSubmenuContainerRef = useRef<HTMLDivElement>(null);
   const plansSubmenuToggleRef = useRef<HTMLButtonElement>(null);
 
@@ -260,11 +262,17 @@ export function TransparentNavbar({ groups }: NavbarProps) {
       clearTimeout(closeSubmenuTimeoutRef.current);
       closeSubmenuTimeoutRef.current = null;
     }
-    setActiveSubmenu(menu);
+    setActiveSubmenu((prev) => {
+      if (prev !== menu && menu === "plans") {
+        plansOpenedByHoverRef.current = true;
+      }
+      return menu;
+    });
   };
 
   const handleMouseLeave = () => {
     closeSubmenuTimeoutRef.current = setTimeout(() => {
+      plansOpenedByHoverRef.current = false;
       setActiveSubmenu(null);
     }, 180);
   };
@@ -876,7 +884,22 @@ export function TransparentNavbar({ groups }: NavbarProps) {
         ariaLabel={t("SETTINGS")}
         className="bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.97] backdrop-blur-xl ring-1 ring-foreground/[0.08] dark:ring-white/[0.09]"
       >
-        <div className="pb-4">
+        <div className="pb-8">
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-xs font-semibold text-muted-foreground">{t("SETTINGS")}</span>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setIsMobileMenuOpen(false);
+                setIsCampSwitcherExpanded(false);
+              }}
+              aria-label="關閉選單"
+              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-surface-container text-foreground transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
           {renderMenuBody(true)}
         </div>
       </BottomSheet>
@@ -1023,9 +1046,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                       aria-label={language === "zh" ? "切換教案組別選單" : "Toggle plan groups menu"}
                       aria-expanded={isPlansSubmenuOpen}
                       aria-controls="desktop-plans-submenu"
-                      onClick={() =>
-                        setActiveSubmenu((prev) => (prev === "plans" ? null : "plans"))
-                      }
+                      onClick={() => {
+                        if (activeSubmenu === "plans" && plansOpenedByHoverRef.current) {
+                          plansOpenedByHoverRef.current = false;
+                          return;
+                        }
+                        plansOpenedByHoverRef.current = false;
+                        setActiveSubmenu((prev) => (prev === "plans" ? null : "plans"));
+                      }}
                       className="inline-flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded-r-full pr-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                     >
                       <ChevronUp

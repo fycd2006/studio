@@ -426,7 +426,7 @@ export default function Home() {
 
       {/* ── 2. KINETIC AUTO-SWITCHING MILESTONES ── */}
       <section className="mx-auto w-full max-w-[1440px] px-5 py-12 sm:px-10 sm:py-16 md:px-14 xl:px-20">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-5 flex min-h-9 flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">
             {t("MILESTONES")}
           </h2>
@@ -437,7 +437,7 @@ export default function Home() {
                 variant="soft"
                 size="sm"
                 onClick={() => setSelectedStage(currentFocusedIdx)}
-                className="min-h-11 px-3 text-xs sm:h-8 sm:min-h-0"
+                className="h-8 px-2.5 text-xs"
               >
                 回到{timeline[currentFocusedIdx]?.label}
               </TonalPillButton>
@@ -557,7 +557,12 @@ export default function Home() {
                   </div>
 
                   <div className="relative z-10 my-auto py-4">
-                    <h3 className="text-[48px] font-medium leading-none tracking-[-0.03em] lg:text-[54px]">
+                    <h3
+                      className={cn(
+                        "text-[48px] font-medium leading-none tracking-[-0.03em] lg:text-[54px]",
+                        st === "current" ? "text-tonal-on-primary-soft" : "text-foreground",
+                      )}
+                    >
                       {node.label}
                     </h3>
                   </div>

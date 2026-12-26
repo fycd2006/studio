@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { AnimatePresence, animate, m, useMotionValue, useReducedMotion } from "framer-motion";
+import { animate, m, useMotionValue, useReducedMotion } from "framer-motion";
 import { AlertCircle, Eye, EyeOff, LoaderCircle, ArrowRight, CircleCheck } from "lucide-react";
 import { triggerHaptic } from "@/lib/m3-motion";
 import { FirebaseError } from "firebase/app";
@@ -192,19 +192,7 @@ export function AccountLogin() {
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{subtitle}</p>
       </div>
       <InAppBrowserBanner variant="login" />
-      <AnimatePresence mode="wait" initial={false}>
-        <m.div
-          key={viewKey}
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }
-          }
-          className="space-y-3"
-        >
+      <div key={viewKey} className="space-y-3 route-enter">
           {joining && user?.email && (
             <p className="break-all rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
               登入帳號：<span className="font-medium text-foreground">{user.email}</span>
@@ -274,8 +262,7 @@ export function AccountLogin() {
               </div>
             </label>
           </>}
-        </m.div>
-      </AnimatePresence>
+      </div>
       {(message || notice) && <div role={sent ? "status" : "alert"} data-testid="login-error"
         className={sent
           ? "flex items-start gap-2 rounded-lg border border-emerald-500/25 bg-emerald-50/90 p-3 text-sm text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100"
