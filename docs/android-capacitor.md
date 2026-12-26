@@ -10,6 +10,8 @@
 | 外層鎖定不縮放、內層表格可縮放 | `android/app/src/main/java/tw/edu/ntut/cdcamp/MainActivity.java` + `src/components/ui/PinchZoomContainer.tsx` | 停用外層 WebView 縮放，僅保留表格與藍圖畫布的內層兩指縮放 |
 | Android 原生 Google 登入 | `@capacitor-firebase/authentication` + `src/lib/capacitor-bridge.ts` | 避開 Google 封鎖 WebView `signInWithPopup`（403 `disallowed_useragent`） |
 | 原生觸覺回饋與實體返回鍵 | `@capacitor/haptics` + `@capacitor/app` | 依序返回站內瀏覽歷程，最底層才退至背景 |
+| 系統鬧鐘音軌統一響鈴 | `android/app/src/main/java/tw/edu/ntut/cdcamp/CampAlarmEngine.java` + `android/app/src/main/res/raw/` + `src/lib/alarm-audio.tsx` | 走 Android 系統 `USAGE_ALARM` 鬧鐘音軌播與網頁相同的 `beep.wav` / `alarm_urgent.wav`（媒體靜音時仍會響），支援全體統一響鈴秒數與一鍵停止 |
+| 原生通知與鎖屏／省電模式強制喚醒 | `CampNotificationHelper.java` + `CampAlarmReceiver.java` + `MainActivity.java` + `src/hooks/use-timer-alarms.ts` | 補齊 Android 13+ `POST_NOTIFICATIONS` 與通知頻道，並以 `AlarmManager.setAlarmClock()` 排程剩 3 分鐘與時間到，搭配 `WakeLock`、`FullScreenIntent` 與通知列「關閉鬧鐘」按鈕；與前景響鈴共享 `SharedPreferences` 去重不雙響 |
 
 ---
 

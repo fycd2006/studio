@@ -1,17 +1,31 @@
 "use client";
 
-import { useCallback, useEffect } from 'react';
+import { createElement, useCallback, useEffect } from 'react';
 import { useTimer } from '@/lib/timer-context';
 import { useTranslation } from '@/lib/i18n-context';
 import { useToast } from '@/hooks/use-toast';
-import { getCorrectedNow } from '@/hooks/use-server-time';
+import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
+import { getCorrectedNow, getServerTimeOffset } from '@/hooks/use-server-time';
 import {
+  cancelNativeTimerAlarms,
+  isCapacitorNative,
+  scheduleNativeTimerAlarms,
+} from '@/lib/capacitor-bridge';
+import {
+  computeNativeAlarmTimestamps,
   dueMilestones,
   readClaimed,
   writeClaimed,
   type AlarmMilestone,
 } from '@/lib/timer-state';
-import { ringAlarm, notifyAlarm, warmUpAlarmAudio, setKeepAlive } from '@/lib/alarm-audio';
+import {
+  ringAlarm,
+  stopAlarm,
+  notifyAlarm,
+  warmUpAlarmAudio,
+  setKeepAlive,
+  useAlarmAudio,
+} from '@/lib/alarm-audio';
 
 /**
  * 全站唯一的響鈴消費者。
@@ -39,7 +53,8 @@ import { ringAlarm, notifyAlarm, warmUpAlarmAudio, setKeepAlive } from '@/lib/al
  *     `remaining` 是 0，照字面解讀的話每次開頁都會「時間到」。
  */
 export function useTimerAlarms(): void {
-  const { phase, remaining, duration, targetEndTime } = useTimer();
+  const { phase, remaining, duration, targetEndTime, alarmDurationSeconds } = useTimer();
+  const { readiness } = useAlarmAudio();
   const { t } = useTranslation();
   const { toast } = useToast();
 
@@ -56,8 +71,13 @@ export function useTimerAlarms(): void {
           break;
         case 'sound-reminder':
           toast({ title: t('THREE_MIN_LEFT'), description: t('PREPARE_ROTATION') });
-          ringAlarm('reminder');
-          notifyAlarm({ title: t('THREE_MIN_LEFT'), body: t('PREPARE_ROTATION') });
+          ringAlarm('reminder', { roundKey: targetEndTime });
+          notifyAlarm({
+            title: t('THREE_MIN_LEFT'),
+            body: t('PREPARE_ROTATION'),
+            roundKey: targetEndTime,
+            pattern: 'reminder',
+          });
           break;
         case 'warmup-and-notify':
           // 時間到前幾秒先把音訊硬體叫醒，真的要響的時候才不會卡在 readyState
@@ -74,13 +94,27 @@ export function useTimerAlarms(): void {
             title: t('TIME_FOR_ROTATION'),
             description: t('PLEASE_ROTATE'),
             variant: 'destructive',
+            action: createElement(
+              ToastAction,
+              { altText: '關閉鬧鐘', onClick: () => stopAlarm() },
+              '關閉鬧鐘',
+            ) as unknown as ToastActionElement,
           });
-          ringAlarm('timeup');
-          notifyAlarm({ title: t('TIME_FOR_ROTATION'), body: t('PLEASE_ROTATE'), urgent: true });
+          ringAlarm('timeup', {
+            durationSeconds: alarmDurationSeconds,
+            roundKey: targetEndTime,
+          });
+          notifyAlarm({
+            title: t('TIME_FOR_ROTATION'),
+            body: t('PLEASE_ROTATE'),
+            urgent: true,
+            roundKey: targetEndTime,
+            pattern: 'timeup',
+          });
           break;
       }
     },
-    [t, toast],
+    [t, toast, alarmDurationSeconds, targetEndTime],
   );
 
   const evaluate = useCallback(() => {
@@ -117,6 +151,46 @@ export function useTimerAlarms(): void {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [evaluate]);
+
+  // Android 原生 App：同步排程系統 AlarmManager.setAlarmClock，鎖屏／Doze 模式也能準時喚醒
+  const syncNativeSchedule = useCallback(() => {
+    if (!isCapacitorNative()) return;
+    if (phase === 'running' && targetEndTime) {
+      const { reminderAtMs, timeupAtMs } = computeNativeAlarmTimestamps({
+        targetEndTime,
+        durationSeconds: duration,
+        serverTimeOffsetMs: getServerTimeOffset(),
+      });
+      void scheduleNativeTimerAlarms({
+        roundKey: targetEndTime,
+        reminderAtMs,
+        timeupAtMs,
+        alarmDurationSeconds,
+        playSound: readiness !== 'off',
+        reminderTitle: t('THREE_MIN_LEFT'),
+        reminderBody: t('PREPARE_ROTATION'),
+        timeupTitle: t('TIME_FOR_ROTATION'),
+        timeupBody: t('PLEASE_ROTATE'),
+      });
+    } else if (phase !== 'loading') {
+      cancelNativeTimerAlarms();
+    }
+  }, [phase, targetEndTime, duration, alarmDurationSeconds, readiness, t]);
+
+  useEffect(() => {
+    syncNativeSchedule();
+  }, [syncNativeSchedule]);
+
+  useEffect(() => {
+    if (!isCapacitorNative()) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && phase === 'running') {
+        syncNativeSchedule();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [phase, syncNativeSchedule]);
 
   // 回合進行中用靜音迴圈保住背景的 JS（iOS/Android）。原本只在計時分頁上跑，
   // 所以其他頁面的裝置一進背景就什麼都不會發生了。

@@ -98,6 +98,8 @@ export interface UserSettings {
   isRunning: boolean;
   isReminderSet: boolean;
   isAlarmSet: boolean;
+  /** 全體統一的時間到響鈴長度（秒，1–60；預設 5）。 */
+  alarmDurationSeconds?: number;
   updatedAt: number;
   activityTypes?: string[];
   groupTypes?: string[];

@@ -2,6 +2,12 @@
 
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
+export interface NativeNotificationPermissionStatus {
+  granted: boolean;
+  exactAlarmGranted: boolean;
+  fullScreenGranted: boolean;
+}
+
 interface SystemChromePluginInterface {
   setBars(options: {
     color: string;
@@ -10,6 +16,36 @@ interface SystemChromePluginInterface {
     bottomDarkIcons?: boolean;
   }): Promise<void>;
   setKeepAwake(options: { enabled: boolean }): Promise<void>;
+  playAlarm(options: {
+    pattern: "reminder" | "timeup";
+    durationSeconds?: number;
+    roundKey?: number;
+  }): Promise<{ played?: boolean; alreadyFired?: boolean }>;
+  stopAlarm(): Promise<void>;
+  getNotificationPermissionStatus(): Promise<Partial<NativeNotificationPermissionStatus>>;
+  requestNotificationPermission(): Promise<Partial<NativeNotificationPermissionStatus>>;
+  showNotification(options: {
+    title: string;
+    body: string;
+    silent?: boolean;
+    urgent?: boolean;
+    tag?: string;
+    roundKey?: number;
+    pattern?: "reminder" | "timeup";
+  }): Promise<{ shown?: boolean }>;
+  scheduleTimerAlarms(options: {
+    roundKey: number;
+    reminderAtMs?: number;
+    timeupAtMs?: number;
+    alarmDurationSeconds: number;
+    playSound: boolean;
+    reminderTitle: string;
+    reminderBody: string;
+    timeupTitle: string;
+    timeupBody: string;
+  }): Promise<{ scheduled?: boolean; exact?: boolean }>;
+  cancelTimerAlarms(): Promise<void>;
+  openAlarmSettings(options?: { target?: "notifications" | "exact" }): Promise<void>;
 }
 
 const SystemChrome = registerPlugin<SystemChromePluginInterface>("SystemChrome");
@@ -58,6 +94,126 @@ export function setNativeKeepAwake(enabled: boolean): boolean {
   if (!isCapacitorNative()) return false;
   void SystemChrome.setKeepAwake({ enabled }).catch(() => {});
   return true;
+}
+
+/**
+ * Plays the unified camp alarm sound on Android's system alarm stream (USAGE_ALARM),
+ * bypassing media volume mute. Returns `'already-fired'` if the background
+ * BroadcastReceiver already played this round's pattern, or `'unavailable'` on web
+ * or older APK shells without the method so callers can fall back to web audio.
+ */
+export async function playNativeAlarm(
+  pattern: "reminder" | "timeup",
+  durationSeconds?: number,
+  roundKey?: number,
+): Promise<"played" | "already-fired" | "unavailable"> {
+  if (!isCapacitorNative()) return "unavailable";
+  try {
+    const res = await SystemChrome.playAlarm({ pattern, durationSeconds, roundKey });
+    if (res?.alreadyFired) return "already-fired";
+    return res?.played !== false ? "played" : "unavailable";
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Stops any active native Android alarm playback and clears alarm notifications. */
+export function stopNativeAlarm(): void {
+  if (!isCapacitorNative()) return;
+  void SystemChrome.stopAlarm().catch(() => {});
+}
+
+function normalizePermissionStatus(
+  raw: Partial<NativeNotificationPermissionStatus> | undefined,
+): NativeNotificationPermissionStatus | null {
+  if (!raw || typeof raw.granted !== "boolean") return null;
+  return {
+    granted: raw.granted,
+    exactAlarmGranted: Boolean(raw.exactAlarmGranted),
+    fullScreenGranted: Boolean(raw.fullScreenGranted),
+  };
+}
+
+/** Queries Android native notification, exact alarm, and full-screen intent permissions. */
+export async function getNativeNotificationPermissionStatus(): Promise<NativeNotificationPermissionStatus | null> {
+  if (!isCapacitorNative()) return null;
+  try {
+    return normalizePermissionStatus(await SystemChrome.getNotificationPermissionStatus());
+  } catch {
+    return null;
+  }
+}
+
+/** Requests Android 13+ POST_NOTIFICATIONS runtime permission (safe no-op on web/older APK). */
+export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermissionStatus | null> {
+  if (!isCapacitorNative()) return null;
+  try {
+    return normalizePermissionStatus(await SystemChrome.requestNotificationPermission());
+  } catch {
+    return null;
+  }
+}
+
+/** Posts a native Android notification (replaces Web Notification API inside WebView). */
+export async function showNativeNotification(options: {
+  title: string;
+  body: string;
+  silent?: boolean;
+  urgent?: boolean;
+  tag?: string;
+  roundKey?: number;
+  pattern?: "reminder" | "timeup";
+}): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.showNotification(options);
+    return Boolean(res?.shown);
+  } catch {
+    return false;
+  }
+}
+
+/** Schedules exact AlarmManager.setAlarmClock wake-ups for lock-screen / Doze mode. */
+export async function scheduleNativeTimerAlarms(options: {
+  roundKey: number;
+  reminderAtMs: number | null;
+  timeupAtMs: number | null;
+  alarmDurationSeconds: number;
+  playSound: boolean;
+  reminderTitle: string;
+  reminderBody: string;
+  timeupTitle: string;
+  timeupBody: string;
+}): Promise<{ scheduled: boolean; exact: boolean } | null> {
+  if (!isCapacitorNative()) return null;
+  try {
+    const res = await SystemChrome.scheduleTimerAlarms({
+      roundKey: options.roundKey,
+      reminderAtMs: options.reminderAtMs ?? 0,
+      timeupAtMs: options.timeupAtMs ?? 0,
+      alarmDurationSeconds: options.alarmDurationSeconds,
+      playSound: options.playSound,
+      reminderTitle: options.reminderTitle,
+      reminderBody: options.reminderBody,
+      timeupTitle: options.timeupTitle,
+      timeupBody: options.timeupBody,
+    });
+    return { scheduled: Boolean(res?.scheduled), exact: Boolean(res?.exact) };
+  } catch {
+    return null;
+  }
+}
+
+/** Cancels any pending native Android AlarmManager wake-ups. */
+export function cancelNativeTimerAlarms(): void {
+  if (!isCapacitorNative()) return;
+  void SystemChrome.cancelTimerAlarms().catch(() => {});
+}
+
+/** Opens Android app notification settings or exact-alarm permission screen. */
+export function openNativeAlarmSettings(target: "notifications" | "exact" = "notifications"): void {
+  if (!isCapacitorNative()) return;
+  void SystemChrome.openAlarmSettings({ target }).catch(() => {});
 }
 
 /** Fires native Android tactile impact via @capacitor/haptics when inside the app shell. */

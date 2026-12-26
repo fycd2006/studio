@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  BellOff,
   Moon,
   Sun,
   Plus,
@@ -34,12 +35,19 @@ import {
 } from "@/components/ui/studio-primitives";
 import { useToast } from "@/hooks/use-toast";
 import { M3_SPRING_DEFAULT_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
-import { setNativeKeepAwake } from "@/lib/capacitor-bridge";
+import {
+  getNativeNotificationPermissionStatus,
+  isCapacitorNative,
+  openNativeAlarmSettings,
+  requestNativeNotificationPermission,
+  setNativeKeepAwake,
+} from "@/lib/capacitor-bridge";
 import { cn } from "@/lib/utils";
 import { useServerTime } from "@/hooks/use-server-time";
 import { useTranslation } from "@/lib/i18n-context";
 import { useTimer } from "@/lib/timer-context";
-import { useAlarmAudio } from "@/lib/alarm-audio";
+import { useAlarmAudio, ringAlarm } from "@/lib/alarm-audio";
+import { ALARM_DURATION_OPTIONS } from "@/lib/timer-state";
 import { pushThemeChromeOverride, popThemeChromeOverride } from "@/lib/theme-color";
 import { rotationStop } from "@/lib/rotation-itinerary";
 import { localDate } from "@/lib/camp-day";
@@ -415,6 +423,7 @@ export function AdminTimer({
   const [isSaverMode, setIsSaverMode] = useState(false);
   const [saverTheme, setSaverTheme] = useState<"oled" | "daylight">("oled");
   const [wakeLockFailed, setWakeLockFailed] = useState(false);
+  const [nativeNotifyGranted, setNativeNotifyGranted] = useState<boolean | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [portalMounted, setPortalMounted] = useState(false);
   const [addMinuteFeedbackId, setAddMinuteFeedbackId] = useState<number | null>(null);
@@ -424,8 +433,75 @@ export function AdminTimer({
   const addMinuteSeqRef = useRef(0);
   const addMinuteFeedbackTimerRef = useRef<number | null>(null);
 
-  const { readiness, enable, disable } = useAlarmAudio();
+  const { readiness, isRinging, enable, disable, stop: stopAlarm } = useAlarmAudio();
   const audioUnlocked = readiness === "ready";
+
+  const refreshNativeNotifyPermission = useCallback(async () => {
+    if (!isCapacitorNative()) return;
+    const status = await getNativeNotificationPermissionStatus();
+    if (status) setNativeNotifyGranted(status.granted);
+  }, []);
+
+  useEffect(() => {
+    if (!isCapacitorNative()) return;
+    void refreshNativeNotifyPermission();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshNativeNotifyPermission();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshNativeNotifyPermission]);
+
+  const handleRequestNativeNotify = async () => {
+    triggerHaptic(6);
+    const status = await requestNativeNotificationPermission();
+    if (!status) {
+      openNativeAlarmSettings("notifications");
+      return;
+    }
+    setNativeNotifyGranted(status.granted);
+    if (!status.granted) {
+      openNativeAlarmSettings("notifications");
+    }
+  };
+
+  const handleSetAlarmDuration = async (seconds: number) => {
+    if (isLocked) return;
+    triggerHaptic(6);
+    const ok = await timer.setAlarmDuration(seconds);
+    if (ok) {
+      toast({ title: `已更新全體響鈴長度：${seconds} 秒` });
+    } else {
+      toast({
+        title: "設定響鈴長度失敗",
+        description: "無法寫入計時器設定，請確認網路或權限後重試。",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handlePreviewAlarm = async () => {
+    triggerHaptic(8);
+    if (isRinging) {
+      stopAlarm();
+      return;
+    }
+    if (!audioUnlocked) {
+      const ok = await enable();
+      void refreshNativeNotifyPermission();
+      if (!ok) {
+        toast({
+          title: t("AUDIO_UNLOCK_FAILED_TITLE"),
+          description: t("AUDIO_UNLOCK_FAILED_DESC"),
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    ringAlarm("timeup", { durationSeconds: timer.alarmDurationSeconds });
+  };
 
   const activeCamp = camps.find((c) => c.id === activeCampId);
   const dayTables = tables.filter((table) => (table.day || "Day 1") === selectedDay);
@@ -1045,6 +1121,17 @@ export function AdminTimer({
 
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="sm:hidden text-xs text-muted-foreground tabular-nums">{clockLabel}</span>
+          {nativeNotifyGranted === false && (
+            <button
+              type="button"
+              data-testid="timer-native-notify-btn"
+              onClick={() => void handleRequestNativeNotify()}
+              className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-tonal-alert-soft px-3 text-xs font-semibold text-tonal-on-alert-soft transition-opacity hover:opacity-90 active:scale-[0.97]"
+            >
+              <BellOff className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{language === "en" ? "Notifications off · Enable" : "通知未開啟 · 點此開啟"}</span>
+            </button>
+          )}
           {wakeLockFailed && (
             <span
               title="瀏覽器未支援或拒絕螢幕恆亮，建議手動延長螢幕逾時"
@@ -1243,47 +1330,146 @@ export function AdminTimer({
             </div>
           </div>
 
-          {!isLocked ? (
-            <div data-testid="timer-console" className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                data-testid="timer-add-minute"
-                onClick={handleAddMinute}
-                className={cn(
-                  "h-[60px] rounded-full text-base font-medium tabular-nums cursor-pointer",
-                  "transition-[background-color,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
-                  isFinished
-                    ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
-                    : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
-                )}
-              >
-                +1:00
-              </button>
+          {isRinging && (
+            <button
+              type="button"
+              data-testid="timer-stop-alarm"
+              onClick={() => {
+                triggerHaptic(10);
+                stopAlarm();
+              }}
+              className={cn(
+                "mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold cursor-pointer",
+                "transition-[transform,opacity] duration-150 active:scale-[0.97] hover:opacity-90 motion-reduce:transition-none",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                isFinished
+                  ? "bg-tonal-on-alert-soft text-tonal-alert-soft"
+                  : "bg-tonal-alert text-white",
+              )}
+            >
+              <BellOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>關閉鬧鐘</span>
+            </button>
+          )}
 
-              <button
-                type="button"
-                data-testid="timer-start"
-                aria-label={timer.isRunning ? "暫停倒數" : "開始倒數"}
-                onClick={toggleTimer}
+          {!isLocked ? (
+            <div data-testid="timer-console" className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  data-testid="timer-add-minute"
+                  onClick={handleAddMinute}
+                  className={cn(
+                    "h-[60px] rounded-full text-base font-medium tabular-nums cursor-pointer",
+                    "transition-[background-color,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                    isFinished
+                      ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
+                      : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                  )}
+                >
+                  +1:00
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="timer-start"
+                  aria-label={timer.isRunning ? "暫停倒數" : "開始倒數"}
+                  onClick={toggleTimer}
+                  className={cn(
+                    "h-[60px] inline-flex items-center justify-center cursor-pointer",
+                    "transition-[opacity,transform,background-color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 hover:opacity-90 motion-reduce:transition-none motion-reduce:active:scale-100",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container",
+                    timer.isRunning ? "rounded-[20px]" : "rounded-full",
+                    isFinished
+                      ? "bg-tonal-on-alert-soft text-tonal-alert-soft"
+                      : "bg-tonal-primary text-tonal-on-primary",
+                  )}
+                >
+                  {timer.isRunning ? (
+                    <Pause className="h-6 w-6 fill-current" aria-hidden="true" />
+                  ) : isFinished ? (
+                    <Square className="h-5 w-5 fill-current" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-6 w-6 fill-current" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <div
+                data-testid="timer-alarm-duration-group"
                 className={cn(
-                  "h-[60px] inline-flex items-center justify-center cursor-pointer",
-                  "transition-[opacity,transform,background-color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 hover:opacity-90 motion-reduce:transition-none motion-reduce:active:scale-100",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container",
-                  timer.isRunning ? "rounded-[20px]" : "rounded-full",
-                  isFinished
-                    ? "bg-tonal-on-alert-soft text-tonal-alert-soft"
-                    : "bg-tonal-primary text-tonal-on-primary",
+                  "rounded-2xl px-3.5 py-3 space-y-2.5",
+                  isFinished ? "bg-black/10" : "bg-surface-container-high/70",
                 )}
               >
-                {timer.isRunning ? (
-                  <Pause className="h-6 w-6 fill-current" aria-hidden="true" />
-                ) : isFinished ? (
-                  <Square className="h-5 w-5 fill-current" aria-hidden="true" />
-                ) : (
-                  <Play className="h-6 w-6 fill-current" aria-hidden="true" />
-                )}
-              </button>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
+                    )}
+                  >
+                    時間到響鈴（全體同步）
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="timer-alarm-preview"
+                    onClick={handlePreviewAlarm}
+                    className={cn(
+                      "inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      isRinging
+                        ? "bg-tonal-alert text-white hover:opacity-90"
+                        : isFinished
+                          ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
+                          : "bg-surface-container text-foreground hover:bg-surface-container-hover",
+                    )}
+                  >
+                    {isRinging ? (
+                      <>
+                        <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>停止</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>試聽</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="時間到響鈴秒數"
+                  className="grid grid-cols-5 gap-1.5"
+                >
+                  {ALARM_DURATION_OPTIONS.map((sec) => {
+                    const selected = timer.alarmDurationSeconds === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`timer-alarm-duration-${sec}`}
+                        onClick={() => handleSetAlarmDuration(sec)}
+                        className={cn(
+                          "min-h-11 md:min-h-9 rounded-full text-xs font-semibold tabular-nums cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                          selected
+                            ? isFinished
+                              ? "bg-tonal-on-alert-soft text-tonal-alert-soft"
+                              : "bg-tonal-primary-soft text-tonal-on-primary-soft"
+                            : isFinished
+                              ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
+                              : "bg-surface-container text-foreground hover:bg-surface-container-hover",
+                        )}
+                      >
+                        {sec}秒
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           ) : (
             <p
@@ -1555,13 +1741,33 @@ export function AdminTimer({
               </div>
             </div>
 
-            <div
-              className={cn(
-                "text-center text-[13px]",
-                saverTheme === "daylight" ? "text-slate-700" : "text-slate-400",
+            <div className="flex flex-col items-center gap-3">
+              {isRinging && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    stopAlarm();
+                  }}
+                  className={cn(
+                    "inline-flex min-h-12 items-center gap-2 rounded-full px-6 text-sm font-semibold cursor-pointer transition-opacity hover:opacity-90",
+                    saverTheme === "daylight"
+                      ? "bg-red-700 text-white"
+                      : "bg-[#FFB4AB] text-[#690005]",
+                  )}
+                >
+                  <BellOff className="h-4 w-4" aria-hidden="true" />
+                  <span>關閉鬧鐘</span>
+                </button>
               )}
-            >
-              請按右上角「關閉」或 Esc 離開（已停用雙擊避免誤觸）
+              <div
+                className={cn(
+                  "text-center text-[13px]",
+                  saverTheme === "daylight" ? "text-slate-700" : "text-slate-400",
+                )}
+              >
+                請按右上角「關閉」或 Esc 離開（已停用雙擊避免誤觸）
+              </div>
             </div>
           </div>,
           document.body,

@@ -7,7 +7,12 @@ import { doc, runTransaction, updateDoc } from 'firebase/firestore';
 import { useDoc, useMemoFirebase, useUser } from '@/firebase';
 import { UserSettings } from '@/types/plan';
 import { getCorrectedNow, getServerTimeOffset, useServerTime } from '@/hooks/use-server-time';
-import { deriveSnapshot, DEFAULT_DURATION_SECONDS, type TimerPhase } from '@/lib/timer-state';
+import {
+  deriveSnapshot,
+  DEFAULT_DURATION_SECONDS,
+  normalizeAlarmDuration,
+  type TimerPhase,
+} from '@/lib/timer-state';
 
 export interface TimerContextType {
   duration: number;
@@ -23,7 +28,11 @@ export interface TimerContextType {
   targetEndTime: number | undefined;
   /** `phase === 'running'` 的方便寫法。 */
   isRunning: boolean;
+  /** 全體統一的時間到響鈴秒數（1–60，預設 5）。 */
+  alarmDurationSeconds: number;
   setDuration: (d: number) => Promise<boolean>;
+  /** 僅管理員可用：設定全體統一的時間到響鈴秒數。 */
+  setAlarmDuration: (seconds: number) => Promise<boolean>;
   /** 開始或續跑。剩餘 0（上一輪剛跑完）時自動從設定時長重新起算。 */
   start: () => Promise<boolean>;
   /** 暫停：把剩餘量停在 `timeLeft`，並清掉截止時刻。 */
@@ -176,6 +185,14 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     phase: snapshot.phase,
     targetEndTime: snapshot.targetEndTime,
     isRunning: snapshot.phase === 'running',
+    alarmDurationSeconds: normalizeAlarmDuration(settings?.alarmDurationSeconds),
+    setAlarmDuration: (seconds: number): Promise<boolean> => {
+      if (!db || role !== 'admin') return Promise.resolve(false);
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+        alarmDurationSeconds: normalizeAlarmDuration(seconds),
+        updatedAt: getCorrectedNow(),
+      }));
+    },
     start: (): Promise<boolean> => {
       if (!db) return Promise.resolve(false);
       // 起算值來自 snapshot，不是 localTimeLeft —— 上一輪跑完時後者是 0，

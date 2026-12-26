@@ -1,9 +1,13 @@
 package tw.edu.ntut.cdcamp;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -14,10 +18,15 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    public static final String EXTRA_FROM_ALARM = "tw.edu.ntut.cdcamp.EXTRA_FROM_ALARM";
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SystemChromePlugin.class);
         super.onCreate(savedInstanceState);
+
+        CampNotificationHelper.ensureChannels(this);
+        applyAlarmLockScreenFlags(getIntent());
 
         // Apply matching Light/Dark system bars immediately on cold start (zero flash)
         int nightMask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -55,9 +64,22 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyAlarmLockScreenFlags(intent);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         SystemChromePlugin.reapplyLastBarColors(this);
+    }
+
+    @Override
+    public void onPause() {
+        clearAlarmLockScreenFlags();
+        super.onPause();
     }
 
     @Override
@@ -65,6 +87,40 @@ public class MainActivity extends BridgeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             SystemChromePlugin.reapplyLastBarColors(this);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyAlarmLockScreenFlags(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_FROM_ALARM, false)) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } else {
+            Window window = getWindow();
+            if (window != null) {
+                window.addFlags(
+                        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                );
+            }
+        }
+        intent.removeExtra(EXTRA_FROM_ALARM);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void clearAlarmLockScreenFlags() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false);
+            setTurnScreenOn(false);
+        } else {
+            Window window = getWindow();
+            if (window != null) {
+                window.clearFlags(
+                        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                );
+            }
         }
     }
 }

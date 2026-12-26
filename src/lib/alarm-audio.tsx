@@ -1,6 +1,14 @@
 "use client";
 
 import React, { useSyncExternalStore } from 'react';
+import {
+  isCapacitorNative,
+  playNativeAlarm,
+  requestNativeNotificationPermission,
+  showNativeNotification,
+  stopNativeAlarm,
+} from '@/lib/capacitor-bridge';
+import { buildAlarmSchedule, normalizeAlarmDuration } from '@/lib/timer-state';
 
 /**
  * 警報音效的**能力**，以及全庫唯一碰 `camp-audio-unlocked` 的地方。
@@ -43,22 +51,6 @@ const SILENT_SRC =
 export type AlarmReadiness = 'off' | 'needs-gesture' | 'ready';
 export type AlarmPattern = 'reminder' | 'timeup';
 
-/**
- * 重播節奏（毫秒）。`reminder` 與原本 3 分鐘提醒的排程逐字相同。
- * 要換成另一個音色的話，這裡是唯一要改的地方（放一支 public/alarm.wav
- * ＋ 在 public/sw.js 的 STATIC_ASSETS 加一行即可）。
- */
-const PATTERNS: Record<AlarmPattern, number[]> = {
-  reminder: [0, 300, 1000, 1300, 2000, 2300],
-  // 急促高頻四連響 × 4 組（約 3.4 秒），確保戶外吵雜現場也能立即聽見
-  timeup: [
-    0, 165, 330, 495,
-    880, 1045, 1210, 1375,
-    1760, 1925, 2090, 2255,
-    2640, 2805, 2970, 3135,
-  ],
-};
-
 // ── module 狀態 ─────────────────────────────────────────────────────────────
 
 /** 由 `<AlarmAudioElements/>` 註冊進來的 DOM 元素。 */
@@ -73,16 +65,55 @@ let sharedContext: AudioContext | null = null;
  */
 let verified = false;
 let initialised = false;
+let ringing = false;
+let activeAlarmRun = 0;
+let activeTimeouts: number[] = [];
 
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-function readIntent(): boolean {
+function getIsRinging(): boolean {
+  return ringing;
+}
+
+function setRinging(next: boolean): void {
+  if (ringing === next) return;
+  ringing = next;
+  emit();
+}
+
+function clearScheduledTimeouts(): void {
+  activeTimeouts.forEach((id) => window.clearTimeout(id));
+  activeTimeouts = [];
+}
+
+/** 立刻停止目前正在響的鬧鐘（含 Android 原生鬧鐘音軌與網頁 `<audio>` 排程）。 */
+export function stopAlarm(): void {
+  activeAlarmRun++;
+  clearScheduledTimeouts();
+  for (const el of [shortEl, longEl]) {
+    if (!el) continue;
+    try {
+      el.pause();
+      el.currentTime = 0;
+    } catch {
+      /* ignore media reset errors */
+    }
+  }
+  stopNativeAlarm();
+  setRinging(false);
+}
+
+export function readAlarmIntent(): boolean {
   try {
     return localStorage.getItem(INTENT_KEY) === 'true';
   } catch {
     return false;
   }
+}
+
+function readIntent(): boolean {
+  return readAlarmIntent();
 }
 
 function writeIntent(on: boolean): void {
@@ -165,23 +196,20 @@ function playSynthetic(duration: number, frequency: number, urgent = false): voi
   }
 }
 
-/**
- * 立刻播一組警報。回傳「有沒有真的開始播」。
- *
- * 播放被拒時會把能力降回未驗證並通知畫面 —— 事後也要誠實，不能讓畫面繼續
- * 顯示「已解鎖」。同時退到合成音，至少有聲音。
- */
-export function ringAlarm(pattern: AlarmPattern): boolean {
-  if (getReadiness() !== 'ready') return false;
-
+function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: number): void {
   const isTimeup = pattern === 'timeup';
   const el = isTimeup ? longEl : shortEl;
-  const schedule = PATTERNS[pattern];
+  const schedule = buildAlarmSchedule(pattern, durationSeconds);
   const syntheticDuration = isTimeup ? 0.14 : 0.15;
   const syntheticFreq = isTimeup ? 1760 : 880;
+  const maxDelay = schedule[schedule.length - 1] ?? 0;
+  const clearAfterMs = isTimeup ? Math.max(durationSeconds * 1000, maxDelay + 300) : maxDelay + 500;
+
+  setRinging(true);
 
   schedule.forEach((delay) => {
-    window.setTimeout(() => {
+    const tid = window.setTimeout(() => {
+      if (runId !== activeAlarmRun) return;
       if (!el || el.readyState < 2) {
         playSynthetic(syntheticDuration, syntheticFreq, isTimeup);
         return;
@@ -189,6 +217,7 @@ export function ringAlarm(pattern: AlarmPattern): boolean {
       el.currentTime = 0;
       el.volume = 1.0;
       el.play().catch((err) => {
+        if (runId !== activeAlarmRun) return;
         console.warn('[AlarmAudio] 播放被拒，改用合成音:', err);
         if (verified) {
           verified = false;
@@ -197,13 +226,79 @@ export function ringAlarm(pattern: AlarmPattern): boolean {
         playSynthetic(syntheticDuration, syntheticFreq, isTimeup);
       });
     }, delay);
+    activeTimeouts.push(tid);
   });
 
+  const endTid = window.setTimeout(() => {
+    if (runId === activeAlarmRun) {
+      activeTimeouts = [];
+      setRinging(false);
+    }
+  }, clearAfterMs);
+  activeTimeouts.push(endTid);
+}
+
+/**
+ * 立刻播一組警報。回傳「有沒有真的開始播」。
+ *
+ * - Android 原生 App 內（且音效意願為開啟）：優先走系統 `USAGE_ALARM` 鬧鐘音軌
+ *   播與網頁完全相同的音檔（媒體靜音仍會響），舊版 APK 自動 fallback 至網頁播放。
+ * - 網頁／iOS：依 `buildAlarmSchedule` 排程重播 `<audio>`（失敗時退回合成音）。
+ */
+export function ringAlarm(
+  pattern: AlarmPattern,
+  options?: { durationSeconds?: number; roundKey?: number },
+): boolean {
+  const durationSeconds = normalizeAlarmDuration(options?.durationSeconds);
+  const canTryNative = isCapacitorNative() && readIntent();
+  const webReady = getReadiness() === 'ready';
+
+  if (!canTryNative && !webReady) return false;
+
+  stopAlarm();
+  const runId = activeAlarmRun;
+
+  if (canTryNative) {
+    const schedule = buildAlarmSchedule(pattern, durationSeconds);
+    const maxDelay = schedule[schedule.length - 1] ?? 0;
+    const clearAfterMs = pattern === 'timeup' ? Math.max(durationSeconds * 1000, maxDelay + 300) : maxDelay + 500;
+    setRinging(true);
+
+    void playNativeAlarm(pattern, durationSeconds, options?.roundKey).then((result) => {
+      if (runId !== activeAlarmRun) return;
+      if (result === 'already-fired') {
+        setRinging(false);
+        return;
+      }
+      if (result === 'played') {
+        const endTid = window.setTimeout(() => {
+          if (runId === activeAlarmRun) {
+            activeTimeouts = [];
+            setRinging(false);
+          }
+        }, clearAfterMs);
+        activeTimeouts.push(endTid);
+        return;
+      }
+      // 舊版 APK 尚未包含 playAlarm 方法 → 無縫退回網頁音檔播放
+      if (getReadiness() === 'ready') {
+        playWebAlarm(pattern, durationSeconds, runId);
+      } else {
+        setRinging(false);
+      }
+    });
+    return true;
+  }
+
+  playWebAlarm(pattern, durationSeconds, runId);
   return true;
 }
 
 /**
  * 系統通知。
+ *
+ * - Capacitor 原生 Android App：直接走系統 `NotificationManager`（Android WebView 不支援 Web Notification API）。
+ * - 瀏覽器／PWA：走 `ServiceWorkerRegistration.showNotification`。
  *
  * ⚠️ 刻意**不**綁在音效意願上。原本 `showNotification` 整段包在
  *    `if (audioUnlocked)` 裡，所以「關閉音效」會連背景通知一起關掉；
@@ -215,7 +310,13 @@ export function notifyAlarm(opts: {
   silent?: boolean;
   urgent?: boolean;
   tag?: string;
+  roundKey?: number;
+  pattern?: AlarmPattern;
 }): void {
+  if (isCapacitorNative()) {
+    void showNativeNotification(opts);
+    return;
+  }
   if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
   if (Notification.permission !== 'granted') return;
 
@@ -265,16 +366,20 @@ function subscribe(listener: () => void): () => void {
 
 export interface AlarmAudio {
   readiness: AlarmReadiness;
+  /** 目前是否正在響鈴（可顯示「關閉鬧鐘」按鈕）。 */
+  isRinging: boolean;
   /**
    * 必須在**使用者手勢**裡呼叫。回傳真的播出來了沒有。
    * 失敗時什麼都不寫 —— 意願與能力都保持原狀。
    */
   enable: () => Promise<boolean>;
   disable: () => void;
+  stop: () => void;
 }
 
 export function useAlarmAudio(): AlarmAudio {
   const readiness = useSyncExternalStore(subscribe, getReadiness, () => 'off' as AlarmReadiness);
+  const isRinging = useSyncExternalStore(subscribe, getIsRinging, () => false);
 
   const enable = React.useCallback(async () => {
     // 這裡刻意播一聲真的聽得到的 beep：使用者按下「Test & Unlock」就是要聽到
@@ -289,7 +394,9 @@ export function useAlarmAudio(): AlarmAudio {
       const testSound = shortEl.play();
       const ctx = ensureContext();
       if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
-      if ('Notification' in window && Notification.permission === 'default') {
+      if (isCapacitorNative()) {
+        void requestNativeNotificationPermission();
+      } else if ('Notification' in window && Notification.permission === 'default') {
         void Notification.requestPermission().catch(err => console.warn('[AlarmAudio] 通知授權失敗:', err));
       }
       await Promise.all([primeEndAlarm, testSound]);
@@ -304,13 +411,14 @@ export function useAlarmAudio(): AlarmAudio {
   }, []);
 
   const disable = React.useCallback(() => {
+    stopAlarm();
     verified = false;
     setKeepAlive(false);
     writeIntent(false);
     emit();
   }, []);
 
-  return { readiness, enable, disable };
+  return { readiness, isRinging, enable, disable, stop: stopAlarm };
 }
 
 /**
