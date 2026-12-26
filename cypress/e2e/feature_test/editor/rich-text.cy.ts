@@ -195,6 +195,13 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
     cy.editorField('purpose').find('td').should('have.length', 4);
     tableTool('右方插入欄').click();
     cy.editorField('purpose').find('td').should('have.length', 6);
+    // 等待寫入完成再結束測試，避免未存檔離開保護擋住下一條測試卸載頁面
+    cy.dbDocsUntil<PlanDoc>(
+      'lessonPlans',
+      (docs) => (planInDb(docs)?.purpose?.match(/<td\b/gi) ?? []).length === 6,
+      { reason: '插入欄後的 6 格表格應先存進資料庫' },
+    );
+    cy.contains('已儲存至雲端').should('be.visible');
   });
 
   it('插入流程表 → 標題寫好、游標在第一格；刪掉表格後復原一次就回來', () => {

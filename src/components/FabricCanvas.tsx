@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fabric } from "fabric";
 import {
-  BringToFront, Check, Circle, CopyPlus, Ellipsis, Eraser, Focus, Hand, Image as ImageIcon, Minus, MousePointer2,
+  BringToFront, Check, Circle, CopyPlus, Ellipsis, Eraser, Film, Focus, Hand, Image as ImageIcon, Minus, MousePointer2,
   MoveUpRight, Pencil, Plus, Redo2, Square, Trash2, Triangle, Type, Undo2,
 } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -50,6 +50,177 @@ const widths = [[2, "細線"], [4, "中線"], [8, "粗線"]] as const;
 const textSizes = [[16, "小字"], [22, "中字"], [34, "大字"]] as const;
 const ORANGE = "#f97316";
 const PINK = "#e11d8f";
+const MAX_BLUEPRINT_GIF_FRAMES = 12;
+
+function drawBlueprintRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function buildStepCounts(totalObjects: number, maxFrames: number): number[] {
+  if (totalObjects <= 0) return [];
+  if (totalObjects <= maxFrames) {
+    return Array.from({ length: totalObjects }, (_, i) => i + 1);
+  }
+  const counts: number[] = [];
+  for (let i = 0; i < maxFrames; i++) {
+    const next = Math.max(1, Math.min(totalObjects, Math.round(((i + 1) * totalObjects) / maxFrames)));
+    if (counts[counts.length - 1] !== next) counts.push(next);
+  }
+  if (counts[counts.length - 1] !== totalObjects) counts.push(totalObjects);
+  return counts;
+}
+
+/**
+ * 透過獨立離屏 StaticCanvas 逐步重繪物件（1..k，超過 12 個自動分批），
+ * 完全不動到編輯中的 live canvas 狀態。
+ */
+async function captureBlueprintStepSnapshots(
+  canvas: fabric.Canvas,
+): Promise<Array<{ data: Uint8ClampedArray; width: number; height: number }>> {
+  const liveObjects = canvas.getObjects();
+  const area = bounds(canvas, 24);
+  if (!liveObjects.length || !area || area.width <= 0 || area.height <= 0) return [];
+
+  const frameW = 800;
+  const frameH = 540;
+  const cardX = 24;
+  const cardY = 92;
+  const cardW = frameW - cardX * 2;
+  const cardH = frameH - cardY - 24;
+  const innerPad = 16;
+  const innerW = cardW - innerPad * 2;
+  const innerH = cardH - innerPad * 2;
+  const usesLightInk = hasLightInk(liveObjects);
+  const snapshotJson = canvas.toJSON();
+
+  const offscreenEl = document.createElement("canvas");
+  offscreenEl.width = innerW;
+  offscreenEl.height = innerH;
+
+  const staticCanvas = new fabric.StaticCanvas(offscreenEl, {
+    width: innerW,
+    height: innerH,
+    backgroundColor: "transparent",
+    enableRetinaScaling: false,
+    renderOnAddRemove: false,
+  });
+
+  try {
+    await new Promise<void>((resolve) => {
+      staticCanvas.loadFromJSON(snapshotJson, () => resolve());
+    });
+
+    const clonedObjects = staticCanvas.getObjects();
+    if (!clonedObjects.length) return [];
+
+    const scale = Math.max(0.1, Math.min(2, innerW / area.width, innerH / area.height));
+    staticCanvas.setViewportTransform([
+      scale,
+      0,
+      0,
+      scale,
+      (innerW - area.width * scale) / 2 - area.left * scale,
+      (innerH - area.height * scale) / 2 - area.top * scale,
+    ]);
+
+    const originalVisible = clonedObjects.map((obj) => obj.visible !== false);
+    const stepCounts = buildStepCounts(clonedObjects.length, MAX_BLUEPRINT_GIF_FRAMES);
+
+    const frameCanvas = document.createElement("canvas");
+    frameCanvas.width = frameW;
+    frameCanvas.height = frameH;
+    const ctx = frameCanvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("瀏覽器無法建立 2D 畫布");
+
+    const fontStack =
+      '"Inter", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif';
+    const snapshots: Array<{ data: Uint8ClampedArray; width: number; height: number }> = [];
+
+    for (let stepIdx = 0; stepIdx < stepCounts.length; stepIdx++) {
+      const visibleCount = stepCounts[stepIdx];
+      clonedObjects.forEach((obj, objIdx) => {
+        obj.visible = objIdx < visibleCount && originalVisible[objIdx];
+      });
+      staticCanvas.renderAll();
+
+      // Warm daylight paper background + campfire-orange top bar
+      ctx.fillStyle = "#F6F2EB";
+      ctx.fillRect(0, 0, frameW, frameH);
+      ctx.fillStyle = "#C03F0C";
+      ctx.fillRect(0, 0, frameW, 4);
+
+      // Header title & step pill
+      ctx.font = `700 20px ${fontStack}`;
+      ctx.fillStyle = "#251D18";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("場地手繪藍圖 · 繪製步驟", cardX, 40);
+
+      const pillText = `步驟 ${stepIdx + 1} / ${stepCounts.length}`;
+      ctx.font = `700 14px ${fontStack}`;
+      const pillW = Math.ceil(ctx.measureText(pillText).width + 28);
+      const pillH = 30;
+      const pillX = frameW - cardX - pillW;
+      const pillY = 25;
+      drawBlueprintRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+      ctx.fillStyle = "#C03F0C";
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pillText, pillX + pillW / 2, pillY + pillH / 2 + 1);
+
+      // Step progress bar
+      const barY = 70;
+      const barH = 6;
+      drawBlueprintRoundedRect(ctx, cardX, barY, cardW, barH, barH / 2);
+      ctx.fillStyle = "#E5DDD0";
+      ctx.fill();
+      const fillW = Math.max(barH, Math.round((cardW * (stepIdx + 1)) / stepCounts.length));
+      drawBlueprintRoundedRect(ctx, cardX, barY, fillW, barH, barH / 2);
+      ctx.fillStyle = "#C03F0C";
+      ctx.fill();
+
+      // Drawing paper card
+      drawBlueprintRoundedRect(ctx, cardX, cardY, cardW, cardH, 14);
+      ctx.fillStyle = usesLightInk ? "#14191C" : "#FFFFFF";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(37, 29, 24, 0.10)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.drawImage(offscreenEl, cardX + innerPad, cardY + innerPad);
+
+      const imageData = ctx.getImageData(0, 0, frameW, frameH);
+      snapshots.push({ data: imageData.data, width: frameW, height: frameH });
+
+      // Yield briefly to keep UI responsive during multi-frame rasterization
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+
+    return snapshots;
+  } finally {
+    staticCanvas.dispose();
+  }
+}
 
 /** 選取框的外觀。只影響畫面，不會存進教案。 */
 function decorate(object: fabric.Object) {
@@ -185,7 +356,33 @@ function selectionKind(canvas: fabric.Canvas): Selected {
   return objects[0].type === "image" ? "image" : "line";
 }
 
+function summarizeCanvas(canvas: fabric.Canvas): string {
+  const objects = canvas.getObjects();
+  if (objects.length === 0) return "目前手繪藍圖為空白";
+  let textCount = 0;
+  let shapeCount = 0;
+  let arrowCount = 0;
+  let imageCount = 0;
+  let strokeCount = 0;
+  for (const obj of objects) {
+    if (isText(obj)) textCount++;
+    else if (isArrow(obj)) arrowCount++;
+    else if (isShape(obj)) shapeCount++;
+    else if (obj.type === "image") imageCount++;
+    else strokeCount++;
+  }
+  const parts: string[] = [];
+  if (shapeCount) parts.push(`${shapeCount} 個圖形`);
+  if (textCount) parts.push(`${textCount} 段文字`);
+  if (arrowCount) parts.push(`${arrowCount} 個箭頭`);
+  if (strokeCount) parts.push(`${strokeCount} 筆線條`);
+  if (imageCount) parts.push(`${imageCount} 張圖片`);
+  return `手繪藍圖，包含 ${objects.length} 個物件（${parts.join("、")}）`;
+}
+
 export function FabricCanvas({ initialData, initialHeight, onSave, mobile = false, startFullscreen = false, history, getImageBudget }: FabricCanvasProps) {
+  const summaryId = useId();
+  const [canvasSummary, setCanvasSummary] = useState("目前手繪藍圖為空白");
   const slot = useRef<HTMLDivElement>(null);
   // 畫布放在自己的容器裡，全螢幕時整個搬到 body：不受頁面縮放影響，也不用重新載入圖
   const [holder] = useState(() => document.createElement("div"));
@@ -213,12 +410,16 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
   const [zoom, setZoom] = useState(1);
   const [selected, setSelected] = useState<Selected>(null);
   const [lightInk, setLightInk] = useState(false);
+  const [objectCount, setObjectCount] = useState(0);
+  const [isExportingGif, setIsExportingGif] = useState(false);
   const [fullscreen, setFullscreen] = useState(startFullscreen);
   const brush = useRef({ color: ink, width: brushSize, text: textSize });
   const height = Math.min(720, Math.max(380, initialHeight ?? 500));
   const drawingHeight = useRef(height);
   const full = mobile && fullscreen;
   const previewOnly = mobile && !fullscreen;
+  const previewOnlyRef = useRef(previewOnly);
+  previewOnlyRef.current = previewOnly;
   const darkPaper = resolvedTheme === "dark" && lightInk;
 
   useEffect(() => { save.current = onSave; }, [onSave]);
@@ -269,7 +470,10 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
 
   const publish = useCallback((canvas: fabric.Canvas, data: string) => {
     saved.current = data;
-    setLightInk(hasLightInk(canvas.getObjects()));
+    const objects = canvas.getObjects();
+    setLightInk(hasLightInk(objects));
+    setObjectCount(objects.length);
+    setCanvasSummary(summarizeCanvas(canvas));
     save.current(data, drawingHeight.current, preview(canvas));
   }, []);
 
@@ -279,7 +483,10 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
     const finish = () => {
       if (instance.current !== canvas) return;
       loading.current = false;
-      setLightInk(hasLightInk(canvas.getObjects()));
+      const objects = canvas.getObjects();
+      setLightInk(hasLightInk(objects));
+      setObjectCount(objects.length);
+      setCanvasSummary(summarizeCanvas(canvas));
       canvas.requestRenderAll();
       done();
     };
@@ -304,8 +511,14 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
     pen.color = brush.current.color;
     pen.width = brush.current.width;
     canvas.freeDrawingBrush = pen;
-    canvas.getSelectionElement().style.touchAction = "none";
-    canvas.on("object:added", ({ target }) => { if (target) decorate(target); });
+    canvas.getSelectionElement().style.touchAction = previewOnlyRef.current ? "pan-y" : "none";
+    canvas.on("object:added", ({ target }) => {
+      if (target) decorate(target);
+      setObjectCount(canvas.getObjects().length);
+    });
+    canvas.on("object:removed", () => {
+      setObjectCount(canvas.getObjects().length);
+    });
     setTool("select");
 
     // 點到圖形裡的字，等於點到那個圖形；要改字再點一下
@@ -610,14 +823,27 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
       };
     };
     const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length < 2) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (pinch) return;
-      // 第一根手指已經畫下去或拖動的東西，要退回原狀
+      if (previewOnlyRef.current || loading.current || event.touches.length < 2) return;
       const internals = canvas as unknown as {
         _isCurrentlyDrawing: boolean; _currentTransform: unknown; _groupSelector: unknown; contextTop: CanvasRenderingContext2D;
       };
+      // Guard against accidental palm touches or 3+ contacts mid-stroke so in-progress strokes are never wiped.
+      const hasStylus = Array.from(event.touches).some(
+        (touch) => (touch as Touch & { touchType?: string }).touchType === "stylus"
+      );
+      if (event.touches.length > 2 || internals._isCurrentlyDrawing || hasStylus) {
+        event.preventDefault();
+        return;
+      }
+      const activeObj = canvas.getActiveObject();
+      if (isText(activeObj) && activeObj.isEditing) {
+        event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (pinch) return;
+      // 第一根手指已經拖動或拉圖形時，才退回上一步存好的狀態
       const dirty = touched || Boolean(drag?.object) || gesturing.current;
       internals._isCurrentlyDrawing = false;
       internals._currentTransform = null;
@@ -626,11 +852,11 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
       gesturing.current = false;
       touched = true; // 放開時不要當成點一下
       endGesture();
-      if (dirty) loadDrawing(canvas, saved.current, () => {});
+      if (dirty && saved.current) loadDrawing(canvas, saved.current, () => {});
       pinch = fingers(event);
     };
     const onTouchMove = (event: TouchEvent) => {
-      if (!pinch) return;
+      if (previewOnlyRef.current || !pinch) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.touches.length < 2 || !canvas.viewportTransform) return;
@@ -708,6 +934,12 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
       if (hidden) setZoom(fitDrawing(canvas));
     });
   }, [initialData, loadDrawing]);
+
+  useEffect(() => {
+    const canvas = instance.current;
+    if (!canvas) return;
+    canvas.getSelectionElement().style.touchAction = previewOnly ? "pan-y" : "none";
+  }, [previewOnly]);
 
   useEffect(() => {
     brush.current = { color: ink, width: brushSize, text: textSize };
@@ -828,6 +1060,28 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
     if (instance.current) setZoom(fitDrawing(instance.current));
   };
 
+  const handleExportBlueprintGif = async () => {
+    const canvas = instance.current;
+    if (!canvas || isExportingGif || canvas.getObjects().length === 0) return;
+    setIsExportingGif(true);
+    try {
+      const { exportBlueprintStepsGif } = await import("@/lib/export-gif");
+      await exportBlueprintStepsGif(() => captureBlueprintStepSnapshots(canvas), "手繪藍圖步驟");
+      toast({
+        title: "已匯出藍圖步驟 GIF",
+        description: "繪製步驟動畫已下載完成，可直接分享至群組。",
+      });
+    } catch (error) {
+      toast({
+        title: "匯出藍圖步驟 GIF 失敗",
+        description: error instanceof Error ? error.message : "請稍後再試一次。",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExportingGif(false);
+    }
+  };
+
   const addImage = async (file?: File) => {
     const canvas = instance.current;
     if (!file || !canvas) return;
@@ -839,7 +1093,11 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
     try {
       const { src } = await prepareClipboardImage(file, budget);
       fabric.Image.fromURL(src, (image) => {
-        if (canvas !== instance.current || !image.width) return;
+        if (canvas !== instance.current) return;
+        if (!image.width) {
+          toast({ title: "無法加入圖片", description: "圖片載入失敗，請改用其他圖片檔案。", variant: "destructive" });
+          return;
+        }
         const viewport = canvas.viewportTransform ?? identity();
         const zoom = canvas.getZoom();
         image.scaleToWidth(Math.min(320 / zoom, image.width));
@@ -852,8 +1110,18 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
         canvas.add(image);
         canvas.setActiveObject(image).requestRenderAll();
       });
-    } catch {
-      toast({ title: "無法加入圖片", description: "請改用其他圖片檔案。", variant: "destructive" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const limitKb = Math.round(budget / 1000);
+      if (message.includes("compressed to fit") || message.includes("No room")) {
+        toast({
+          title: "圖片超過大小上限",
+          description: `藍圖圖片需小於 ${limitKb} KB，系統無法自動壓縮至此大小，請先裁剪或縮小圖片後再試一次。`,
+          variant: "destructive",
+        });
+        return;
+      }
+      toast({ title: "無法加入圖片", description: "請確認檔案格式為支援的圖片後再試一次。", variant: "destructive" });
     }
   };
 
@@ -967,6 +1235,17 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
               <Button variant="ghost" size="icon" className={iconButton} aria-label="重做藍圖"
                 disabled={!history.canRedoDrawing} onClick={history.redo}><Redo2 className="size-5" /></Button>
               <b className="flex-1 text-center text-sm">手繪藍圖</b>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="no-print h-11 w-11 shrink-0 rounded-md"
+                aria-label={isExportingGif ? "正在匯出步驟 GIF" : "匯出步驟 GIF"}
+                title="匯出步驟 GIF"
+                disabled={objectCount === 0 || isExportingGif}
+                onClick={() => void handleExportBlueprintGif()}
+              >
+                <Film className="size-5" aria-hidden="true" />
+              </Button>
               <Button variant="ghost" className="h-11 gap-1 px-3 text-orange-700 dark:text-orange-300" onClick={() => {
                 instance.current?.discardActiveObject();
                 setTool("select");
@@ -976,14 +1255,29 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
           )}
 
           {!mobile && (
-            <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 border-b p-1.5">
+            <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b p-1.5">
               <ContextBar label="手繪工具" items={selected ? toolItems : [...toolItems, { ...styleItem, gap: true }]} />
-              {selected && <ContextBar label="選取物件的工具" items={objectItems} />}
+              <div className="flex items-center gap-1.5">
+                {selected && <ContextBar label="選取物件的工具" items={objectItems} />}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="no-print h-11 md:h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs font-medium text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10"
+                  aria-label={isExportingGif ? "正在匯出藍圖步驟 GIF" : "匯出步驟 GIF"}
+                  title="將目前藍圖逐步繪製過程匯出為動畫 GIF"
+                  disabled={objectCount === 0 || isExportingGif}
+                  onClick={() => void handleExportBlueprintGif()}
+                >
+                  <Film className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{isExportingGif ? "產生中…" : "匯出步驟 GIF"}</span>
+                </Button>
+              </div>
             </div>
           )}
 
-          <div className={cn("relative", full && "min-h-0 flex-1", previewOnly && "pb-11")}>
-            <div ref={board} tabIndex={previewOnly ? -1 : 0} aria-label="手繪畫布" onKeyDown={onCanvasKeys}
+          <div className={cn("relative", full && "min-h-0 flex-1")}>
+            <div ref={board} role="region" tabIndex={previewOnly ? -1 : 0} aria-label={previewOnly ? "手繪藍圖預覽" : "手繪藍圖畫布"} aria-describedby={summaryId} onKeyDown={onCanvasKeys}
               style={{ "--drawing-height": height + "px" } as React.CSSProperties}
               onBlur={(event) => {
                 if (event.currentTarget.contains(event.relatedTarget)) return;
@@ -991,21 +1285,21 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
                 if (isText(target) && target.isEditing) target.exitEditing();
               }}
               className={cn("relative w-full overflow-clip outline-none",
+                previewOnly && "pointer-events-none",
                 !full && "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 darkPaper ? "bg-[#14191C]" : "bg-white", full ? "h-full" : mobile ? "h-60" : "h-[var(--drawing-height)] rounded-b-xl")}>
-              <canvas ref={canvasElement} />
+              <p id={summaryId} className="sr-only">{canvasSummary}</p>
+              <canvas ref={canvasElement} aria-hidden="true" />
             </div>
             {hint && !previewOnly && (
-              <span className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-md bg-stone-900/85 px-2.5 py-1 text-xs text-white">
+              <span className="pointer-events-none absolute inset-x-3 top-3 mx-auto w-fit max-w-[calc(100%-1.5rem)] rounded-md bg-stone-900/85 px-2.5 py-1 text-center text-xs leading-snug text-white">
                 {hint}
               </span>
             )}
             {previewOnly && (
               <button type="button" aria-label="編輯藍圖" onClick={() => setFullscreen(true)}
-                className="absolute inset-0 flex items-end">
-                <span className="flex h-11 w-full items-center justify-center gap-1.5 border-t bg-card text-sm font-medium">
-                  <Pencil className="size-4" aria-hidden="true" />編輯藍圖
-                </span>
+                className="flex h-11 w-full items-center justify-center gap-1.5 border-t bg-card text-sm font-medium active:bg-muted">
+                <Pencil className="size-4" aria-hidden="true" />編輯藍圖
               </button>
             )}
             {!previewOnly && (

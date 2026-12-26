@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import type { VersionHistoryEntry } from "@/data/version-history";
 import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "lucide-react";
@@ -11,6 +11,7 @@ export function WhatsNewDialog() {
   const [isOpen, setIsOpen] = useState(false);
   const [missedVersions, setMissedVersions] = useState<VersionHistoryEntry[]>([]);
   const latestIdRef = useRef<string | null>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     let cancelled = false;
@@ -99,19 +100,20 @@ export function WhatsNewDialog() {
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="absolute inset-0 bg-black/60 backdrop-blur-md"
             onClick={handleDismiss}
           />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          <m.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="relative w-full max-w-lg bg-[#FAF8F5]/98 dark:bg-[#161B1E]/98 backdrop-blur-3xl rounded-[28px] shadow-2xl overflow-hidden border border-foreground/[0.08] flex flex-col max-h-[85vh]"
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 20 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", damping: 25, stiffness: 300 }}
+            className="relative w-full max-w-lg bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.98] backdrop-blur-3xl rounded-[28px] shadow-2xl overflow-hidden border border-foreground/[0.08] flex flex-col max-h-[85vh]"
           >
             <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3 sm:px-6">
               <div className="flex items-center gap-2.5">
@@ -137,7 +139,7 @@ export function WhatsNewDialog() {
                 開始體驗 / Let's Go
               </Button>
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

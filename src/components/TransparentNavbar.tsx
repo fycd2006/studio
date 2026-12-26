@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useTheme } from "next-themes";
 import { useActionBarStore } from "@/store/action-bar-store";
+import { useAdminLockStore } from "@/store/admin-lock-store";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -9,6 +11,7 @@ import {
   Home,
   FolderOpen,
   Settings,
+  ChevronDown,
   ChevronUp,
   Plus,
   Volume2,
@@ -16,8 +19,19 @@ import {
   Clock,
   FileSpreadsheet,
   Package2,
+  Star,
+  Check,
+  Sun,
+  Moon,
+  History,
+  MessageSquareWarning,
 } from "lucide-react";
-import { M3_SPRING_DEFAULT_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
+import {
+  M3_SPRING_DEFAULT_SPATIAL,
+  M3_SPRING_FAST_SPATIAL,
+  triggerHaptic,
+} from "@/lib/m3-motion";
+import { accessibleCamps } from "@/lib/camp-access";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import { usePlanNavigation } from "@/hooks/use-plans";
 import { useAlarmAudio } from "@/lib/alarm-audio";
@@ -27,41 +41,57 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { BottomSheet } from "@/components/ui/studio-primitives";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { BottomSheet, LockTogglePill } from "@/components/ui/studio-primitives";
 import { MobileFloatingDock } from "@/components/MobileFloatingDock";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/i18n-context";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
 
 interface NavbarProps {
   groups?: Array<{ id: string; slug: string; nameZh: string; nameEn: string }>;
 }
 
-function MenuGlyph({ open }: { open: boolean }) {
+function MenuGlyph({ open, hovered = false }: { open: boolean; hovered?: boolean }) {
+  const prefersReducedMotion = useReducedMotion();
+  const springTransition = prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL;
+
   return (
     <span
       aria-hidden="true"
-      className="relative flex h-4 w-4 flex-col items-end justify-center gap-[3.5px]"
+      className="relative flex h-4 w-[14px] items-center justify-center"
     >
-      <span
-        className={cn(
-          "h-[1.6px] w-3.5 origin-center rounded-full bg-current transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-          open && "translate-y-[5.1px] rotate-45",
-        )}
+      <m.span
+        initial={false}
+        animate={{
+          y: open ? 0 : -4.5,
+          rotate: open ? 45 : 0,
+        }}
+        transition={springTransition}
+        className="absolute right-0 top-1/2 -mt-[0.8px] h-[1.6px] w-[14px] origin-center rounded-full bg-current"
       />
-      <span
-        className={cn(
-          "h-[1.6px] w-3.5 origin-center rounded-full bg-current transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none",
-          open && "scale-x-0 opacity-0",
-        )}
+      <m.span
+        initial={false}
+        animate={{
+          scaleX: open ? 0 : 1,
+          opacity: open ? 0 : 1,
+        }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { ...M3_SPRING_FAST_SPATIAL, opacity: { duration: 0.12 } }
+        }
+        className="absolute right-0 top-1/2 -mt-[0.8px] h-[1.6px] w-[14px] origin-center rounded-full bg-current"
       />
-      <span
-        className={cn(
-          "h-[1.6px] origin-center rounded-full bg-current transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-          open ? "w-3.5 -translate-y-[5.1px] -rotate-45" : "w-2.5 group-hover:w-3.5",
-        )}
+      <m.span
+        initial={false}
+        animate={{
+          width: open || hovered ? 14 : 9,
+          y: open ? 0 : 4.5,
+          rotate: open ? -45 : 0,
+        }}
+        transition={springTransition}
+        className="absolute right-0 top-1/2 -mt-[0.8px] h-[1.6px] origin-center rounded-full bg-current"
       />
     </span>
   );
@@ -69,13 +99,13 @@ function MenuGlyph({ open }: { open: boolean }) {
 
 function menuButtonClass(open: boolean) {
   return cn(
-    "group h-9 w-9 inline-flex items-center justify-center cursor-pointer select-none",
+    "group h-11 w-11 md:h-9 md:w-9 inline-flex items-center justify-center cursor-pointer select-none",
     "transition-[background-color,color,box-shadow,transform,border-radius] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
-    "active:scale-[0.90] motion-reduce:transition-none motion-reduce:active:scale-100",
+    "active:scale-[0.92] motion-reduce:transition-none motion-reduce:active:scale-100",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
     open
-      ? "rounded-[12px] bg-tonal-primary-soft text-tonal-on-primary-soft ring-1 ring-tonal-primary/25 shadow-[0_4px_14px_-4px_rgba(194,65,12,0.22)] dark:ring-tonal-primary/35 dark:shadow-[inset_0_1px_0_rgba(255,210,180,0.18),0_6px_18px_-6px_rgba(0,0,0,0.55)]"
-      : "rounded-full active:rounded-[11px] bg-white/90 text-foreground ring-1 ring-foreground/[0.07] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white hover:shadow-[0_4px_14px_-4px_rgba(37,30,25,0.16)] dark:bg-surface-container/90 dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_4px_14px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high",
+      ? "rounded-[13px] bg-tonal-primary-soft text-tonal-on-primary-soft ring-1 ring-tonal-primary/25 shadow-[0_4px_14px_-4px_rgba(194,65,12,0.22)] dark:ring-tonal-primary/35 dark:shadow-[inset_0_1px_0_rgba(255,210,180,0.18),0_6px_18px_-6px_rgba(0,0,0,0.55)]"
+      : "rounded-full active:rounded-[13px] bg-white/90 text-foreground ring-1 ring-foreground/[0.07] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white hover:shadow-[0_4px_14px_-4px_rgba(37,30,25,0.16)] dark:bg-surface-container/90 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_4px_14px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high",
   );
 }
 
@@ -84,27 +114,51 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   const { readiness, enable, disable } = useAlarmAudio();
   const audioUnlocked = readiness === "ready";
   const [isQuickAddExpanded, setIsQuickAddExpanded] = useState(false);
+  const [isCampSwitcherExpanded, setIsCampSwitcherExpanded] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDesktopMenuOpen, setIsDesktopMenuOpen] = useState(false);
+  const [isMenuHovered, setIsMenuHovered] = useState(false);
+  const [themeMounted, setThemeMounted] = useState(false);
 
   const isNavbarVisible = useActionBarStore((s) => s.isNavbarVisible);
   const setIsNavbarVisible = useActionBarStore((s) => s.setIsNavbarVisible);
+  const lockVisible = useAdminLockStore((s) => s.visible);
+  const lockIsLocked = useAdminLockStore((s) => s.isLocked);
+  const lockOnToggle = useAdminLockStore((s) => s.onToggle);
+
+  const prefersReducedMotion = useReducedMotion();
+  const { resolvedTheme, setTheme } = useTheme();
 
   const pathname = usePathname();
   const router = useRouter();
   const { toast } = useToast();
   const { t, language } = useTranslation();
   const { role, member } = useAuth();
-  const { camps, activeCampId, activePlanId, groups: allGroups, addPlan } = usePlanNavigation();
+  const {
+    camps,
+    defaultCampId,
+    activeCampId,
+    setActiveCampId,
+    activePlanId,
+    groups: allGroups,
+    addPlan,
+  } = usePlanNavigation();
   const presencePlanId = usePresenceStore((s) => s.planId);
   const presenceViewers = usePresenceStore((s) => s.activeViewers);
   const isPlanDetail = /^\/plans\/[^/]+$/.test(pathname);
   const activeViewers = isPlanDetail && presencePlanId === activePlanId ? presenceViewers : [];
   const lastScrollY = useRef(0);
   const closeSubmenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const desktopSubmenuContainerRef = useRef<HTMLDivElement>(null);
+  const plansSubmenuToggleRef = useRef<HTMLButtonElement>(null);
 
   const activeCamp = camps?.find((c) => c.id === activeCampId);
+  const visibleCamps = accessibleCamps(camps || [], role);
   const displayGroups = groups || allGroups || [];
+
+  useEffect(() => {
+    setThemeMounted(true);
+  }, []);
 
   const safeGroups = displayGroups.filter(
     (group): group is { id: string; slug: string; nameZh: string; nameEn: string } =>
@@ -218,6 +272,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   const closeMenus = () => {
     setIsMobileMenuOpen(false);
     setIsDesktopMenuOpen(false);
+    setIsCampSwitcherExpanded(false);
   };
 
   const toggleAudioUnlock = async () => {
@@ -228,7 +283,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     }
 
     if (await enable()) {
-      toast({ title: t("AUDIO_LOCKED_TITLE"), description: t("NAV_TIMER_AUDIO_SYNCED") });
+      toast({ title: t("AUDIO_UNLOCKED_TITLE"), description: t("NAV_TIMER_AUDIO_SYNCED") });
     } else {
       toast({
         title: t("AUDIO_UNLOCK_FAILED_TITLE"),
@@ -243,15 +298,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     router.push("/admin?tab=timer&saver=1");
   };
 
-  const handleQuickAddPlan = (groupSlug: string, groupName: string) => {
+  const handleQuickAddPlan = async (groupSlug: string, groupName: string) => {
     closeMenus();
     if (role !== "admin") {
       toast({ title: t("READONLY_TITLE"), description: t("READONLY_QUICK_ADD_DESC") });
       return;
     }
 
-    const newId = addPlan(groupSlug);
-    if (!newId) {
+    if (!(await addPlan(groupSlug))) {
       toast({ title: t("FAILED"), description: t("PLAN_CREATE_FAILED_DESC"), variant: "destructive" });
       return;
     }
@@ -282,7 +336,31 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     setActiveSubmenu(null);
     setIsMobileMenuOpen(false);
     setIsDesktopMenuOpen(false);
+    setIsCampSwitcherExpanded(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const mql = window.matchMedia("(min-width: 768px)");
+    const handleChange = () => {
+      setIsMobileMenuOpen(false);
+      setIsDesktopMenuOpen(false);
+      setIsCampSwitcherExpanded(false);
+    };
+    mql.addEventListener("change", handleChange);
+    return () => mql.removeEventListener("change", handleChange);
+  }, []);
+
+  useEffect(() => {
+    if (activeSubmenu !== "plans") return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setActiveSubmenu(null);
+        plansSubmenuToggleRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeSubmenu]);
 
   useEffect(() => {
     const routes = ["/", "/plans", "/admin", "/settings"];
@@ -301,128 +379,373 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     return () => window.clearTimeout(timer);
   }, [router]);
 
+  const displayNickname = member?.nickname?.trim() || "";
+  const roleLabel = role === "admin" ? "管理員" : "組員";
+  const avatarInitial = (displayNickname || roleLabel).slice(0, 1);
+  const activeThemeMode: "light" | "dark" =
+    themeMounted && resolvedTheme === "dark" ? "dark" : "light";
+
   const renderMenuBody = (isMobile: boolean) => (
-    <div className="flex flex-col gap-2">
-      <div className="rounded-2xl bg-surface-container/75 p-2.5 dark:bg-surface-container-high">
+    <div className="flex flex-col gap-2.5">
+      {/* Section 1: Identity + Camp Switcher card */}
+      <div className="rounded-2xl bg-surface-container/75 p-2.5 ring-1 ring-foreground/[0.04] dark:bg-surface-container-high/90 dark:ring-white/[0.06]">
+        <div className="flex items-center gap-2.5 px-1 py-0.5">
+          <div
+            aria-hidden="true"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tonal-primary-soft text-sm font-bold text-tonal-on-primary-soft ring-1 ring-tonal-primary/20"
+          >
+            {avatarInitial}
+          </div>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              className="truncate text-sm font-semibold text-foreground"
+              title={displayNickname || roleLabel}
+            >
+              {displayNickname || roleLabel}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
+                role === "admin"
+                  ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
+                  : "bg-white/80 text-fg-secondary ring-1 ring-foreground/[0.06] dark:bg-surface-container dark:ring-white/[0.08]",
+              )}
+            >
+              {roleLabel}
+            </span>
+          </div>
+        </div>
+
+        <div className="my-2 h-px bg-foreground/[0.07] dark:bg-white/[0.08]" />
+
         <button
           type="button"
+          aria-expanded={isCampSwitcherExpanded}
           onClick={() => {
             triggerHaptic(6);
-            setIsQuickAddExpanded((prev) => !prev);
+            setIsCampSwitcherExpanded((prev) => !prev);
           }}
-          className="group flex w-full cursor-pointer items-center justify-between gap-2 px-1.5 py-1 text-sm font-medium text-foreground transition-transform duration-150 active:scale-[0.98] motion-reduce:transition-none"
+          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition-[background-color,transform] duration-150 hover:bg-white/70 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/[0.06] md:min-h-9"
         >
-          <span className="inline-flex items-center gap-2">
-            <Plus className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none" aria-hidden="true" />
-            <span>{t("QUICK_ADD_PLAN")}</span>
-          </span>
-          <ChevronUp
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted-foreground">{t("CURRENT_CAMP")}</p>
+            <p className="truncate text-[13px] font-semibold text-foreground">
+              {activeCamp ? activeCamp.name : t("NO_FILE")}
+            </p>
+          </div>
+          <ChevronDown
             className={cn(
-              "h-4 w-4 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
-              isQuickAddExpanded ? "rotate-0" : "rotate-180",
+              "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+              isCampSwitcherExpanded && "rotate-180",
             )}
             aria-hidden="true"
           />
         </button>
 
         <AnimatePresence initial={false}>
-          {isQuickAddExpanded && (
-            <motion.div
-              key="quick-add-chips"
+          {isCampSwitcherExpanded && (
+            <m.div
+              key="camp-switcher-list"
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={M3_SPRING_DEFAULT_SPATIAL}
+              transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
               className="overflow-hidden"
             >
-              {safeGroups.length > 0 ? (
-                <div className="grid grid-cols-2 gap-1.5 pt-2">
-                  {safeGroups.map((group) => (
-                    <button
-                      type="button"
-                      key={group.id}
-                      onClick={() => {
-                        triggerHaptic(8);
-                        handleQuickAddPlan(group.slug, language === "zh" ? group.nameZh : group.nameEn);
-                      }}
-                      className="cursor-pointer rounded-xl bg-white px-3 py-2 text-left text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(37,30,25,0.06)] ring-1 ring-foreground/[0.04] transition-[background-color,color,transform,border-radius] duration-150 hover:bg-tonal-primary-soft hover:text-tonal-on-primary-soft active:scale-[0.96] active:rounded-[9px] motion-reduce:transition-none dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:bg-tonal-primary-soft"
-                    >
-                      {language === "zh" ? group.nameZh : group.nameEn}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="px-1.5 py-2 text-xs text-muted-foreground">{t("NO_GROUP_AVAILABLE")}</div>
-              )}
-            </motion.div>
+              <div className="max-h-48 space-y-1 overflow-y-auto pt-1.5">
+                {visibleCamps.length > 0 ? (
+                  visibleCamps.map((camp) => {
+                    const isSelected = camp.id === activeCampId;
+                    const isDefault = camp.id === defaultCampId;
+                    return (
+                      <button
+                        key={camp.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(8);
+                          if (camp.id !== activeCampId) {
+                            setActiveCampId(camp.id);
+                          }
+                          closeMenus();
+                        }}
+                        className={cn(
+                          "flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9",
+                          isSelected
+                            ? "bg-white font-semibold text-foreground ring-1 ring-tonal-primary/25 shadow-[0_1px_2px_rgba(37,30,25,0.06)] dark:bg-surface-container dark:ring-tonal-primary/35"
+                            : "font-medium text-fg-secondary hover:bg-white/75 hover:text-foreground dark:hover:bg-surface-container/80",
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {isDefault && (
+                            <Star
+                              className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500 dark:fill-amber-400 dark:text-amber-400"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="truncate">{camp.name}</span>
+                        </span>
+                        {isSelected && (
+                          <Check
+                            className="h-4 w-4 shrink-0 text-tonal-primary"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("NO_FILE")}</p>
+                )}
+              </div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
 
-      <button
-        type="button"
-        onClick={() => {
-          triggerHaptic(6);
-          void toggleAudioUnlock();
-        }}
-        className="group flex h-11 w-full cursor-pointer items-center justify-between rounded-2xl px-3.5 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none dark:hover:bg-surface-container-high"
-      >
-        <span className="inline-flex items-center gap-2.5">
-          <Volume2 className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none" aria-hidden="true" />
-          <span>{audioUnlocked ? t("AUDIO_DISABLE") : t("AUDIO_ENABLE")}</span>
-        </span>
-        <span
+      {/* Section 2: Quick Actions */}
+      <div className="flex flex-col gap-1">
+        {role === "admin" && (
+          <div className="rounded-2xl bg-surface-container/75 p-2 ring-1 ring-foreground/[0.04] dark:bg-surface-container-high/90 dark:ring-white/[0.06]">
+            <button
+              type="button"
+              aria-expanded={isQuickAddExpanded}
+              onClick={() => {
+                triggerHaptic(6);
+                setIsQuickAddExpanded((prev) => !prev);
+              }}
+              className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-white/60 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/[0.06] md:min-h-9"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Plus
+                  className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+                  aria-hidden="true"
+                />
+                <span>{t("QUICK_ADD_PLAN")}</span>
+              </span>
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+                  isQuickAddExpanded && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+
+            <AnimatePresence initial={false}>
+              {isQuickAddExpanded && (
+                <m.div
+                  key="quick-add-chips"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+                  className="overflow-hidden"
+                >
+                  {safeGroups.length > 0 ? (
+                    <div className="grid grid-cols-2 gap-1.5 pt-2">
+                      {safeGroups.map((group) => {
+                        const badgeParams = getUnifiedGroupBadgeParams(group.slug, group.nameZh);
+                        return (
+                          <button
+                            type="button"
+                            key={group.id}
+                            onClick={() => {
+                              triggerHaptic(8);
+                              void handleQuickAddPlan(
+                                group.slug,
+                                language === "zh" ? group.nameZh : group.nameEn,
+                              );
+                            }}
+                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white px-2.5 py-2 text-left text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(37,30,25,0.06)] ring-1 ring-foreground/[0.04] transition-[background-color,color,transform,border-radius] duration-150 hover:bg-tonal-primary-soft hover:text-tonal-on-primary-soft active:scale-[0.96] active:rounded-[9px] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:bg-tonal-primary-soft md:min-h-9"
+                          >
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: badgeParams.uiBg }}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">
+                              {language === "zh" ? group.nameZh : group.nameEn}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="px-2 py-2 text-xs text-muted-foreground">
+                      {t("NO_GROUP_AVAILABLE")}
+                    </div>
+                  )}
+                </m.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            void toggleAudioUnlock();
+          }}
+          className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+        >
+          <span className="inline-flex items-center gap-2.5">
+            <Volume2
+              className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+            <span>{audioUnlocked ? t("AUDIO_DISABLE") : t("AUDIO_ENABLE")}</span>
+          </span>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
+              readiness === "ready"
+                ? "bg-tonal-ok-soft text-tonal-on-ok-soft"
+                : "bg-amber-500/15 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
+            )}
+          >
+            {readiness === "ready"
+              ? t("AUDIO_STATUS_ON")
+              : readiness === "needs-gesture"
+                ? t("AUDIO_STATUS_PENDING")
+                : t("AUDIO_STATUS_OFF")}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(6);
+            enterBlackoutMode();
+          }}
+          className="group flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+        >
+          <Monitor
+            className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+          <span>{t("ENTER_SAVER_MODE")}</span>
+        </button>
+      </div>
+
+      {/* Section 3: Appearance */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-3 py-2 ring-1 ring-foreground/[0.04] dark:bg-surface-container-high/90 dark:ring-white/[0.06]">
+        <span className="text-[13px] font-medium text-foreground">{t("THEME_LABEL")}</span>
+        <div
+          role="radiogroup"
+          aria-label={t("THEME_LABEL")}
+          className="relative inline-flex items-center rounded-full bg-foreground/[0.06] p-1 dark:bg-black/30"
+        >
+          {(
+            [
+              { value: "light", label: "淺色", Icon: Sun },
+              { value: "dark", label: "深色", Icon: Moon },
+            ] as const
+          ).map(({ value, label, Icon }) => {
+            const isSelected = themeMounted && activeThemeMode === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => {
+                  triggerHaptic(8);
+                  setTheme(value);
+                }}
+                className={cn(
+                  "relative inline-flex min-h-10 cursor-pointer select-none items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-8",
+                  isSelected
+                    ? "text-foreground"
+                    : "text-fg-secondary hover:text-foreground",
+                )}
+              >
+                {isSelected && (
+                  <m.span
+                    layoutId={`${isMobile ? "mobile" : "desktop"}-menu-theme-pill`}
+                    transition={
+                      prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL
+                    }
+                    className="absolute inset-0 rounded-full bg-white shadow-[0_1px_3px_rgba(37,30,25,0.12)] ring-1 ring-foreground/[0.06] dark:bg-surface-container dark:ring-white/[0.10] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                  />
+                )}
+                <span className="relative z-10 inline-flex items-center gap-1.5">
+                  <Icon
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0",
+                      isSelected && "text-tonal-primary",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>{label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Section 4: Navigation */}
+      <div className="flex flex-col gap-0.5 border-t border-foreground/[0.07] pt-2 dark:border-white/[0.08]">
+        <Link
+          href="/history"
+          onClick={closeMenus}
           className={cn(
-            "text-xs font-semibold",
-            readiness === "ready" ? "text-tonal-primary" : "text-muted-foreground",
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            pathname === "/history"
+              ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
+              : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
           )}
         >
-          {readiness === "ready"
-            ? t("AUDIO_STATUS_ON")
-            : readiness === "needs-gesture"
-              ? t("AUDIO_STATUS_PENDING")
-              : t("AUDIO_STATUS_OFF")}
-        </span>
-      </button>
+          <History
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+          <span>近期異動紀錄</span>
+        </Link>
 
-      <button
-        type="button"
-        onClick={() => {
-          triggerHaptic(6);
-          enterBlackoutMode();
-        }}
-        className="group flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none dark:hover:bg-surface-container-high"
-      >
-        <Monitor className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none" aria-hidden="true" />
-        <span>{t("ENTER_SAVER_MODE")}</span>
-      </button>
+        <Link
+          href="/settings"
+          prefetch={true}
+          data-feedback-action="nav-settings"
+          onClick={(e) => {
+            closeMenus();
+            if (pathname === "/settings") {
+              e.preventDefault();
+              window.history.pushState(null, "", "/settings");
+              window.dispatchEvent(new PopStateEvent("popstate"));
+            }
+          }}
+          className={cn(
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            pathname === "/settings"
+              ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
+              : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
+          )}
+        >
+          <Settings
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+          <span>{t("SETTINGS")}</span>
+        </Link>
 
-      <Link
-        href="/settings"
-        prefetch={true}
-        data-feedback-action="nav-settings"
-        onClick={closeMenus}
-        className="group flex h-11 w-full items-center gap-2.5 rounded-2xl px-3.5 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none dark:hover:bg-surface-container-high"
-      >
-        <Settings className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none" aria-hidden="true" />
-        <span className="shrink-0">{t("SETTINGS")}</span>
-        {member?.nickname && (
-          <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground" title={member.nickname}>
-            {member.nickname}
-          </span>
-        )}
-      </Link>
-
-      <div className="pt-1">
-        <div className="flex items-center justify-between rounded-2xl bg-surface-container/75 px-3.5 py-2 dark:bg-surface-container-high">
-          <span className="text-[13px] font-medium text-foreground">{t("THEME_LABEL")}</span>
-          <ThemeToggle className="h-8 w-8 rounded-full bg-white shadow-sm hover:bg-surface-container dark:bg-surface-container dark:shadow-none dark:hover:bg-surface-container-hover" />
-        </div>
-        {!isMobile && activeCamp && (
-          <p className="px-2 pt-2 text-xs text-muted-foreground truncate">
-            {t("CURRENT_CAMP")}：{activeCamp.name}
-          </p>
-        )}
+        <Link
+          href="/feedback"
+          onClick={closeMenus}
+          className={cn(
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            pathname === "/feedback"
+              ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
+              : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
+          )}
+        >
+          <MessageSquareWarning
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+          <span>回報網站問題</span>
+        </Link>
       </div>
     </div>
   );
@@ -465,17 +788,8 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             </Link>
           </div>
 
-          {/* Right: Active camp tonal pill, collaborators, system menu */}
+          {/* Right: Collaborators, Admin Lock Pill, System Menu */}
           <div className="pointer-events-auto flex items-center gap-2">
-            {activeCamp && (
-              <Link
-                href="/settings?tab=workspace"
-                className="hidden h-8 max-w-[180px] items-center truncate rounded-full bg-surface-container px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground sm:inline-flex"
-              >
-                <span className="truncate">{activeCamp.name}</span>
-              </Link>
-            )}
-
             {activePlanId && activeViewers.length > 0 && (
               <div className="flex items-center -space-x-1.5">
                 {activeViewers.slice(0, 3).map((viewer) => {
@@ -494,23 +808,40 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               </div>
             )}
 
+            {pathname === "/admin" && lockVisible && lockOnToggle && (
+              <LockTogglePill
+                isLocked={lockIsLocked}
+                onToggle={lockOnToggle}
+                testId="admin-lock-toggle"
+              />
+            )}
+
             {/* Desktop System Menu (Radix Dropdown) */}
             <div className="hidden md:block">
-              <DropdownMenu modal={false} open={isDesktopMenuOpen} onOpenChange={setIsDesktopMenuOpen}>
+              <DropdownMenu
+                modal={false}
+                open={isDesktopMenuOpen}
+                onOpenChange={(open) => {
+                  setIsDesktopMenuOpen(open);
+                  if (!open) setIsCampSwitcherExpanded(false);
+                }}
+              >
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
                     aria-label="System Menu"
                     aria-expanded={isDesktopMenuOpen}
+                    onMouseEnter={() => setIsMenuHovered(true)}
+                    onMouseLeave={() => setIsMenuHovered(false)}
                     className={menuButtonClass(isDesktopMenuOpen)}
                   >
-                    <MenuGlyph open={isDesktopMenuOpen} />
+                    <MenuGlyph open={isDesktopMenuOpen} hovered={isMenuHovered} />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
                   sideOffset={10}
-                  className="w-[304px] origin-top-right rounded-[26px] border-0 bg-white/95 p-3 ring-1 ring-foreground/[0.06] shadow-[0_20px_52px_-16px_rgba(37,30,25,0.22)] backdrop-blur-xl data-[state=open]:duration-200 data-[state=closed]:duration-150 dark:bg-surface-container/95 dark:ring-1 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_24px_56px_-14px_rgba(0,0,0,0.75)]"
+                  className="w-[316px] origin-top-right rounded-[26px] border-0 bg-[#FAF8F5]/[0.98] p-3 ring-1 ring-foreground/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_20px_52px_-16px_rgba(37,30,25,0.22)] backdrop-blur-xl data-[state=open]:duration-200 data-[state=closed]:duration-150 dark:bg-[#161B1E]/[0.97] dark:ring-1 dark:ring-white/[0.09] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_24px_56px_-14px_rgba(0,0,0,0.75)]"
                 >
                   {renderMenuBody(false)}
                 </DropdownMenuContent>
@@ -538,8 +869,12 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
       <BottomSheet
         open={isMobileMenuOpen}
-        onClose={() => setIsMobileMenuOpen(false)}
+        onClose={() => {
+          setIsMobileMenuOpen(false);
+          setIsCampSwitcherExpanded(false);
+        }}
         ariaLabel={t("SETTINGS")}
+        className="bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.97] backdrop-blur-xl ring-1 ring-foreground/[0.08] dark:ring-white/[0.09]"
       >
         <div className="pb-4">
           {renderMenuBody(true)}
@@ -567,14 +902,30 @@ export function TransparentNavbar({ groups }: NavbarProps) {
       <div
         className="pointer-events-auto fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 opacity-100 md:block"
       >
-        <div className="relative" onMouseLeave={handleMouseLeave}>
+        <div
+          ref={desktopSubmenuContainerRef}
+          className="relative"
+          onMouseLeave={handleMouseLeave}
+          onBlur={(e) => {
+            if (
+              activeSubmenu === "plans" &&
+              e.relatedTarget &&
+              !desktopSubmenuContainerRef.current?.contains(e.relatedTarget as Node)
+            ) {
+              setActiveSubmenu(null);
+            }
+          }}
+        >
           <AnimatePresence>
             {activeSubmenu === "plans" && (
-              <motion.div
-                initial={{ opacity: 0, y: 8, x: "-50%", scale: 0.96 }}
+              <m.div
+                id="desktop-plans-submenu"
+                role="region"
+                aria-label={language === "zh" ? "教案組別選單" : "Plan groups menu"}
+                initial={prefersReducedMotion ? { opacity: 0, x: "-50%" } : { opacity: 0, y: 8, x: "-50%", scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, x: "-50%", scale: 1 }}
-                exit={{ opacity: 0, y: 8, x: "-50%", scale: 0.96 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                exit={prefersReducedMotion ? { opacity: 0, x: "-50%" } : { opacity: 0, y: 8, x: "-50%", scale: 0.96 }}
+                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className={cn(
                   "absolute bottom-full left-1/2 z-50 mb-3 rounded-2xl border border-foreground/10 bg-surface-container/95 p-3 shadow-2xl backdrop-blur-[24px]",
                   "before:absolute before:left-0 before:top-full before:h-4 before:w-full before:content-['']",
@@ -628,7 +979,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                     );
                   })}
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
 
@@ -637,17 +988,23 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               const active = isItemActive(item);
               const Icon = item.icon;
               const linkClass = cn(
-                "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-[background-color,color,transform] duration-150 motion-reduce:transition-none",
+                "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium transition-[background-color,color,transform] duration-150 motion-reduce:transition-none",
                 active || (item.key === "plans" && activeSubmenu === "plans")
                   ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                   : "text-fg-secondary hover:bg-foreground/[0.06] hover:text-foreground",
               );
 
               if (item.key === "plans") {
+                const isPlansSubmenuOpen = activeSubmenu === "plans";
                 return (
                   <div
                     key={item.key}
-                    className="relative"
+                    className={cn(
+                      "relative inline-flex shrink-0 items-center whitespace-nowrap rounded-full transition-[background-color,color,transform] duration-150 motion-reduce:transition-none",
+                      active || isPlansSubmenuOpen
+                        ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                        : "text-fg-secondary hover:bg-foreground/[0.06] hover:text-foreground",
+                    )}
                     onMouseEnter={() => handleMouseEnter("plans")}
                   >
                     <Link
@@ -655,20 +1012,32 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                       prefetch={true}
                       data-feedback-action="nav-plans"
                       onClick={(e) => handleNavClick(e, item.href)}
-                      className={linkClass}
+                      className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-l-full py-2 pl-3.5 pr-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                     >
-                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{t(item.labelKey)}</span>
+                    </Link>
+                    <button
+                      ref={plansSubmenuToggleRef}
+                      type="button"
+                      aria-label={language === "zh" ? "切換教案組別選單" : "Toggle plan groups menu"}
+                      aria-expanded={isPlansSubmenuOpen}
+                      aria-controls="desktop-plans-submenu"
+                      onClick={() =>
+                        setActiveSubmenu((prev) => (prev === "plans" ? null : "plans"))
+                      }
+                      className="inline-flex h-8 w-6 shrink-0 cursor-pointer items-center justify-center rounded-r-full pr-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                    >
                       <ChevronUp
                         className={cn(
                           "h-3 w-3 transition-transform duration-200 motion-reduce:transition-none",
-                          activeSubmenu === "plans"
+                          isPlansSubmenuOpen
                             ? "rotate-180 text-tonal-primary opacity-100"
-                            : "opacity-60",
+                            : "opacity-70",
                         )}
                         aria-hidden="true"
                       />
-                    </Link>
+                    </button>
                   </div>
                 );
               }
@@ -682,7 +1051,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                   onClick={(e) => handleNavClick(e, item.href, item.adminTab)}
                   className={linkClass}
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{t(item.labelKey)}</span>
                 </Link>
               );

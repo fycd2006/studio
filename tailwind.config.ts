@@ -59,18 +59,6 @@ export default {
           border: 'hsl(var(--sidebar-border))',
           ring: 'hsl(var(--sidebar-ring))',
         },
-        // SaaS Brand Colors (Navy & Gold -> Updated to Warm Agency)
-        brand: {
-          navy: '#0B132B',
-          navyLight: '#1C2541',
-          gold: '#C5A059',
-          goldLight: '#D4AF37',
-          goldDark: '#B8860B',
-          warmBg: '#FAF9F6',
-          warmAccent: '#F97316',
-          warmHighlight: '#FACC15',
-          warmText: '#292524',
-        },
         // Fluid Glass Architectural Design Tokens
         canvas: {
           dark: '#0B1012',

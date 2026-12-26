@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 import { format } from "date-fns";
 import { zhTW } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
@@ -13,6 +15,7 @@ import {
   List,
   Lock,
   MapPin,
+  Minus,
   Pencil,
   Plus,
   RotateCcw,
@@ -110,7 +113,7 @@ function TimelineSingleDatePicker({
         <div className="flex items-center justify-between gap-3 border-b border-stone-200/70 px-3.5 py-2.5 text-xs dark:border-white/10">
           <span className="font-medium text-muted-foreground">點選{label}日期</span>
           {value && (
-            <span className="rounded-md bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-orange-700 dark:text-orange-300">
+            <span className="rounded-md bg-orange-500/10 px-2 py-0.5 text-xs font-medium tabular-nums text-orange-700 dark:text-orange-300">
               {value}
             </span>
           )}
@@ -244,7 +247,7 @@ function TimelineRangeDatePicker({
             <>
               <span className="font-medium text-muted-foreground">點選兩個日期設定{label}區間</span>
               {displayLabel && (
-                <span className="rounded-md bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-orange-700 dark:text-orange-300">
+                <span className="rounded-md bg-orange-500/10 px-2 py-0.5 text-xs font-medium tabular-nums text-orange-700 dark:text-orange-300">
                   {displayLabel}
                 </span>
               )}
@@ -417,7 +420,7 @@ function CustomGroupRow({
         }}
         className="h-9 rounded-lg border-stone-200/80 bg-white text-xs dark:border-white/10 dark:bg-white/5"
       />
-      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
+      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 text-xs tabular-nums text-muted-foreground dark:bg-white/10">
         {planCount} 份教案
       </span>
       <div className="flex justify-end">
@@ -436,7 +439,7 @@ function CustomGroupRow({
             variant="ghost"
             size="icon"
             aria-label={`刪除 ${group.nameZh}`}
-            className="h-8 w-8 rounded-lg text-stone-400 transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+            className="h-11 w-11 sm:h-8 sm:w-8 rounded-lg text-stone-500 dark:text-stone-400 transition-colors hover:bg-rose-500/10 hover:text-rose-500"
             onClick={onRequestDelete}
           >
             <Trash2 className="size-4" aria-hidden="true" />
@@ -456,6 +459,7 @@ export function WorkspaceSettings({
   initialAddingProject = false,
   onAddingProjectHandled,
 }: WorkspaceSettingsProps) {
+  const prefersReducedMotion = useReducedMotion();
   const { role } = useAuth();
   const {
     camps,
@@ -680,7 +684,7 @@ export function WorkspaceSettings({
               <Layout className="size-4 text-orange-500" aria-hidden="true" />
               {t("PROJECT_DIRECTORY")}
             </h2>
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs tabular-nums text-muted-foreground dark:bg-white/10">
               {visibleCamps.length} 個專案
             </span>
           </div>
@@ -707,77 +711,98 @@ export function WorkspaceSettings({
                   if (isAddingProject) setNewProjectName("");
                 }}
               >
-                <Plus className="size-3.5" aria-hidden="true" />
+                {isAddingProject ? (
+                  <Minus className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Plus className="size-3.5" aria-hidden="true" />
+                )}
                 {isAddingProject ? t("COLLAPSE") : t("NEW_PROJECT")}
               </Button>
             )}
           </div>
         </div>
 
-        {isAdmin && isAddingProject && (
-          <div className={cn(cardClass, "space-y-3 p-5")}>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Input
-                placeholder={t("CREATE_PROJECT_PLACEHOLDER")}
-                value={newProjectName}
-                onChange={(e) => setNewProjectName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateProject();
-                  if (e.key === "Escape") {
-                    setIsAddingProject(false);
-                    setNewProjectName("");
-                  }
-                }}
-                className="h-10 rounded-lg"
-                autoFocus
-              />
-              <div className="flex shrink-0 items-center gap-2">
-                <Button
-                  type="button"
-                  disabled={!trimmedNewProject}
-                  className="h-10 rounded-full bg-tonal-primary px-5 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
-                  onClick={handleCreateProject}
-                >
-                  <Check className="mr-1.5 size-4" aria-hidden="true" />
-                  {t("CREATE")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-10 rounded-full px-4 text-xs font-medium text-fg-muted"
-                  onClick={() => {
-                    setIsAddingProject(false);
-                    setNewProjectName("");
-                  }}
-                >
-                  <X className="mr-1.5 size-4" aria-hidden="true" />
-                  {t("CANCEL")}
-                </Button>
+        <AnimatePresence initial={false}>
+          {isAdmin && isAddingProject && (
+            <m.div
+              key="create-project-form"
+              initial={prefersReducedMotion ? { opacity: 1, height: "auto" } : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={prefersReducedMotion ? { opacity: 0, height: "auto" } : { opacity: 0, height: 0 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : M3_SPRING_DEFAULT_SPATIAL
+              }
+              className="overflow-hidden"
+            >
+              <div className="p-px">
+                <div className={cn(cardClass, "space-y-3 p-5")}>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <Input
+                      placeholder={t("CREATE_PROJECT_PLACEHOLDER")}
+                      value={newProjectName}
+                      onChange={(e) => setNewProjectName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleCreateProject();
+                        if (e.key === "Escape") {
+                          setIsAddingProject(false);
+                          setNewProjectName("");
+                        }
+                      }}
+                      className="h-10 rounded-lg"
+                      autoFocus
+                    />
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        type="button"
+                        disabled={!trimmedNewProject}
+                        className="h-10 rounded-full bg-tonal-primary px-5 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
+                        onClick={handleCreateProject}
+                      >
+                        <Check className="mr-1.5 size-4" aria-hidden="true" />
+                        {t("CREATE")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-10 rounded-full px-4 text-xs font-medium text-fg-muted"
+                        onClick={() => {
+                          setIsAddingProject(false);
+                          setNewProjectName("");
+                        }}
+                      >
+                        <X className="mr-1.5 size-4" aria-hidden="true" />
+                        {t("CANCEL")}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Sparkles className="size-3.5 text-orange-500" aria-hidden="true" />
+                      快速套用：
+                    </span>
+                    {projectTemplates.map(template => (
+                      <button
+                        key={template}
+                        type="button"
+                        onClick={() => setNewProjectName(template)}
+                        className="rounded-full border border-stone-200/80 bg-background/70 px-3 py-1 text-xs text-foreground transition-colors hover:border-orange-500/40 hover:bg-orange-500/5 dark:border-white/10 cursor-pointer"
+                      >
+                        {template}
+                      </button>
+                    ))}
+                    {duplicateProject && (
+                      <span className="ml-auto text-xs text-amber-700 dark:text-amber-300">
+                        已有同名專案，建議加上梯次或年份區分
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <Sparkles className="size-3.5 text-orange-500" aria-hidden="true" />
-                快速套用：
-              </span>
-              {projectTemplates.map(template => (
-                <button
-                  key={template}
-                  type="button"
-                  onClick={() => setNewProjectName(template)}
-                  className="rounded-full border border-stone-200/80 bg-background/70 px-3 py-1 text-xs text-foreground transition-colors hover:border-orange-500/40 hover:bg-orange-500/5 dark:border-white/10 cursor-pointer"
-                >
-                  {template}
-                </button>
-              ))}
-              {duplicateProject && (
-                <span className="ml-auto text-xs text-amber-700 dark:text-amber-300">
-                  已有同名專案，建議加上梯次或年份區分
-                </span>
-              )}
-            </div>
-          </div>
-        )}
+            </m.div>
+          )}
+        </AnimatePresence>
 
         <div className="overflow-hidden bg-transparent dark:rounded-[28px] dark:bg-surface-container">
           <div className="divide-y divide-foreground/[0.08]">
@@ -862,18 +887,18 @@ export function WorkspaceSettings({
                             {camp.name}
                           </h4>
                           {isCurrent && (
-                            <span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2.5 py-0.5 text-[11px] font-medium text-orange-700 dark:text-orange-300">
+                            <span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2.5 py-0.5 text-xs font-medium text-orange-700 dark:text-orange-300">
                               {t("ACTIVE_CORE")}
                             </span>
                           )}
                           {isDefault && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
                               <Star className="size-2.5 fill-amber-500 text-amber-500" aria-hidden="true" />
                               {t("DEFAULT_PROJECT")}
                             </span>
                           )}
                           {isAdmin && camp.isLocked && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                               <Lock className="size-3" aria-hidden="true" />
                               已鎖定
                             </span>
@@ -892,7 +917,7 @@ export function WorkspaceSettings({
                         {dateMeta && (
                           <span
                             className={cn(
-                              "rounded px-1.5 py-0.5 font-sans text-[11px]",
+                              "rounded px-1.5 py-0.5 font-sans text-xs",
                               dateMeta.tone === "today"
                                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                                 : dateMeta.tone === "upcoming"
@@ -916,11 +941,12 @@ export function WorkspaceSettings({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="size-8 rounded-lg text-emerald-600 hover:bg-emerald-500/10"
+                              className="size-11 sm:size-8 rounded-lg text-emerald-600 hover:bg-emerald-500/10"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 submitRenameCamp(camp.id);
                               }}
+                              aria-label={t("SAVE_NAME")}
                               title={t("SAVE_NAME")}
                             >
                               <Check className="size-4" aria-hidden="true" />
@@ -929,12 +955,13 @@ export function WorkspaceSettings({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="size-8 rounded-lg text-stone-400 hover:bg-stone-100 dark:hover:bg-white/5"
+                              className="size-11 sm:size-8 rounded-lg text-stone-500 dark:text-stone-400 hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/5"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setEditingCampId(null);
                                 setEditingCampName("");
                               }}
+                              aria-label={t("CANCEL")}
                               title={t("CANCEL")}
                             >
                               <X className="size-4" aria-hidden="true" />
@@ -945,12 +972,13 @@ export function WorkspaceSettings({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-8 rounded-lg text-stone-400 hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/5"
+                            className="size-11 sm:size-8 rounded-lg text-stone-500 dark:text-stone-400 hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/5"
                             onClick={(e) => {
                               e.stopPropagation();
                               setEditingCampId(camp.id);
                               setEditingCampName(camp.name);
                             }}
+                            aria-label={t("EDIT_NAME")}
                             title={t("EDIT_NAME")}
                           >
                             <Pencil className="size-3.5" aria-hidden="true" />
@@ -961,7 +989,7 @@ export function WorkspaceSettings({
                           variant="ghost"
                           size="icon"
                           className={cn(
-                            "size-8 rounded-lg transition-colors",
+                            "size-11 sm:size-8 rounded-lg transition-colors",
                             camp.isLocked
                               ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
                               : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
@@ -977,7 +1005,8 @@ export function WorkspaceSettings({
                                 : `「${camp.name}」已開放所有營隊成員存取。`,
                             });
                           }}
-                          title={camp.isLocked ? (language === "zh" ? "解鎖專案" : "Unlock Project") : (language === "zh" ? "鎖定專案" : "Lock Project")}
+                          aria-label={camp.isLocked ? t("UNLOCK_PROJECT") : t("LOCK_PROJECT")}
+                          title={camp.isLocked ? t("UNLOCK_PROJECT") : t("LOCK_PROJECT")}
                         >
                           {camp.isLocked ? <Lock className="size-3.5" aria-hidden="true" /> : <Unlock className="size-3.5" aria-hidden="true" />}
                         </Button>
@@ -986,10 +1015,10 @@ export function WorkspaceSettings({
                           variant="ghost"
                           size="icon"
                           className={cn(
-                            "size-8 rounded-lg transition-colors",
+                            "size-11 sm:size-8 rounded-lg transition-colors",
                             isDefault
                               ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                              : "text-stone-400 hover:bg-stone-100 hover:text-amber-500 dark:hover:bg-white/5",
+                              : "text-stone-500 dark:text-stone-400 hover:bg-stone-100 hover:text-amber-500 dark:hover:bg-white/5",
                           )}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -999,6 +1028,7 @@ export function WorkspaceSettings({
                               description: t("DEFAULT_PROJECT_SET_DESC", { name: camp.name }),
                             });
                           }}
+                          aria-label={isDefault ? t("DEFAULT_PROJECT") : t("SET_AS_DEFAULT_PROJECT")}
                           title={isDefault ? t("DEFAULT_PROJECT") : t("SET_AS_DEFAULT_PROJECT")}
                         >
                           <Star className={cn("size-3.5", isDefault && "fill-current")} aria-hidden="true" />
@@ -1032,7 +1062,7 @@ export function WorkspaceSettings({
               <span className="rounded-full border border-orange-500/25 bg-orange-500/10 px-2.5 py-0.5 text-xs font-medium text-orange-700 dark:text-orange-300">
                 {activeCamp.name}
               </span>
-              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
+              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs tabular-nums text-muted-foreground dark:bg-white/10">
                 已設定 {filledMilestoneCount} / {timelineFields.length}
               </span>
             </div>
@@ -1064,7 +1094,7 @@ export function WorkspaceSettings({
                       {meta && (
                         <span
                           className={cn(
-                            "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                            "rounded-full px-2 py-0.5 text-xs font-medium",
                             meta.tone === "today"
                               ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                               : meta.tone === "upcoming"
@@ -1116,7 +1146,7 @@ export function WorkspaceSettings({
                                 : { [field.startKey]: "" },
                             )
                           }
-                          className="size-8 shrink-0 rounded-lg text-stone-400 hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/5"
+                          className="size-11 sm:size-8 shrink-0 rounded-lg text-stone-500 dark:text-stone-400 hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/5"
                         >
                           <X className="size-3.5" aria-hidden="true" />
                         </Button>
@@ -1137,9 +1167,9 @@ export function WorkspaceSettings({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="flex items-center gap-2 text-base font-medium tracking-tight text-foreground">
                 <List className="size-4 text-orange-500" aria-hidden="true" />
-                {language === "zh" ? "組別架構管理" : "Division Structure Management"}
+                {t("DIVISION_STRUCTURE_TITLE")}
               </h2>
-              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
+              <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs tabular-nums text-muted-foreground dark:bg-white/10">
                 {groups.length} 個組別
               </span>
             </div>
@@ -1153,11 +1183,11 @@ export function WorkspaceSettings({
 
           <div className={cn(cardClass, "p-5 sm:p-6")}>
             <div className="mb-3 hidden px-2 text-xs font-medium text-fg-muted md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto_auto] md:gap-3">
-              <div>{language === "zh" ? "中文名稱" : "Chinese Name"}</div>
-              <div>{language === "zh" ? "英文名稱" : "English Name"}</div>
-              <div>{language === "zh" ? "路由 / 縮寫" : "Route / Slug"}</div>
+              <div>{t("COL_ZH_NAME")}</div>
+              <div>{t("COL_EN_NAME")}</div>
+              <div>{t("COL_ROUTE_SLUG")}</div>
               <div>教案數</div>
-              <div className="w-10 text-right">{language === "zh" ? "操作" : "Action"}</div>
+              <div className="w-10 text-right">{t("COL_ACTION")}</div>
             </div>
 
             <div className="mb-5 space-y-2.5">
@@ -1180,7 +1210,7 @@ export function WorkspaceSettings({
                       <div>
                         <span
                           className={cn(
-                            "inline-flex items-center rounded-md border px-2.5 py-0.5 text-[11px] font-medium",
+                            "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium",
                             badgeParams.softBg,
                             badgeParams.softText,
                             badgeParams.softBorder,
@@ -1189,10 +1219,10 @@ export function WorkspaceSettings({
                           /{group.slug}
                         </span>
                       </div>
-                      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
+                      <span className="inline-flex w-fit items-center rounded-full bg-stone-200/60 px-2.5 py-0.5 text-xs tabular-nums text-muted-foreground dark:bg-white/10">
                         {planCount} 份教案
                       </span>
-                      <span className="rounded-full border border-stone-200/80 bg-background/70 px-2 py-0.5 text-[11px] text-muted-foreground dark:border-white/10">
+                      <span className="rounded-full border border-stone-200/80 bg-background/70 px-2 py-0.5 text-xs text-muted-foreground dark:border-white/10">
                         系統預設
                       </span>
                     </div>
@@ -1225,7 +1255,7 @@ export function WorkspaceSettings({
             <div className="space-y-2 rounded-xl border border-orange-500/20 bg-orange-500/[0.04] p-4">
               <div className="flex flex-col gap-3 md:grid md:grid-cols-[1.2fr_1.4fr_1fr_auto] md:items-center">
                 <Input
-                  placeholder={language === "zh" ? "新增中文名稱（必填）" : "New Chinese Name"}
+                  placeholder={t("ADD_ZH_NAME_PLACEHOLDER")}
                   value={newGroupNameZh}
                   onChange={(e) => setNewGroupNameZh(e.target.value)}
                   onKeyDown={(e) => {
@@ -1242,8 +1272,8 @@ export function WorkspaceSettings({
                   }}
                   className="h-9 rounded-lg border-stone-200/80 bg-white text-xs dark:border-white/10 dark:bg-white/5"
                 />
-                <span className="px-1 text-[11px] italic text-fg-muted">
-                  {language === "zh" ? "自動產生 Slug" : "Auto Slug"}
+                <span className="px-1 text-xs italic text-fg-muted">
+                  {t("AUTO_SLUG")}
                 </span>
                 <Button
                   type="button"
@@ -1252,7 +1282,7 @@ export function WorkspaceSettings({
                   onClick={handleAddGroup}
                   className="h-9 rounded-full bg-tonal-primary px-4 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                 >
-                  {language === "zh" ? "新增組別" : "Add"}
+                  {t("ADD_DIVISION")}
                 </Button>
               </div>
               {duplicateGroup && (
@@ -1271,9 +1301,9 @@ export function WorkspaceSettings({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="flex items-center gap-2 text-base font-medium tracking-tight text-foreground">
               <Tag className="size-4 text-orange-500" aria-hidden="true" />
-              {language === "zh" ? "活動類別標籤" : "Activity Category Tags"}
+              {t("ACTIVITY_CATEGORY_TAGS")}
             </h2>
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] tabular-nums text-muted-foreground dark:bg-white/10">
+            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs tabular-nums text-muted-foreground dark:bg-white/10">
               {activityTypes.length} 個標籤
             </span>
           </div>
@@ -1289,13 +1319,13 @@ export function WorkspaceSettings({
                   >
                     <span>{type}</span>
                     {count > 0 && (
-                      <span className="text-[11px] tabular-nums text-muted-foreground">· {count}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">· {count}</span>
                     )}
                     <button
                       type="button"
                       aria-label={`移除 ${type}`}
                       onClick={() => handleRemoveTag(type)}
-                      className="ml-0.5 rounded-full p-0.5 text-stone-400 transition-colors hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                      className="relative ml-0.5 rounded-full p-1 sm:p-0.5 text-stone-500 dark:text-stone-400 transition-colors hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer after:absolute after:-inset-2.5 after:content-[''] sm:after:hidden"
                     >
                       <X className="size-3" aria-hidden="true" />
                     </button>
@@ -1327,7 +1357,7 @@ export function WorkspaceSettings({
             <div className="space-y-1.5">
               <div className="flex max-w-md items-center gap-2.5">
                 <Input
-                  placeholder={language === "zh" ? "新增活動類型（例如：晚會活動）" : "Add activity type"}
+                  placeholder={t("ADD_ACTIVITY_TYPE_PLACEHOLDER")}
                   value={newActivityType}
                   onChange={(e) => setNewActivityType(e.target.value)}
                   className="h-10 rounded-lg text-xs"
@@ -1341,7 +1371,7 @@ export function WorkspaceSettings({
                   onClick={handleAddTag}
                   className="h-10 shrink-0 rounded-full bg-tonal-primary px-5 text-xs font-medium text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
                 >
-                  {language === "zh" ? "新增" : "Add"}
+                  {t("ADD_BTN")}
                 </Button>
               </div>
               {duplicateTag && (

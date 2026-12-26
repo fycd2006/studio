@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
 import {
   Play,
   Pause,
@@ -10,22 +11,30 @@ import {
   Volume2,
   VolumeX,
   Moon,
+  Sun,
   Plus,
   X,
   Delete,
   ChevronLeft,
   ChevronRight,
   Megaphone,
+  Calendar,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   PageHeader,
   TonalCard,
   TonalPillButton,
-  LockTogglePill,
   BottomSheet,
+  ResponsiveSheetDialog,
 } from "@/components/ui/studio-primitives";
 import { useToast } from "@/hooks/use-toast";
-import { triggerHaptic } from "@/lib/m3-motion";
+import { M3_SPRING_DEFAULT_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
 import { cn } from "@/lib/utils";
 import { useServerTime } from "@/hooks/use-server-time";
 import { useTranslation } from "@/lib/i18n-context";
@@ -42,6 +51,8 @@ interface AdminTimerProps {
   tables?: RotationTableData[];
   plans?: LessonPlan[];
   selectedDay?: string;
+  dayOptions?: readonly string[];
+  onSelectDay?: (day: string) => void;
   camps?: Camp[];
   activeCampId?: string | null;
   onUpdateCamp?: (id: string, updates: Partial<Camp>) => void;
@@ -52,6 +63,7 @@ const QUICK_PRESETS = [
   { label: "5 分", seconds: 300 },
   { label: "10 分", seconds: 600 },
   { label: "15 分", seconds: 900 },
+  { label: "40 分", seconds: 2400 },
 ] as const;
 
 const BROADCAST_PRESETS = [
@@ -60,6 +72,9 @@ const BROADCAST_PRESETS = [
   { label: "用餐廣播", text: "用餐時間已到，請大廚組與各組小隊依序至餐廳洗手用餐！" },
   { label: "雨備啟動", text: "因目前雨勢較大，本活動即刻啟動雨天備案，請移至室內教室！" },
 ] as const;
+
+/** 會影響全營隊畫面、按錯救不回來的動作，先問一次。 */
+type ConfirmAction = { type: "reset" } | { type: "broadcast"; label: string; text: string };
 
 const KEYPAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0"] as const;
 
@@ -105,7 +120,7 @@ function restoreThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) return;
   const isDark = document.documentElement.classList.contains("dark");
-  meta.setAttribute("content", isDark ? "#0B1012" : "#FAF8F5");
+  meta.setAttribute("content", isDark ? "#0B1012" : "#F7F4F0");
 }
 
 interface KeypadBodyProps {
@@ -140,6 +155,7 @@ function KeypadBody({
   const mm = padded.slice(2, 4);
   const ss = padded.slice(4, 6);
   const totalSeconds = keypadToSeconds(padded);
+  const needsNormalize = Number(mm) > 59 || Number(ss) > 59;
   const hasValue = totalSeconds > 0;
   const hActive = Number(hh) > 0;
   const mActive = hActive || Number(mm) > 0;
@@ -155,7 +171,7 @@ function KeypadBody({
             className={cn(
               "font-normal leading-none tracking-[-0.02em]",
               compact ? "text-[46px]" : "text-[52px]",
-              hActive ? "text-foreground" : "text-muted-foreground/65",
+              hActive ? "text-foreground" : "text-muted-foreground",
             )}
           >
             {hh}
@@ -167,7 +183,7 @@ function KeypadBody({
             className={cn(
               "font-normal leading-none tracking-[-0.02em]",
               compact ? "text-[46px]" : "text-[52px]",
-              mActive ? "text-foreground" : "text-muted-foreground/65",
+              mActive ? "text-foreground" : "text-muted-foreground",
             )}
           >
             {mm}
@@ -179,7 +195,7 @@ function KeypadBody({
             className={cn(
               "font-normal leading-none tracking-[-0.02em]",
               compact ? "text-[46px]" : "text-[52px]",
-              sActive ? "text-foreground" : "text-muted-foreground/65",
+              sActive ? "text-foreground" : "text-muted-foreground",
             )}
           >
             {ss}
@@ -188,8 +204,15 @@ function KeypadBody({
         </div>
       </div>
 
-      {/* Four equal-width preset pills */}
-      <div className="grid grid-cols-4 gap-2">
+      {/* Normalization warning when mm/ss > 59 */}
+      {needsNormalize && (
+        <p className="text-center text-xs font-medium text-amber-700 dark:text-amber-300 tabular-nums -my-1.5">
+          分／秒超過 59，套用時將自動換算為 {formatTime(totalSeconds)}
+        </p>
+      )}
+
+      {/* Five equal-width preset pills */}
+      <div className="grid grid-cols-5 gap-1.5">
         {QUICK_PRESETS.map((preset) => {
           const active = totalSeconds === preset.seconds;
           return (
@@ -227,13 +250,13 @@ function KeypadBody({
       </TonalPillButton>
 
       {/* Quiet secondary actions shown when a duration is entered */}
-      <div className="flex items-center justify-between px-1 -my-1.5 min-h-[24px]">
+      <div className="flex items-center justify-between px-1 -my-1 min-h-9">
         <button
           type="button"
           data-testid="timer-keypad-apply"
           disabled={!hasValue}
           onClick={onApplyOnly}
-          className="text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
+          className="min-h-9 px-3 text-xs font-medium text-muted-foreground hover:text-foreground rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
         >
           僅套用時間
         </button>
@@ -242,7 +265,7 @@ function KeypadBody({
           data-testid="timer-keypad-clear"
           disabled={!hasValue}
           onClick={onClear}
-          className="text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
+          className="min-h-9 px-3 text-xs font-medium text-muted-foreground hover:text-foreground rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
         >
           清空
         </button>
@@ -346,27 +369,37 @@ export function AdminTimer({
   autoEnterSaverMode = false,
   tables = [],
   selectedDay = "Day 1",
+  dayOptions = ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5"],
+  onSelectDay,
   camps = [],
   activeCampId = null,
   onUpdateCamp,
 }: AdminTimerProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const prefersReducedMotion = useReducedMotion();
   const timer = useTimer();
-  useServerTime();
+  const { offsetMs, lastSyncedAt, syncError } = useServerTime();
 
   const [now, setNow] = useState<Date | null>(null);
   const [broadcastInput, setBroadcastInput] = useState("");
   const [selectedTableId, setSelectedTableId] = useState("");
   const [isKeypadOpen, setIsKeypadOpen] = useState(false);
+  // 開關和內容分開存：視窗收合的動畫期間，文字才不會先變掉
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [keypadDigits, setKeypadDigits] = useState("000000");
   const [isSaverMode, setIsSaverMode] = useState(false);
+  const [saverTheme, setSaverTheme] = useState<"oled" | "daylight">("oled");
+  const [wakeLockFailed, setWakeLockFailed] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [portalMounted, setPortalMounted] = useState(false);
+  const [addMinuteFeedbackId, setAddMinuteFeedbackId] = useState<number | null>(null);
 
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const autoEnterHandledRef = useRef(false);
-  const lastSaverTapRef = useRef(0);
+  const addMinuteSeqRef = useRef(0);
+  const addMinuteFeedbackTimerRef = useRef<number | null>(null);
 
   const { readiness, enable, disable } = useAlarmAudio();
   const audioUnlocked = readiness === "ready";
@@ -380,9 +413,21 @@ export function AdminTimer({
     0,
     Math.min(activeCamp?.activeRoundIndex ?? 0, Math.max(0, totalRounds - 1)),
   );
+  const prevRoundRef = useRef(currentRoundIndex);
+  const roundDirectionRef = useRef<1 | -1>(1);
+  if (currentRoundIndex !== prevRoundRef.current) {
+    roundDirectionRef.current = currentRoundIndex > prevRoundRef.current ? 1 : -1;
+    prevRoundRef.current = currentRoundIndex;
+  }
+  const roundDirection = roundDirectionRef.current;
 
   useEffect(() => {
     setPortalMounted(true);
+    return () => {
+      if (addMinuteFeedbackTimerRef.current !== null) {
+        window.clearTimeout(addMinuteFeedbackTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -404,11 +449,21 @@ export function AdminTimer({
   }, []);
 
   const requestWakeLock = useCallback(async () => {
-    if ("wakeLock" in navigator && !wakeLockRef.current) {
+    if (!("wakeLock" in navigator)) {
+      setWakeLockFailed(true);
+      return;
+    }
+    if (!wakeLockRef.current) {
       try {
-        wakeLockRef.current = await navigator.wakeLock.request("screen");
+        const sentinel = await navigator.wakeLock.request("screen");
+        wakeLockRef.current = sentinel;
+        sentinel.addEventListener("release", () => {
+          wakeLockRef.current = null;
+        });
+        setWakeLockFailed(false);
       } catch (err) {
         console.warn("Wake Lock failed:", err);
+        setWakeLockFailed(true);
       }
     }
   }, []);
@@ -456,7 +511,7 @@ export function AdminTimer({
 
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (enter) {
-      themeColorMeta?.setAttribute("content", "#000000");
+      themeColorMeta?.setAttribute("content", saverTheme === "daylight" ? "#FFFFFF" : "#000000");
     } else {
       restoreThemeColor();
     }
@@ -484,7 +539,13 @@ export function AdminTimer({
     } catch (e) {
       console.warn("Fullscreen request failed:", e);
     }
-  }, []);
+  }, [saverTheme]);
+
+  useEffect(() => {
+    if (!isSaverMode) return;
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    themeColorMeta?.setAttribute("content", saverTheme === "daylight" ? "#FFFFFF" : "#000000");
+  }, [isSaverMode, saverTheme]);
 
   useEffect(() => {
     if (!isSaverMode) return;
@@ -507,16 +568,6 @@ export function AdminTimer({
     if (isSaverMode) return;
     toggleSaverMode(true);
   }, [autoEnterSaverMode, isSaverMode, toggleSaverMode]);
-
-  const handleSaverTouchEnd = () => {
-    const nowTs = Date.now();
-    if (nowTs - lastSaverTapRef.current < 320) {
-      toggleSaverMode(false);
-      lastSaverTapRef.current = 0;
-      return;
-    }
-    lastSaverTapRef.current = nowTs;
-  };
 
   const handlePublishBroadcast = (text: string) => {
     if (!activeCampId || !onUpdateCamp) return;
@@ -542,7 +593,7 @@ export function AdminTimer({
 
     const ok = await enable();
     if (ok) {
-      toast({ title: t("AUDIO_LOCKED_TITLE"), description: t("AUDIO_UNLOCKED_DESC") });
+      toast({ title: t("AUDIO_UNLOCKED_TITLE"), description: t("AUDIO_UNLOCKED_DESC") });
     } else {
       toast({
         title: t("PLAYBACK_FAILED"),
@@ -552,21 +603,68 @@ export function AdminTimer({
     }
   };
 
-  const toggleTimer = () => {
+  const toggleTimer = async () => {
     triggerHaptic(10);
-    if (timer.isRunning) timer.stop();
-    else timer.start();
+    const ok = await (timer.isRunning ? timer.stop() : timer.start());
+    if (!ok) {
+      toast({
+        title: "操作失敗",
+        description: "無法更新計時器狀態，請確認網路或權限後重試。",
+        variant: "destructive",
+      });
+    }
   };
 
-  const resetTimer = () => {
-    timer.reset();
-    toast({ description: t("SUCCESS") });
+  const resetTimer = async () => {
+    const ok = await timer.reset();
+    if (ok) {
+      toast({ description: t("SUCCESS") });
+    } else {
+      toast({
+        title: "重設失敗",
+        description: "無法重設計時器，請確認網路或權限後重試。",
+        variant: "destructive",
+      });
+    }
   };
 
-  const handleAddMinute = () => {
-    triggerHaptic(6);
-    timer.addSeconds(60);
-    toast({ title: "已延長 1 分鐘" });
+  const askConfirm = (action: ConfirmAction) => {
+    setConfirmAction(action);
+    setIsConfirmOpen(true);
+  };
+
+  const runConfirmedAction = () => {
+    setIsConfirmOpen(false);
+    if (isLocked || !confirmAction) return;
+    if (confirmAction.type === "reset") {
+      void resetTimer();
+      return;
+    }
+    setBroadcastInput(confirmAction.text);
+    handlePublishBroadcast(confirmAction.text);
+  };
+
+  const handleAddMinute = async () => {
+    triggerHaptic(8);
+    const nextId = ++addMinuteSeqRef.current;
+    setAddMinuteFeedbackId(nextId);
+    if (addMinuteFeedbackTimerRef.current !== null) {
+      window.clearTimeout(addMinuteFeedbackTimerRef.current);
+    }
+    addMinuteFeedbackTimerRef.current = window.setTimeout(() => {
+      setAddMinuteFeedbackId((current) => (current === nextId ? null : current));
+      addMinuteFeedbackTimerRef.current = null;
+    }, 420);
+    const ok = await timer.addSeconds(60);
+    if (ok) {
+      toast({ title: "已延長 1 分鐘" });
+    } else {
+      toast({
+        title: "延長失敗",
+        description: "無法延長時間，請確認網路或權限後重試。",
+        variant: "destructive",
+      });
+    }
   };
 
   const pushDigit = useCallback((digit: string) => {
@@ -581,17 +679,27 @@ export function AdminTimer({
   }, []);
 
   const applyKeypad = useCallback(
-    (andStart: boolean) => {
+    async (andStart: boolean) => {
       const totalSeconds = keypadToSeconds(keypadDigits);
       if (totalSeconds <= 0) {
         toast({ title: "請輸入大於 0 秒的時間", variant: "destructive" });
         return;
       }
+      setKeypadDigits(secondsToKeypad(totalSeconds));
+      const ok = await (andStart
+        ? timer.startWithDuration(totalSeconds)
+        : timer.setDuration(totalSeconds));
+      if (!ok) {
+        toast({
+          title: "設定時間失敗",
+          description: "無法寫入計時器，請確認網路或權限後重試。",
+          variant: "destructive",
+        });
+        return;
+      }
       if (andStart) {
-        timer.startWithDuration(totalSeconds);
         toast({ title: `已設為 ${formatTime(totalSeconds)} 並開始倒數` });
       } else {
-        timer.setDuration(totalSeconds);
         toast({ title: `時長已設為 ${formatTime(totalSeconds)}` });
       }
       setIsKeypadOpen(false);
@@ -602,6 +710,8 @@ export function AdminTimer({
   // Physical keyboard support: Esc closes saver mode or keypad; digits/Backspace/Enter drive open keypad.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // 確認視窗開著時，按鍵都歸它；否則 Enter 會同時套用後面的數字鍵盤
+      if (isConfirmOpen) return;
       if (event.key === "Escape") {
         if (isSaverMode) {
           toggleSaverMode(false);
@@ -632,12 +742,33 @@ export function AdminTimer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isSaverMode, isKeypadOpen, isLocked, toggleSaverMode, pushDigit, popDigit, applyKeypad]);
+  }, [isConfirmOpen, isSaverMode, isKeypadOpen, isLocked, toggleSaverMode, pushDigit, popDigit, applyKeypad]);
 
   const isCritical = timer.remaining <= 180 && timer.remaining > 0;
   const isFinished = timer.phase === "finished";
   const progress = isFinished ? 0 : Math.max(0, Math.min(1, timer.remaining / (timer.duration || 1)));
   const clockLabel = now ? now.toLocaleTimeString("zh-TW", { hour12: false }) : "--:--:--";
+  const driftSeconds = Math.round(offsetMs / 1000);
+  const hasClockDrift = lastSyncedAt !== null && Math.abs(offsetMs) >= 2000;
+  const syncStatusBadge = !isOnline ? (
+    <span className="inline-flex items-center rounded-full bg-tonal-alert-soft px-2 py-0.5 text-xs font-medium text-tonal-on-alert-soft">
+      離線
+    </span>
+  ) : syncError ? (
+    <span
+      title={syncError}
+      className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300"
+    >
+      時間未同步
+    </span>
+  ) : hasClockDrift ? (
+    <span
+      title="裝置與伺服器時鐘差距"
+      className="inline-flex items-center rounded-full bg-surface-container-high px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground"
+    >
+      時差 {driftSeconds > 0 ? `+${driftSeconds}` : driftSeconds}s
+    </span>
+  ) : null;
 
   const statusLabel = isFinished
     ? t("TIME_UP")
@@ -721,31 +852,58 @@ export function AdminTimer({
       )}
 
       {activeTable && activeTable.rounds[currentRoundIndex] ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 sm:gap-x-6 divide-y sm:divide-y-0 divide-foreground/[0.08]">
-          {activeTable.teamOrders.map((team, idx) => {
-            const stop = rotationStop(activeTable, team, currentRoundIndex);
-            const isRest = !stop.station;
-            return (
-              <div
-                key={team.id}
-                className={cn(
-                  "flex items-center justify-between py-2.5 text-[13px]",
-                  idx >= 2 && "sm:border-t sm:border-foreground/[0.08]",
-                )}
-              >
-                <span className="truncate text-foreground">{team.name}</span>
-                <span
-                  className={cn(
-                    "font-medium tabular-nums truncate ml-3",
-                    isRest ? "text-muted-foreground" : "text-tonal-primary",
-                  )}
-                >
-                  {stop.label}
-                  {!stop.station && stop.detail ? `（${stop.detail}）` : ""}
-                </span>
-              </div>
-            );
-          })}
+        <div className="overflow-hidden">
+          <AnimatePresence mode="wait" initial={false} custom={roundDirection}>
+            <m.div
+              key={`${activeTable.id}-${currentRoundIndex}`}
+              custom={roundDirection}
+              variants={{
+                enter: (dir: number) => ({
+                  x: prefersReducedMotion ? 0 : dir * 14,
+                  opacity: 0,
+                }),
+                center: {
+                  x: 0,
+                  opacity: 1,
+                },
+                exit: (dir: number) => ({
+                  x: prefersReducedMotion ? 0 : dir * -14,
+                  opacity: 0,
+                }),
+              }}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="grid grid-cols-1 lg:grid-cols-2 lg:gap-x-8 divide-y lg:divide-y-0 divide-foreground/[0.08]"
+            >
+              {activeTable.teamOrders.map((team, idx) => {
+                const stop = rotationStop(activeTable, team, currentRoundIndex);
+                const isRest = !stop.station;
+                const stopText = `${stop.label}${!stop.station && stop.detail ? `（${stop.detail}）` : ""}`;
+                return (
+                  <div
+                    key={team.id}
+                    className={cn(
+                      "flex items-center justify-between gap-3 py-2.5 text-[13px]",
+                      idx >= 2 && "lg:border-t lg:border-foreground/[0.08]",
+                    )}
+                  >
+                    <span className="shrink-0 whitespace-nowrap text-foreground">{team.name}</span>
+                    <span
+                      title={stopText}
+                      className={cn(
+                        "min-w-0 font-medium tabular-nums truncate text-right",
+                        isRest ? "text-muted-foreground" : "text-tonal-primary",
+                      )}
+                    >
+                      {stopText}
+                    </span>
+                  </div>
+                );
+              })}
+            </m.div>
+          </AnimatePresence>
         </div>
       ) : (
         <p className="text-[13px] text-muted-foreground py-2">
@@ -784,6 +942,7 @@ export function AdminTimer({
         <TonalPillButton
           variant="primary"
           size="md"
+          disabled={!broadcastInput.trim()}
           onClick={() => handlePublishBroadcast(broadcastInput)}
           className="h-11 px-5 shrink-0"
         >
@@ -798,10 +957,7 @@ export function AdminTimer({
             variant="tonal"
             size="sm"
             title={preset.text}
-            onClick={() => {
-              setBroadcastInput(preset.text);
-              handlePublishBroadcast(preset.text);
-            }}
+            onClick={() => askConfirm({ type: "broadcast", ...preset })}
           >
             {preset.label}
           </TonalPillButton>
@@ -823,17 +979,12 @@ export function AdminTimer({
   };
 
   return (
-    <div className="w-full max-w-[1040px] mx-auto pt-2 pb-10 space-y-4">
+    <div className="w-full max-w-[1040px] mx-auto pt-2 pb-[calc(10rem+env(safe-area-inset-bottom))] md:pb-10 space-y-4">
       {/* Unified single-row PageHeader (replaces orphan ActionBar on timer tab; no export button) */}
       <PageHeader
         data-testid="admin-action-bar"
         title="計時器"
-        subtitle={
-          <>
-            {clockLabel}
-            {!isOnline && <span className="ml-2 text-tonal-alert font-medium">離線</span>}
-          </>
-        }
+        subtitle={clockLabel}
         actions={
           <>
             <div data-testid="timer-audio-status" className="shrink-0">
@@ -843,6 +994,13 @@ export function AdminTimer({
                 size="sm"
                 onClick={testAudio}
                 aria-label={audioStatusLabel}
+                className={cn(
+                  // 還要點一下才會響：開場前一定要被看到
+                  !audioUnlocked &&
+                    (readiness === "needs-gesture"
+                      ? "bg-amber-500/15 font-semibold text-amber-800 ring-1 ring-amber-500/60 hover:bg-amber-500/25 dark:text-amber-300"
+                      : "bg-amber-500/10 text-amber-800 ring-1 ring-amber-500/35 hover:bg-amber-500/20 dark:text-amber-300"),
+                )}
               >
                 {audioUnlocked ? (
                   <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -863,16 +1021,80 @@ export function AdminTimer({
             >
               <Moon className="h-4 w-4" aria-hidden="true" />
             </TonalPillButton>
-
-            {canToggleLock && onToggleLock && (
-              <LockTogglePill isLocked={isLocked} onToggle={onToggleLock} />
-            )}
           </>
         }
       />
 
-      {/* Primary Two-Column Desktop / Single-Column Mobile Workspace */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+      {/* Compact day selector & clock sync status (visible on both mobile and desktop) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 -mt-1">
+        {onSelectDay ? (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="計時日期"
+                data-testid="timer-day-selector"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground hover:bg-surface-container-high transition-colors cursor-pointer tabular-nums"
+              >
+                <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
+                <span>{selectedDay}</span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={6} className="w-44 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
+              <div className="px-3 py-1 text-xs font-medium text-muted-foreground mb-0.5">
+                切換日期
+              </div>
+              {dayOptions.map((d) => {
+                const count = tables.filter((table) => (table.day || "Day 1") === d).length;
+                const active = selectedDay === d;
+                return (
+                  <DropdownMenuItem
+                    key={d}
+                    onSelect={() => onSelectDay(d)}
+                    className={cn(
+                      "flex min-h-[36px] items-center justify-between rounded-xl px-3 py-1.5 text-xs cursor-pointer tabular-nums",
+                      active && "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold focus:bg-tonal-primary-soft focus:text-tonal-on-primary-soft",
+                    )}
+                  >
+                    <span>{d}</span>
+                    <span className={cn("text-xs", active ? "text-tonal-on-primary-soft/80" : "text-muted-foreground")}>
+                      {count > 0 ? `${count} 張` : "尚無"}
+                    </span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-muted-foreground tabular-nums">
+            <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
+            <span>{selectedDay}</span>
+          </span>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="sm:hidden text-xs text-muted-foreground tabular-nums">{clockLabel}</span>
+          {wakeLockFailed && (
+            <span
+              title="瀏覽器未支援或拒絕螢幕恆亮，建議手動延長螢幕逾時"
+              className="inline-flex items-center rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+            >
+              螢幕可能自動休眠
+            </span>
+          )}
+          {syncStatusBadge}
+        </div>
+      </div>
+
+      {/* Primary Two-Column Desktop / Single-Column Mobile Workspace (center single card when right pane is empty) */}
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-5 items-stretch",
+          !isLocked || (activeTable && activeTable.rounds[currentRoundIndex])
+            ? "md:grid-cols-2"
+            : "mx-auto max-w-[500px]",
+        )}
+      >
         {/* Google Clock 8.1/9.x Single Active Timer Card */}
         <TonalCard
           tone={isFinished ? "alert" : "default"}
@@ -948,7 +1170,7 @@ export function AdminTimer({
                 className={cn(
                   "transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none",
                   isFinished
-                    ? "stroke-current"
+                    ? "stroke-current timer-finished-alert"
                     : isCritical
                       ? "stroke-tonal-alert"
                       : "stroke-tonal-primary",
@@ -956,13 +1178,29 @@ export function AdminTimer({
               />
             </svg>
 
+            <AnimatePresence>
+              {addMinuteFeedbackId !== null && (
+                <m.span
+                  key={addMinuteFeedbackId}
+                  aria-hidden="true"
+                  initial={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, scale: 0.92 }}
+                  animate={prefersReducedMotion ? { opacity: 0, y: 0 } : { opacity: 0, y: -14, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0.15 : 0.42, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none select-none absolute top-9 z-10 rounded-full bg-tonal-primary px-2.5 py-0.5 text-xs font-semibold tabular-nums text-tonal-on-primary shadow-sm"
+                >
+                  +1:00
+                </m.span>
+              )}
+            </AnimatePresence>
+
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
               <div
                 data-testid="timer-remaining"
                 className={cn(
                   "tabular-nums font-medium leading-none tracking-[-0.025em] text-[52px] sm:text-[60px]",
                   isFinished
-                    ? "text-tonal-on-alert-soft"
+                    ? "text-tonal-on-alert-soft timer-finished-alert"
                     : isCritical
                       ? "text-tonal-alert"
                       : "text-foreground",
@@ -977,7 +1215,7 @@ export function AdminTimer({
                   data-testid="timer-reset"
                   aria-label="重設時間"
                   title="重設時間"
-                  onClick={resetTimer}
+                  onClick={() => askConfirm({ type: "reset" })}
                   className={cn(
                     "mt-4 h-10 w-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 active:scale-[0.94] motion-reduce:transition-none",
                     isFinished
@@ -1012,7 +1250,7 @@ export function AdminTimer({
               <button
                 type="button"
                 data-testid="timer-start"
-                aria-label={timer.isRunning ? t("STOP_SYNC") : t("START_SYNC")}
+                aria-label={timer.isRunning ? "暫停倒數" : "開始倒數"}
                 onClick={toggleTimer}
                 className={cn(
                   "h-[60px] inline-flex items-center justify-center cursor-pointer",
@@ -1040,7 +1278,7 @@ export function AdminTimer({
                 isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
               )}
             >
-              {isFinished ? "本輪已結束，請引導各小隊換關" : "唯讀同步顯示"}
+              {isFinished ? "本輪已結束，準備換關" : "唯讀同步顯示"}
             </p>
           )}
         </TonalCard>
@@ -1048,7 +1286,12 @@ export function AdminTimer({
         {/* Desktop Right Pane: Keypad Panel (when open) or Round + Broadcast Cards */}
         <div className="min-w-0 flex flex-col gap-5">
           {!isLocked && isKeypadOpen && (
-            <div className="hidden md:block animate-in fade-in slide-in-from-bottom-3 duration-200 motion-reduce:animate-none">
+            <m.div
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+              className="hidden md:block"
+            >
               <TonalCard className="px-6 pt-3.5 pb-4">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[13px] font-medium text-muted-foreground">設定新計時</span>
@@ -1074,7 +1317,7 @@ export function AdminTimer({
                   onUpdateRound={handleUpdateRound}
                 />
               </TonalCard>
-            </div>
+            </m.div>
           )}
 
           {/* Locked / Crew read-only round view */}
@@ -1148,7 +1391,45 @@ export function AdminTimer({
         </BottomSheet>
       )}
 
-      {/* OLED Night Saver Overlay */}
+      <ResponsiveSheetDialog
+        open={isConfirmOpen && !isLocked}
+        onOpenChange={setIsConfirmOpen}
+        title={confirmAction?.type === "broadcast" ? `發布「${confirmAction.label}」？` : "重設計時器？"}
+      >
+        <div className="space-y-4">
+          {confirmAction?.type === "broadcast" ? (
+            <>
+              <p className="rounded-2xl bg-surface-container-high px-4 py-3 text-sm text-foreground">
+                {confirmAction.text}
+              </p>
+              <p className="text-[13px] text-muted-foreground">發布後，全營隊的畫面會立刻顯示這則公告。</p>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              目前剩餘 {formatTime(timer.remaining)}。重設後會回到 {formatTime(timer.duration)}，所有人的畫面會一起更新。
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <TonalPillButton
+              variant="tonal"
+              className="h-11"
+              onClick={() => setIsConfirmOpen(false)}
+            >
+              取消
+            </TonalPillButton>
+            <TonalPillButton
+              variant="primary"
+              className="h-11"
+              data-testid={confirmAction?.type === "broadcast" ? "broadcast-preset-confirm" : "timer-reset-confirm"}
+              onClick={runConfirmedAction}
+            >
+              {confirmAction?.type === "broadcast" ? "確認發布" : "確認重設"}
+            </TonalPillButton>
+          </div>
+        </div>
+      </ResponsiveSheetDialog>
+
+      {/* OLED Night / Daylight High-Contrast Saver Overlay */}
       {portalMounted &&
         isSaverMode &&
         createPortal(
@@ -1156,31 +1437,68 @@ export function AdminTimer({
             role="dialog"
             aria-modal="true"
             aria-label={t("SAVER_MODE")}
-            className="fixed inset-0 z-[9999] bg-black text-slate-200 flex flex-col items-center justify-between px-6 py-8 cursor-pointer select-none"
+            className={cn(
+              "fixed inset-0 z-[9999] flex flex-col items-center justify-between px-6 py-8 select-none transition-colors duration-200",
+              saverTheme === "daylight"
+                ? "bg-white text-slate-950"
+                : "bg-black text-slate-200",
+            )}
             style={{
               paddingTop: "max(1.5rem, env(safe-area-inset-top))",
               paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))",
             }}
-            onDoubleClick={() => toggleSaverMode(false)}
-            onTouchEnd={handleSaverTouchEnd}
           >
-            <div className="w-full max-w-5xl flex items-center justify-between gap-3">
-              <span className="text-sm font-medium text-slate-400 tabular-nums">
+            <div className="w-full max-w-5xl flex items-center justify-between gap-2">
+              <span
+                className={cn(
+                  "text-sm font-medium tabular-nums truncate",
+                  saverTheme === "daylight" ? "text-slate-700" : "text-slate-400",
+                )}
+              >
                 {activeTable && totalRounds > 0
                   ? `第 ${currentRoundIndex + 1} 輪 · ${activeTable.title || selectedDay}`
                   : t("SAVER_MODE")}
               </span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleSaverMode(false);
-                }}
-                className="inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white/10 hover:bg-white/15 text-sm font-medium text-slate-100 transition-colors cursor-pointer"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-                <span>關閉（Esc）</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  aria-pressed={saverTheme === "daylight"}
+                  onClick={() =>
+                    setSaverTheme((prev) => (prev === "oled" ? "daylight" : "oled"))
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1.5 h-11 px-3.5 rounded-full text-sm font-medium transition-colors cursor-pointer",
+                    saverTheme === "daylight"
+                      ? "bg-slate-900 text-white hover:bg-slate-800"
+                      : "bg-white/10 text-slate-100 hover:bg-white/15",
+                  )}
+                >
+                  {saverTheme === "daylight" ? (
+                    <>
+                      <Moon className="h-4 w-4" aria-hidden="true" />
+                      <span>夜間</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sun className="h-4 w-4" aria-hidden="true" />
+                      <span>日照</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSaverMode(false)}
+                  className={cn(
+                    "inline-flex items-center gap-2 h-11 px-4 rounded-full text-sm font-medium transition-colors cursor-pointer",
+                    saverTheme === "daylight"
+                      ? "bg-slate-200 text-slate-950 hover:bg-slate-300"
+                      : "bg-white/10 text-slate-100 hover:bg-white/15",
+                  )}
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  <span>關閉（Esc）</span>
+                </button>
+              </div>
             </div>
 
             <div
@@ -1193,20 +1511,31 @@ export function AdminTimer({
                   cy="160"
                   r={saverRadius}
                   fill="none"
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="7"
+                  stroke={saverTheme === "daylight" ? "rgba(15,23,42,0.14)" : "rgba(255,255,255,0.12)"}
+                  strokeWidth={saverTheme === "daylight" ? "10" : "7"}
                 />
                 <circle
                   cx="160"
                   cy="160"
                   r={saverRadius}
                   fill="none"
-                  stroke={isCritical || isFinished ? "#FFB4AB" : "#FFB58A"}
-                  strokeWidth="7"
+                  stroke={
+                    saverTheme === "daylight"
+                      ? isCritical || isFinished
+                        ? "#B91C1C"
+                        : "#C2410C"
+                      : isCritical || isFinished
+                        ? "#FFB4AB"
+                        : "#FFB58A"
+                  }
+                  strokeWidth={saverTheme === "daylight" ? "10" : "7"}
                   strokeLinecap="round"
                   strokeDasharray={saverCircumference}
                   strokeDashoffset={saverOffset}
-                  className="transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none"
+                  className={cn(
+                    "transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none",
+                    isFinished && "timer-finished-alert",
+                  )}
                 />
               </svg>
 
@@ -1214,7 +1543,13 @@ export function AdminTimer({
                 <span
                   className={cn(
                     "text-sm font-medium mb-2",
-                    isCritical || isFinished ? "text-[#FFB4AB]" : "text-slate-400",
+                    isCritical || isFinished
+                      ? saverTheme === "daylight"
+                        ? "text-red-700 font-semibold"
+                        : "text-[#FFB4AB]"
+                      : saverTheme === "daylight"
+                        ? "text-slate-700"
+                        : "text-slate-400",
                   )}
                 >
                   {statusLabel}
@@ -1223,20 +1558,37 @@ export function AdminTimer({
                   data-testid="timer-saver-remaining"
                   className={cn(
                     "tabular-nums font-medium leading-none tracking-[-0.03em]",
-                    isCritical || isFinished ? "text-[#FFB4AB]" : "text-slate-200",
+                    isFinished && "timer-finished-alert",
+                    isCritical || isFinished
+                      ? saverTheme === "daylight"
+                        ? "text-red-700 font-bold"
+                        : "text-[#FFB4AB]"
+                      : saverTheme === "daylight"
+                        ? "text-slate-950 font-bold"
+                        : "text-slate-200",
                   )}
                   style={{ fontSize: "clamp(3.25rem, 14vw, 5.25rem)" }}
                 >
                   {formatTime(timer.remaining)}
                 </div>
-                <span className="mt-4 text-[13px] text-slate-400 tabular-nums">
+                <span
+                  className={cn(
+                    "mt-4 text-[13px] tabular-nums",
+                    saverTheme === "daylight" ? "text-slate-700" : "text-slate-400",
+                  )}
+                >
                   {audioUnlocked ? t("AUDIO_UNLOCKED") : t("AUDIO_LOCKED")} · {clockLabel}
                 </span>
               </div>
             </div>
 
-            <div className="text-[13px] text-slate-400">
-              {t("DOUBLE_TAP_WAKE")} · 按 Esc 離開
+            <div
+              className={cn(
+                "text-center text-[13px]",
+                saverTheme === "daylight" ? "text-slate-700" : "text-slate-400",
+              )}
+            >
+              請按右上角「關閉」或 Esc 離開（已停用雙擊避免誤觸）
             </div>
           </div>,
           document.body,

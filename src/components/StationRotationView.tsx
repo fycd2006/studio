@@ -1,21 +1,65 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Flag, MapPin } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flag, MapPin, RotateCcw } from "lucide-react";
 import type { LessonPlan, RotationTableData } from "@/types/plan";
 import { useAuth } from "@/lib/auth-context";
-import { rotationStop, REST, teamInCell } from "@/lib/rotation-itinerary";
+import { rotationStop, REST, shortTeamLabel, teamInCell } from "@/lib/rotation-itinerary";
 import { stationAssignees } from "@/lib/rotation-personnel";
 import { cn, stripHtml } from "@/lib/utils";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
+import { triggerHaptic } from "@/lib/m3-motion";
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
-function shortTeamLabel(name: string) {
-  const matched = name.normalize("NFKC").match(/\d+/);
-  return matched ? `${matched[0]}隊` : name;
+/**
+ * 統一以 canonical `rounds.cells` 推導單格對戰資訊，
+ * 僅在 cell 為空時退回 `teamOrders.stations`，避免關主視圖與管理總表顯示不一致。
+ */
+export function resolveStationMatchup(
+  table: RotationTableData,
+  roundIndex: number,
+  columnIndex: number,
+  restLabel = "休",
+  emptyLabel = restLabel,
+): { isRest: boolean; hasTeams: boolean; label: string; rawCell: string } {
+  const rawCell = table.rounds[roundIndex]?.cells[columnIndex]?.trim() || "";
+  if ([REST, "休", "休息", "輪空"].includes(rawCell)) {
+    return { isRest: true, hasTeams: false, label: restLabel, rawCell };
+  }
+
+  const teamsFromCell = rawCell
+    ? table.teamOrders.filter((team) => teamInCell(rawCell, team))
+    : [];
+  if (teamsFromCell.length > 0) {
+    return {
+      isRest: false,
+      hasTeams: true,
+      label: teamsFromCell.map((team) => shortTeamLabel(team.name)).join(" vs "),
+      rawCell,
+    };
+  }
+
+  if (rawCell) {
+    return { isRest: false, hasTeams: false, label: rawCell, rawCell };
+  }
+
+  const stationId = table.stations[columnIndex]?.id;
+  const teamsFromOrders = stationId
+    ? table.teamOrders.filter((team) => rotationStop(table, team, roundIndex).station?.id === stationId)
+    : [];
+  if (teamsFromOrders.length > 0) {
+    return {
+      isRest: false,
+      hasTeams: true,
+      label: teamsFromOrders.map((team) => shortTeamLabel(team.name)).join(" vs "),
+      rawCell,
+    };
+  }
+
+  return { isRest: true, hasTeams: false, label: emptyLabel, rawCell };
 }
 
 export function StationRotationView({
@@ -68,20 +112,21 @@ export function StationRotationView({
 
   const maxRounds = tables.reduce((max, table) => Math.max(max, table.rounds.length), 0);
   const clampedGlobalRound = maxRounds > 0 ? Math.max(0, Math.min(focusedRound, maxRounds - 1)) : 0;
+  const liveRoundIdx = maxRounds > 0 ? Math.max(0, Math.min(initialRoundIndex, maxRounds - 1)) : 0;
 
   return (
     <section aria-labelledby="station-itinerary-title" className="mx-auto w-full max-w-[920px] space-y-3.5">
       <h2 id="station-itinerary-title" className="sr-only">關卡行程</h2>
 
       {/* Slim single-row control bar */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div role="group" aria-label="關卡篩選" className="inline-flex rounded-full bg-surface-container p-1 gap-0.5">
           <button
             type="button"
             aria-pressed={!showAll}
-            onClick={() => setShowAll(false)}
+            onClick={() => { setShowAll(false); triggerHaptic(6); }}
             className={cn(
-              "h-8 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer tabular-nums",
+              "h-9 md:h-8 rounded-full px-3.5 text-xs font-medium cursor-pointer tabular-nums transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
               !showAll
                 ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                 : "text-muted-foreground hover:text-foreground",
@@ -92,9 +137,9 @@ export function StationRotationView({
           <button
             type="button"
             aria-pressed={showAll}
-            onClick={() => setShowAll(true)}
+            onClick={() => { setShowAll(true); triggerHaptic(6); }}
             className={cn(
-              "h-8 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer tabular-nums",
+              "h-9 md:h-8 rounded-full px-3.5 text-xs font-medium cursor-pointer tabular-nums transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
               showAll
                 ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                 : "text-muted-foreground hover:text-foreground",
@@ -105,29 +150,70 @@ export function StationRotationView({
         </div>
 
         {maxRounds > 0 && (
-          <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            {clampedGlobalRound !== liveRoundIdx && (
+              <>
+                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  預覽中
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setFocusedRound(liveRoundIdx); triggerHaptic(6); }}
+                  className="inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft cursor-pointer transition-[transform,border-radius] duration-150 active:scale-[0.95] active:rounded-[10px] motion-reduce:transition-none"
+                >
+                  <RotateCcw className="size-3" aria-hidden="true" />
+                  <span className="tabular-nums">回到第 {liveRoundIdx + 1} 輪</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               aria-label="上一輪"
               disabled={clampedGlobalRound <= 0}
-              onClick={() => setFocusedRound(Math.max(0, clampedGlobalRound - 1))}
-              className="flex size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
+              onClick={() => { setFocusedRound(Math.max(0, clampedGlobalRound - 1)); triggerHaptic(6); }}
+              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[11px] motion-reduce:transition-none"
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
-            <span className="px-1.5 tabular-nums">第 {clampedGlobalRound + 1} 輪</span>
+            <span className="px-1 tabular-nums">第 {clampedGlobalRound + 1} 輪</span>
             <button
               type="button"
               aria-label="下一輪"
               disabled={clampedGlobalRound >= maxRounds - 1}
-              onClick={() => setFocusedRound(Math.min(maxRounds - 1, clampedGlobalRound + 1))}
-              className="flex size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
+              onClick={() => { setFocusedRound(Math.min(maxRounds - 1, clampedGlobalRound + 1)); triggerHaptic(6); }}
+              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[11px] motion-reduce:transition-none"
             >
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
           </div>
         )}
       </div>
+
+      {maxRounds > 1 && (
+        <div className="no-print flex flex-wrap items-center justify-center gap-0.5 px-0.5" role="group" aria-label="切換輪次">
+          {Array.from({ length: maxRounds }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`跳至第 ${i + 1} 輪`}
+              aria-pressed={i === clampedGlobalRound}
+              aria-current={i === clampedGlobalRound ? "step" : undefined}
+              onClick={() => { setFocusedRound(i); triggerHaptic(6); }}
+              className="group flex min-h-[36px] md:min-h-[28px] items-center justify-center px-1.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-1.5 rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none",
+                  i === clampedGlobalRound
+                    ? "w-5 bg-tonal-primary"
+                    : "w-1.5 bg-foreground/20 group-hover:bg-foreground/35",
+                )}
+              />
+            </button>
+          ))}
+        </div>
+      )}
 
       {!schedule.length && (
         <TonalCard
@@ -139,11 +225,11 @@ export function StationRotationView({
           </div>
           <p className="text-sm text-muted-foreground">
             {!tables.length
-              ? "當天尚無闖關表。"
+              ? "此日期尚無已發布的闖關表。請確認上方日期，或等待活動組發布排程。"
               : showAll
-                ? "當天尚未安排關卡。"
+                ? "此闖關表尚未新增任何關卡。"
                 : memberDirectoryReady
-                  ? "當天沒有配對到你的關卡。"
+                  ? "此日期沒有指派你擔任主／副關主的關卡。若需查看其他關卡，請切換至「全部」。"
                   : "正在載入關主資料…"}
           </p>
           {tables.length > 0 && !showAll && memberDirectoryReady && (
@@ -157,6 +243,7 @@ export function StationRotationView({
       {schedule.map(({ table, stations }) => {
         const tableRoundCount = table.rounds.length;
         const rIdx = tableRoundCount > 0 ? Math.max(0, Math.min(focusedRound, tableRoundCount - 1)) : 0;
+        const tableLiveRound = tableRoundCount > 0 ? Math.max(0, Math.min(initialRoundIndex, tableRoundCount - 1)) : 0;
 
         return (
           <div key={table.id} className="space-y-2.5">
@@ -205,39 +292,36 @@ export function StationRotationView({
                       <p className="py-2 text-xs text-muted-foreground">尚未安排輪次。</p>
                     ) : (
                       <ol className="space-y-0.5">
-                        {table.rounds.map((round, index) => {
-                          const teams = table.teamOrders.filter(
-                            (team) => rotationStop(table, team, index).station?.id === station.id,
-                          );
-                          const cell = round.cells[column]?.trim() || "";
-                          const isRest = [REST, "休息", "輪空"].includes(cell);
-                          const knownTeamInCell = !!cell && table.teamOrders.some((team) => teamInCell(cell, team));
-                          const isNow = index === rIdx;
-                          const isNext = index === rIdx + 1;
-                          const fallbackText = isRest ? "休息" : knownTeamInCell ? "待確認" : cell || "待安排";
+                        {table.rounds.map((_, index) => {
+                          const matchup = resolveStationMatchup(table, index, column, "休息", "待安排");
+                          const isLive = index === tableLiveRound;
+                          const isNext = index === tableLiveRound + 1;
+                          const isFocused = index === rIdx;
 
                           return (
                             <li key={index}>
                               <button
                                 type="button"
-                                aria-pressed={isNow}
+                                aria-pressed={isFocused}
                                 onClick={() => setFocusedRound(index)}
                                 className={cn(
                                   "flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
-                                  isNow
+                                  isLive
                                     ? "py-2.5 bg-tonal-primary-soft/65"
-                                    : "py-2 hover:bg-surface-container-high/60",
+                                    : isFocused
+                                      ? "py-2 bg-surface-container-high/80 ring-1 ring-inset ring-tonal-primary/35"
+                                      : "py-2 hover:bg-surface-container-high/60",
                                 )}
                               >
                                 <div className="flex items-center gap-2 text-xs tabular-nums shrink-0">
                                   <span
                                     className={cn(
-                                      isNow ? "font-semibold text-tonal-primary" : "text-muted-foreground",
+                                      isLive ? "font-semibold text-tonal-primary" : "text-muted-foreground",
                                     )}
                                   >
                                     R{pad2(index + 1)}
                                   </span>
-                                  {isNow ? (
+                                  {isLive ? (
                                     <span className="text-xs font-semibold text-tonal-primary">現在</span>
                                   ) : isNext ? (
                                     <span className="rounded-full bg-surface-container-high px-2 py-0.5 text-xs text-muted-foreground">
@@ -249,16 +333,14 @@ export function StationRotationView({
                                 <span
                                   className={cn(
                                     "truncate text-sm",
-                                    teams.length
-                                      ? isNow
+                                    matchup.hasTeams
+                                      ? isLive
                                         ? "font-semibold text-foreground"
                                         : "font-medium text-foreground"
                                       : "text-muted-foreground font-normal",
                                   )}
                                 >
-                                  {teams.length
-                                    ? teams.map((team) => shortTeamLabel(team.name)).join(" vs ")
-                                    : fallbackText}
+                                  {matchup.label}
                                 </span>
                               </button>
                             </li>

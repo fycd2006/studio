@@ -2,7 +2,7 @@
 
 import { useTheme } from "next-themes"
 import { useEffect, useState } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { m, AnimatePresence } from "framer-motion"
 import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion"
 import { cn } from "@/lib/utils"
 
@@ -26,7 +26,7 @@ export function ThemeToggle({ className }: { className?: string }) {
  }
 
  return (
- <motion.button
+ <m.button
  onClick={toggle}
  className={cn(
  "relative h-9 w-9 rounded-full active:rounded-[11px] flex items-center justify-center cursor-pointer",
@@ -42,7 +42,7 @@ export function ThemeToggle({ className }: { className?: string }) {
  >
  <AnimatePresence mode="wait" initial={false}>
  {isDark ? (
- <motion.div
+ <m.div
  key="moon"
  initial={{ rotate: -90, scale: 0, opacity: 0 }}
  animate={{ rotate: 0, scale: 1, opacity: 1 }}
@@ -61,9 +61,9 @@ export function ThemeToggle({ className }: { className?: string }) {
  >
  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
  </svg>
- </motion.div>
+ </m.div>
  ) : (
- <motion.div
+ <m.div
  key="sun"
  initial={{ rotate: 90, scale: 0, opacity: 0 }}
  animate={{ rotate: 0, scale: 1, opacity: 1 }}
@@ -90,9 +90,9 @@ export function ThemeToggle({ className }: { className?: string }) {
  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
  </svg>
- </motion.div>
+ </m.div>
  )}
  </AnimatePresence>
- </motion.button>
+ </m.button>
  )
 }

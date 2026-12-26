@@ -2,9 +2,17 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { motion } from "framer-motion";
-import { Lock, Unlock } from "lucide-react";
+import { m, useReducedMotion } from "framer-motion";
+import { Lock, Unlock, X } from "lucide-react";
 import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
+import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /* ── 1. PageHeader — 全站統一單行頁首（無 eyebrow、無 //、無外框） ── */
@@ -102,10 +110,10 @@ const PILL_VARIANT_CLASS: Record<NonNullable<TonalPillButtonProps["variant"]>, s
 };
 
 const PILL_SIZE_CLASS: Record<NonNullable<TonalPillButtonProps["size"]>, string> = {
-  sm: "h-9 px-3 text-xs rounded-full active:rounded-[11px]",
+  sm: "relative h-9 px-3 text-xs rounded-full active:rounded-[11px] after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] md:after:hidden",
   md: "h-10 px-4 text-sm rounded-full active:rounded-[13px]",
   lg: "h-[54px] px-6 text-[15px] rounded-full active:rounded-[18px]",
-  icon: "h-9 w-9 p-0 rounded-full active:rounded-[11px]",
+  icon: "relative h-9 w-9 p-0 rounded-full active:rounded-[11px] after:absolute after:-inset-1 after:content-[''] md:after:hidden",
 };
 
 export const TonalPillButton = React.forwardRef<HTMLButtonElement, TonalPillButtonProps>(
@@ -143,7 +151,7 @@ export const TonalPillButton = React.forwardRef<HTMLButtonElement, TonalPillButt
 );
 TonalPillButton.displayName = "TonalPillButton";
 
-/* ── 4. LockTogglePill — 全站統一鎖定／解鎖膠囊（無閃爍圓點） ── */
+/* ── 4. LockTogglePill — 全站統一雙態安全鎖膠囊（已鎖定＝冷靜石底 / 已解鎖＝品牌營火橘） ── */
 
 export interface LockTogglePillProps {
   isLocked: boolean;
@@ -158,35 +166,45 @@ export function LockTogglePill({
   testId = "admin-lock-toggle",
   className,
 }: LockTogglePillProps) {
+  const prefersReducedMotion = useReducedMotion();
+
   return (
     <TonalPillButton
       data-testid={testId}
-      variant={isLocked ? "tonal" : "soft"}
+      variant={isLocked ? "tonal" : "primary"}
       size="sm"
       onClick={() => {
         triggerHaptic(10);
         onToggle();
       }}
+      aria-pressed={!isLocked}
       aria-label={isLocked ? "點擊解鎖編輯" : "點擊鎖定編輯"}
       title={isLocked ? "點擊解鎖編輯" : "點擊鎖定編輯"}
       className={cn(
-        isLocked ? "rounded-full" : "rounded-[12px]",
+        "h-10 md:h-9 px-3 md:px-3.5 text-xs font-semibold gap-1.5",
+        isLocked
+          ? "rounded-full bg-white/90 text-foreground ring-1 ring-foreground/[0.08] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white dark:bg-surface-container/90 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high"
+          : "rounded-[12px] bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-5px_hsl(var(--tonal-primary)/0.55)] ring-1 ring-tonal-primary/30 hover:opacity-95",
         className,
       )}
     >
-      <motion.span
+      <m.span
         key={isLocked ? "locked" : "unlocked"}
-        initial={{ scale: 0.65, rotate: isLocked ? 16 : -16, opacity: 0 }}
+        initial={
+          prefersReducedMotion
+            ? false
+            : { scale: 0.6, rotate: isLocked ? 22 : -22, opacity: 0 }
+        }
         animate={{ scale: 1, rotate: 0, opacity: 1 }}
-        transition={M3_SPRING_FAST_SPATIAL}
+        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
         className="inline-flex shrink-0"
       >
         {isLocked ? (
-          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
         ) : (
-          <Unlock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Unlock className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
         )}
-      </motion.span>
+      </m.span>
       <span>{isLocked ? "已鎖定" : "已解鎖"}</span>
     </TonalPillButton>
   );
@@ -205,6 +223,8 @@ export interface BottomSheetProps {
 const DRAG_CLOSE_DISTANCE_PX = 72;
 const DRAG_CLOSE_VELOCITY = 0.45;
 const TAP_THRESHOLD_PX = 6;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function BottomSheet({
   open,
@@ -244,6 +264,47 @@ export function BottomSheet({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [open, onClose]);
+
+  // 開著時焦點留在抽屜裡，關掉後還給原本的按鈕。電腦版的抽屜是藏起來的
+  // （外層 md:hidden，但 open 可能仍是 true），那時不能搶焦點。
+  React.useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!open || !mounted || !sheet || sheet.getClientRects().length === 0) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // 聚焦在抽屜本身而不是第一顆按鈕：按 Enter 才不會誤觸
+    if (!sheet.contains(previous)) sheet.focus({ preventScroll: true });
+
+    const handleTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || sheet.getClientRects().length === 0) return;
+      const active = document.activeElement;
+      // 從抽屜裡再開的選單、對話框有自己的焦點管理
+      if (active && active !== document.body && !sheet.contains(active) && active.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      const items = Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .filter((element) => element.getClientRects().length > 0);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        sheet.focus({ preventScroll: true });
+      } else if (!sheet.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && (active === first || active === sheet)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleTab);
+    return () => {
+      document.removeEventListener("keydown", handleTab);
+      const active = document.activeElement;
+      const focusMoved = active && active !== document.body && !sheet.contains(active);
+      if (!focusMoved && previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [open, mounted]);
 
   React.useEffect(() => {
     if (sheetRef.current) sheetRef.current.style.transform = "";
@@ -298,7 +359,7 @@ export function BottomSheet({
   if (!mounted) return null;
 
   return createPortal(
-    <div className="md:hidden" aria-hidden={!open}>
+    <div className="no-print md:hidden" aria-hidden={!open} inert={!open}>
       <div
         ref={scrimRef}
         onClick={onClose}
@@ -311,12 +372,13 @@ export function BottomSheet({
 
       <div
         ref={sheetRef}
-        role="dialog"
+        role={open ? "dialog" : undefined}
         aria-modal={open ? true : undefined}
         aria-label={ariaLabel}
+        tabIndex={-1}
         style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] shadow-[0_-14px_38px_rgba(37,30,25,0.14)] dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.11),0_-18px_44px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden will-change-transform",
+          "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] shadow-[0_-14px_38px_rgba(37,30,25,0.14)] dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.11),0_-18px_44px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden outline-none will-change-transform",
           !isDragging && "transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           open ? "translate-y-0 pointer-events-auto" : "translate-y-full pointer-events-none",
           className,
@@ -339,5 +401,79 @@ export function BottomSheet({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/* ── 6. ResponsiveSheetDialog — 手機用 BottomSheet、桌機用置中 Dialog ── */
+
+export interface ResponsiveSheetDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: React.ReactNode;
+  description?: string;
+  maxWidthClass?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+export function ResponsiveSheetDialog({
+  open,
+  onOpenChange,
+  title,
+  description = "",
+  maxWidthClass = "max-w-sm",
+  className,
+  children,
+}: ResponsiveSheetDialogProps) {
+  const isMobile = useIsMobile();
+
+  if (isMobile) {
+    return (
+      <BottomSheet
+        open={open}
+        onClose={() => onOpenChange(false)}
+        ariaLabel={typeof title === "string" ? title : "操作面板"}
+        className={className}
+      >
+        <div className="space-y-3.5 pb-2">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold tracking-tight text-foreground tabular-nums truncate">
+              {title}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              aria-label="關閉"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.94] active:rounded-[11px] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          {children}
+        </div>
+      </BottomSheet>
+    );
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className={cn(
+          maxWidthClass,
+          "rounded-[28px] border-none bg-white dark:bg-surface-container ring-1 ring-foreground/[0.06] dark:ring-0 shadow-2xl dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_24px_60px_rgba(0,0,0,0.65)] p-6",
+          className,
+        )}
+      >
+        <DialogHeader className="text-left space-y-1">
+          <DialogTitle className="text-base font-semibold tabular-nums">
+            {title}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            {description || (typeof title === "string" ? title : "操作視窗")}
+          </DialogDescription>
+        </DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
   );
 }

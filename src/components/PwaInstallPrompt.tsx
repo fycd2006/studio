@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
 import { ChevronDown, Download, PlusSquare, Share, X } from "lucide-react";
 import { detectBrowserEnv, type BrowserEnv } from "@/lib/browser-env";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,10 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISS_STORAGE_KEY = "pwa_install_dismissed_until";
+const VISIT_COUNT_KEY = "pwa_install_visit_count";
+const SESSION_COUNTED_KEY = "pwa_install_session_counted";
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const ENGAGEMENT_DELAY_MS = 3000;
 
 export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean }) {
   const [env, setEnv] = useState<BrowserEnv | null>(null);
@@ -20,6 +23,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
   const [isVisible, setIsVisible] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     const detected = detectBrowserEnv();
@@ -29,10 +33,18 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
       return;
     }
 
+    let visitCount = 0;
     try {
       const dismissedUntil = Number(window.localStorage.getItem(DISMISS_STORAGE_KEY) || "0");
       if (Date.now() < dismissedUntil) {
         return;
+      }
+      visitCount = Number(window.localStorage.getItem(VISIT_COUNT_KEY) || "0");
+      if (!Number.isFinite(visitCount) || visitCount < 0) visitCount = 0;
+      if (!window.sessionStorage.getItem(SESSION_COUNTED_KEY)) {
+        visitCount += 1;
+        window.localStorage.setItem(VISIT_COUNT_KEY, String(visitCount));
+        window.sessionStorage.setItem(SESSION_COUNTED_KEY, "1");
       }
     } catch {
       // Ignore storage failures in restricted contexts
@@ -51,12 +63,32 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onAppInstalled);
 
-    const timer = window.setTimeout(() => {
-      setIsVisible(true);
-    }, 2500);
+    let timer: number | undefined;
+    let shown = false;
+
+    const cleanupEngage = () => {
+      window.removeEventListener("scroll", onEngage);
+      window.removeEventListener("pointerdown", onEngage);
+    };
+
+    const onEngage = () => {
+      cleanupEngage();
+      if (shown || timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        shown = true;
+        setIsVisible(true);
+      }, ENGAGEMENT_DELAY_MS);
+    };
+
+    // Only auto-prompt on 2nd+ visit after user engagement (never ambush on first load).
+    if (visitCount >= 2) {
+      window.addEventListener("scroll", onEngage, { passive: true, once: true });
+      window.addEventListener("pointerdown", onEngage, { passive: true, once: true });
+    }
 
     return () => {
-      window.clearTimeout(timer);
+      cleanupEngage();
+      if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
@@ -73,14 +105,19 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
 
   const handleNativeInstall = async () => {
     if (!deferredPrompt) return;
+    const promptEvent = deferredPrompt;
+    setDeferredPrompt(null);
     setInstalling(true);
     try {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
+      await promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
       if (outcome === "accepted") {
         setIsVisible(false);
-        setDeferredPrompt(null);
+      } else {
+        snoozeDismiss();
       }
+    } catch {
+      snoozeDismiss();
     } finally {
       setInstalling(false);
     }
@@ -97,11 +134,11 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
   return (
     <AnimatePresence>
       {shouldShow && env && (
-        <motion.aside
-          initial={{ opacity: 0, y: 20, scale: 0.97 }}
+        <m.aside
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 20, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 16, scale: 0.97 }}
-          transition={{ duration: 0.22, ease: "easeOut" }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.22, ease: "easeOut" }}
           aria-label="安裝崇德營隊工作室 App"
           className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[65] md:inset-x-auto md:bottom-24 md:right-6 md:w-[380px]"
         >
@@ -123,7 +160,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                     type="button"
                     aria-label="關閉安裝提示"
                     onClick={snoozeDismiss}
-                    className="-mr-1 -mt-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/10"
+                    className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-stone-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/10 sm:-mr-1 sm:-mt-1 sm:min-h-8 sm:min-w-8"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -182,7 +219,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                className="min-h-11 px-3 text-xs text-muted-foreground hover:text-foreground sm:h-8 sm:min-h-8 sm:px-2.5"
                 onClick={snoozeDismiss}
               >
                 7 天內不再提醒
@@ -193,7 +230,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                   size="sm"
                   disabled={installing}
                   onClick={() => void handleNativeInstall()}
-                  className="h-8 gap-1.5 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
+                  className="min-h-11 gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 sm:h-8 sm:min-h-8 sm:px-3.5"
                 >
                   <Download className="size-3.5" aria-hidden="true" />
                   {installing ? "安裝中…" : "立即安裝 App"}
@@ -203,7 +240,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                   type="button"
                   size="sm"
                   onClick={() => (showSteps ? snoozeDismiss() : setShowSteps(true))}
-                  className="h-8 gap-1 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
+                  className="min-h-11 gap-1 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 sm:h-8 sm:min-h-8 sm:px-3.5"
                 >
                   {showSteps ? (
                     "我知道了"
@@ -217,7 +254,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
               )}
             </div>
           </div>
-        </motion.aside>
+        </m.aside>
       )}
     </AnimatePresence>
   );

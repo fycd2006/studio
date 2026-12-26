@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFirebase } from "@/firebase/provider";
 import { useToast } from "@/hooks/use-toast";
+import { detectBrowserEnv } from "@/lib/browser-env";
 import { cn } from "@/lib/utils";
 
 const passwordErrors: Record<string, string> = {
@@ -70,6 +71,18 @@ export function MemberPasswordSettings({ user }: { user: User }) {
   async function savePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit || !email || auth.currentUser?.uid !== user.uid) return;
+
+    if (!hasPassword) {
+      const browserEnv = detectBrowserEnv();
+      if (browserEnv.isInAppBrowser) {
+        const recommendedBrowser = browserEnv.isIOS ? "Safari" : "預設瀏覽器";
+        setFeedback({
+          text: `偵測到 ${browserEnv.inAppName || "App 內建"}瀏覽器，Google 安全性政策不允許於內建瀏覽器進行驗證。請改用 ${recommendedBrowser} 開啟本頁後再設定密碼。`,
+          error: true,
+        });
+        return;
+      }
+    }
 
     setBusy(true);
     setFeedback(undefined);
@@ -158,7 +171,7 @@ export function MemberPasswordSettings({ user }: { user: User }) {
           size="sm"
           aria-expanded={expanded}
           onClick={() => setExpanded(prev => !prev)}
-          className="h-9 gap-1.5 rounded-lg"
+          className="min-h-11 gap-1.5 rounded-lg sm:h-9 sm:min-h-9"
         >
           <span>{expanded ? "收合" : heading}</span>
           <ChevronDown
@@ -180,7 +193,7 @@ export function MemberPasswordSettings({ user }: { user: User }) {
               type="button"
               onClick={() => setShowPasswords(prev => !prev)}
               aria-pressed={showPasswords}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
             >
               {showPasswords ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
               <span>{showPasswords ? "隱藏密碼" : "顯示密碼"}</span>
@@ -200,6 +213,9 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     required
                   />
+                  <p className="text-xs font-normal text-muted-foreground">
+                    忘記目前密碼？可先登出，再於登入頁點選「忘記密碼？」透過 Email 重設。
+                  </p>
                 </label>
               )}
               <div className="grid gap-3 sm:grid-cols-2">
@@ -242,7 +258,7 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                 type="submit"
                 variant={canSubmit ? "default" : "outline"}
                 className={cn(
-                  "h-10 gap-1.5",
+                  "min-h-11 gap-1.5 sm:h-10 sm:min-h-10",
                   canSubmit && "bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:from-orange-600 hover:to-orange-700",
                 )}
                 disabled={!canSubmit}

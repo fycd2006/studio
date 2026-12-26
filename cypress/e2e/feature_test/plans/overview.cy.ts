@@ -105,7 +105,8 @@ describe('教案總覽 (Plans Overview)', () => {
     cy.getByTestId('editor-back').click();
 
     const assertPreferences = () => {
-      cy.getByTestId('plans-group-tab-teaching').should('have.attr', 'aria-pressed', 'true');
+      // PE-12：分頁改為 role="tablist"/"tab" 語意，選中狀態以 aria-selected 表示。
+      cy.getByTestId('plans-group-tab-teaching').should('have.attr', 'aria-selected', 'true');
       cy.getByTestId('plans-search-input').should('have.value', target.activityName);
       cy.get('button[title="畫廊視圖 (Grid)"]').should('have.attr', 'aria-pressed', 'true');
       cy.contains('h3', target.activityName).should('be.visible');
@@ -123,7 +124,8 @@ describe('教案總覽 (Plans Overview)', () => {
 
     cy.getByTestId('plans-search-input').type('這串字不可能存在於任何教案裡');
 
-    cy.getByTestId('plans-empty-state').should('be.visible').and('contain', '目前沒有任何教案');
+    // PE-11：搜尋／篩選無結果改顯示「找不到符合條件的教案」與清除篩選按鈕（真正空營隊仍顯示「目前沒有任何教案」）。
+    cy.getByTestId('plans-empty-state').should('be.visible').and('contain', '找不到符合條件的教案');
     scenario.plans.forEach((p) => cy.getByTestId(`plan-row-${p.id}`).should('not.exist'));
   });
 

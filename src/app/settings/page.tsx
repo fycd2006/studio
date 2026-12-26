@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 import { useAuth } from "@/lib/auth-context";
 import { withPersonnelNames } from "@/lib/plan-personnel";
 import { usePlans } from "@/hooks/use-plans";
@@ -19,9 +20,15 @@ import {
   ChevronRight,
   ArrowLeft,
   Check,
-  X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "next/navigation";
@@ -51,11 +58,12 @@ function subscribeDesktop(listener: () => void) {
   return () => query.removeEventListener("change", listener);
 }
 const getIsDesktop = () => window.matchMedia(desktopMq).matches;
-function useDesktopSettings() {
-  return useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
+function useDesktopSettings(): boolean | null {
+  return useSyncExternalStore(subscribeDesktop, getIsDesktop, () => null);
 }
 
 export default function SettingsPage() {
+  const prefersReducedMotion = useReducedMotion();
   const isDesktop = useDesktopSettings();
   const { role, member, logout, memberNicknames, nicknameIndex } = useAuth();
   const { camps, activeCampId, deleteCamp, plans, tables } = usePlans();
@@ -103,13 +111,68 @@ export default function SettingsPage() {
       setIsVersionHistoryOpen(true);
     } else if (tab === "danger" && isAdmin) {
       setIsDangerModalOpen(true);
+    } else if (searchParams.get("createProject") !== "1") {
+      setMobileDetail(null);
     }
-    if (searchParams.get("createProject") === "1" && isAdmin) {
+    if (searchParams.get("createProject") === "1") {
       setActiveTab("workspace");
       setMobileDetail("workspace");
-      setIsAddingProject(true);
+      if (isAdmin) {
+        setIsAddingProject(true);
+      }
     }
   }, [searchParams, isAdmin]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab");
+      if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
+        setActiveTab(tab);
+        setMobileDetail(tab);
+        setIsVersionHistoryOpen(false);
+        setIsDangerModalOpen(false);
+      } else if (tab === "versions") {
+        setIsVersionHistoryOpen(true);
+        setIsDangerModalOpen(false);
+      } else if (tab === "danger" && isAdmin) {
+        setIsDangerModalOpen(true);
+        setIsVersionHistoryOpen(false);
+      } else {
+        setMobileDetail(null);
+        setIsVersionHistoryOpen(false);
+        setIsDangerModalOpen(false);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [isAdmin]);
+
+  const handleSelectDesktopTab = (tab: SettingsSectionId) => {
+    setActiveTab(tab);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") !== tab) {
+      window.history.replaceState(null, "", `/settings?tab=${tab}`);
+    }
+  };
+
+  const handleSelectMobileTab = (tab: SettingsSectionId) => {
+    setActiveTab(tab);
+    setMobileDetail(tab);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") !== tab) {
+      window.history.pushState({ settingsTab: tab }, "", `/settings?tab=${tab}`);
+    }
+  };
+
+  const handleMobileBack = () => {
+    if (window.history.state?.settingsTab) {
+      window.history.back();
+      return;
+    }
+    setMobileDetail(null);
+    window.history.replaceState(null, "", "/settings");
+  };
 
   useEffect(() => {
     const readCurrentVersion = async () => {
@@ -127,21 +190,6 @@ export default function SettingsPage() {
     };
     void readCurrentVersion();
   }, []);
-
-  useEffect(() => {
-    if (!isVersionHistoryOpen && !isDangerModalOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsVersionHistoryOpen(false);
-        if (!isDeleting) {
-          setIsDangerModalOpen(false);
-          setDeleteInput("");
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isVersionHistoryOpen, isDangerModalOpen, isDeleting]);
 
   const sections: Array<{
     key: SettingsSectionId;
@@ -202,7 +250,18 @@ export default function SettingsPage() {
             : "ZIP downloaded. Deleting...",
       });
     } catch (e) {
+      // 沒有備份就不能刪：專案刪掉後救不回來
       console.error("Backup failed", e);
+      toast({
+        title: language === "zh" ? "備份失敗，專案沒有刪除" : "Backup failed. Project not deleted",
+        description:
+          language === "zh"
+            ? "所有資料都還在。請檢查網路連線後，再按一次刪除重試。"
+            : "All data is still here. Check your connection, then try deleting again.",
+        variant: "destructive",
+      });
+      setIsDeleting(false);
+      return;
     }
     deleteCamp(activeCampId);
     setIsDeleting(false);
@@ -216,10 +275,24 @@ export default function SettingsPage() {
     }
     if (sectionKey === "workspace") {
       return (
-        <WorkspaceSettings
-          initialAddingProject={isAddingProject}
-          onAddingProjectHandled={() => setIsAddingProject(false)}
-        />
+        <div className="space-y-4">
+          {camps.length === 0 && !isAdmin && (
+            <TonalCard className="p-5 text-sm leading-relaxed text-muted-foreground">
+              <p className="font-medium text-foreground">
+                {language === "zh" ? "目前尚無可用的營隊專案" : "No camp project available yet"}
+              </p>
+              <p className="mt-1">
+                {language === "zh"
+                  ? "建立營隊專案需要管理員權限，請等待管理員建立完成後重新整理頁面。"
+                  : "Creating a camp project requires admin access. Please wait for an admin to create one and refresh."}
+              </p>
+            </TonalCard>
+          )}
+          <WorkspaceSettings
+            initialAddingProject={isAddingProject}
+            onAddingProjectHandled={() => setIsAddingProject(false)}
+          />
+        </div>
       );
     }
     if (sectionKey === "preferences") {
@@ -326,7 +399,7 @@ export default function SettingsPage() {
                 onClick={() => setLanguage("zh")}
                 aria-pressed={language === "zh"}
                 className={cn(
-                  "h-8 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors",
+                  "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
                   language === "zh"
                     ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                     : "text-fg-secondary hover:text-foreground",
@@ -339,7 +412,7 @@ export default function SettingsPage() {
                 onClick={() => setLanguage("en")}
                 aria-pressed={language === "en"}
                 className={cn(
-                  "h-8 cursor-pointer whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors",
+                  "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
                   language === "en"
                     ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                     : "text-fg-secondary hover:text-foreground",
@@ -361,7 +434,13 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen bg-background font-sans text-foreground transition-colors selection:bg-tonal-primary/20">
       <div className="mx-auto max-w-[1040px] px-4 pb-28 pt-20 sm:px-6 md:px-8 md:pt-24">
-        {isDesktop ? (
+        {isDesktop === null ? (
+          <div
+            className="min-h-[240px] rounded-[26px] bg-surface-container/60"
+            aria-busy="true"
+            aria-label={t("SETTINGS_TITLE")}
+          />
+        ) : isDesktop ? (
           /* ── DESKTOP: Sticky Left Rail + Focused Content Pane ── */
           <div className="grid grid-cols-[216px_minmax(0,1fr)] items-start gap-8">
             <aside className="sticky top-24 space-y-4">
@@ -385,16 +464,28 @@ export default function SettingsPage() {
                       type="button"
                       data-testid={`settings-tab-${section.key}`}
                       aria-current={isActive ? "page" : undefined}
-                      onClick={() => setActiveTab(section.key)}
+                      onClick={() => handleSelectDesktopTab(section.key)}
                       className={cn(
-                        "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors",
+                        "relative flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors",
                         isActive
-                          ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                          ? "font-semibold text-tonal-on-primary-soft"
                           : "font-medium text-muted-foreground hover:bg-surface-container hover:text-foreground",
                       )}
                     >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{section.label}</span>
+                      {isActive && (
+                        <m.span
+                          layoutId="settings-desktop-tab-pill"
+                          aria-hidden="true"
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : M3_SPRING_DEFAULT_SPATIAL
+                          }
+                          className="pointer-events-none absolute inset-0 rounded-xl bg-tonal-primary-soft"
+                        />
+                      )}
+                      <Icon className="relative z-10 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="relative z-10 truncate">{section.label}</span>
                     </button>
                   );
                 })}
@@ -449,14 +540,24 @@ export default function SettingsPage() {
           </div>
         ) : mobileDetail ? (
           /* ── MOBILE: Detail Drill-Down ── */
-          <div className="space-y-4">
+          <m.div
+            key={mobileDetail}
+            initial={prefersReducedMotion ? false : { opacity: 0, x: 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+            }
+            className="space-y-4"
+          >
             <div className="flex items-center gap-2.5">
               <TonalPillButton
                 variant="tonal"
                 size="icon"
                 aria-label={t("SETTINGS_TITLE")}
-                className="bg-surface-container hover:bg-surface-container-high"
-                onClick={() => setMobileDetail(null)}
+                className="min-h-11 min-w-11 bg-surface-container hover:bg-surface-container-high"
+                onClick={handleMobileBack}
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </TonalPillButton>
@@ -465,7 +566,7 @@ export default function SettingsPage() {
               </h1>
             </div>
             {renderSectionContent(mobileDetail)}
-          </div>
+          </m.div>
         ) : (
           /* ── MOBILE: Master Grouped List ── */
           <div className="space-y-4">
@@ -481,10 +582,7 @@ export default function SettingsPage() {
                     key={section.key}
                     type="button"
                     data-testid={`settings-tab-${section.key}`}
-                    onClick={() => {
-                      setActiveTab(section.key);
-                      setMobileDetail(section.key);
-                    }}
+                    onClick={() => handleSelectMobileTab(section.key)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
                   >
                     <span className="inline-flex min-w-0 items-center gap-3">
@@ -564,143 +662,103 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* ── VERSION HISTORY MODAL ── */}
-      <AnimatePresence>
-        {isVersionHistoryOpen && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-              onClick={() => setIsVersionHistoryOpen(false)}
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label={language === "zh" ? "版本歷程時間軸" : "Version History"}
-              initial={{ opacity: 0, y: 16, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="relative flex max-h-[84vh] w-full max-w-3xl flex-col overflow-hidden rounded-[28px] bg-surface-container shadow-2xl"
-            >
-              <div className="flex items-center justify-between gap-3 border-b border-foreground/[0.08] px-6 py-5">
-                <div>
-                  <h3 className="text-lg font-semibold text-foreground">
-                    {language === "zh" ? "版本歷程時間軸" : "Version History"}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                    {language === "zh" ? "目前執行版本" : "Active Deployment Version"} v
-                    {currentVersion}
-                  </p>
-                </div>
-                <TonalPillButton
-                  variant="tonal"
-                  size="icon"
-                  aria-label="關閉"
-                  onClick={() => setIsVersionHistoryOpen(false)}
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </TonalPillButton>
-              </div>
-
-              <div className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
-                {versionHistory.map((entry) => (
-                  <VersionReleaseNotes key={entry.id} entry={entry} />
-                ))}
-              </div>
-            </motion.div>
+      {/* ── VERSION HISTORY DIALOG ── */}
+      <Dialog open={isVersionHistoryOpen} onOpenChange={setIsVersionHistoryOpen}>
+        <DialogContent className="flex max-h-[84vh] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-[28px] bg-surface-container p-0 shadow-2xl">
+          <DialogHeader className="border-b border-foreground/[0.08] px-6 py-5 pr-14 text-left">
+            <DialogTitle className="text-lg font-semibold text-foreground">
+              {language === "zh" ? "版本歷程時間軸" : "Version History"}
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+              {language === "zh" ? "目前執行版本" : "Active Deployment Version"} v
+              {currentVersion}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
+            {versionHistory.map((entry) => (
+              <VersionReleaseNotes key={entry.id} entry={entry} />
+            ))}
           </div>
-        )}
-      </AnimatePresence>
+        </DialogContent>
+      </Dialog>
 
-      {/* ── DELETE PROJECT MODAL ── */}
-      <AnimatePresence>
-        {isDangerModalOpen && isAdmin && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+      {/* ── DELETE PROJECT DIALOG ── */}
+      <Dialog
+        open={isDangerModalOpen && isAdmin}
+        onOpenChange={(open) => {
+          if (!open && isDeleting) return;
+          setIsDangerModalOpen(open);
+          if (!open) setDeleteInput("");
+        }}
+      >
+        <DialogContent
+          className="w-[calc(100%-2rem)] max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl"
+          onEscapeKeyDown={(e) => {
+            if (isDeleting) e.preventDefault();
+          }}
+          onPointerDownOutside={(e) => {
+            if (isDeleting) e.preventDefault();
+          }}
+        >
+          <DialogHeader className="space-y-2 pr-8 text-left">
+            <DialogTitle className="text-lg font-semibold text-rose-600 dark:text-rose-400">
+              {language === "zh" ? "刪除當前專案目錄" : "Delete Current Project Directory"}
+            </DialogTitle>
+            <DialogDescription className="text-[13px] leading-relaxed text-muted-foreground">
+              {language === "zh"
+                ? "此操作將永久刪除「"
+                : 'This action will permanently delete all data for "'}
+              <span className="font-semibold text-foreground">
+                {activeCamp?.name || "當前專案"}
+              </span>
+              {language === "zh"
+                ? "」的所有教案、表格及活動資料。刪除前系統將自動下載完整備份。"
+                : '". Backups will be auto-generated before removal.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <label
+              htmlFor="danger-delete-input"
+              className="block text-xs font-medium text-muted-foreground"
+            >
+              {t("TYPE_DELETE")}
+            </label>
+            <input
+              id="danger-delete-input"
+              type="text"
+              value={deleteInput}
+              onChange={(e) => setDeleteInput(e.target.value)}
+              placeholder="delete"
+              className="h-11 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <TonalPillButton
+              variant="ghost"
+              size="md"
+              className="min-h-11 sm:min-h-10"
+              disabled={isDeleting === "downloading"}
               onClick={() => {
-                if (!isDeleting) {
-                  setIsDangerModalOpen(false);
-                  setDeleteInput("");
-                }
+                setIsDangerModalOpen(false);
+                setDeleteInput("");
               }}
-            />
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label={language === "zh" ? "刪除當前專案目錄" : "Delete Current Project Directory"}
-              initial={{ opacity: 0, y: 12, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl"
             >
-              <div className="space-y-2">
-                <h3 className="text-lg font-semibold text-rose-600 dark:text-rose-400">
-                  {language === "zh" ? "刪除當前專案目錄" : "Delete Current Project Directory"}
-                </h3>
-                <p className="text-[13px] leading-relaxed text-muted-foreground">
-                  {language === "zh"
-                    ? "此操作將永久刪除「"
-                    : 'This action will permanently delete all data for "'}
-                  <span className="font-semibold text-foreground">
-                    {activeCamp?.name || "當前專案"}
-                  </span>
-                  {language === "zh"
-                    ? "」的所有教案、表格及活動資料。刪除前系統將自動下載完整備份。"
-                    : '". Backups will be auto-generated before removal.'}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <label
-                  htmlFor="danger-delete-input"
-                  className="block text-xs font-medium text-muted-foreground"
-                >
-                  {t("TYPE_DELETE")}
-                </label>
-                <input
-                  id="danger-delete-input"
-                  type="text"
-                  value={deleteInput}
-                  onChange={(e) => setDeleteInput(e.target.value)}
-                  placeholder="delete"
-                  className="h-11 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <TonalPillButton
-                  variant="ghost"
-                  size="md"
-                  disabled={isDeleting === "downloading"}
-                  onClick={() => {
-                    setIsDangerModalOpen(false);
-                    setDeleteInput("");
-                  }}
-                >
-                  {t("CANCEL")}
-                </TonalPillButton>
-                <TonalPillButton
-                  variant="primary"
-                  size="md"
-                  disabled={deleteInput !== "delete" || isDeleting === "downloading"}
-                  onClick={() => void handleConfirmDeleteProject()}
-                  className="bg-tonal-alert text-white hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100"
-                >
-                  {isDeleting === "downloading" ? "備份中..." : t("CONFIRM_PURGE")}
-                </TonalPillButton>
-              </div>
-            </motion.div>
+              {t("CANCEL")}
+            </TonalPillButton>
+            <TonalPillButton
+              variant="primary"
+              size="md"
+              disabled={deleteInput !== "delete" || isDeleting === "downloading"}
+              onClick={() => void handleConfirmDeleteProject()}
+              className="min-h-11 bg-tonal-alert text-white hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100 sm:min-h-10"
+            >
+              {isDeleting === "downloading" ? "備份中..." : t("CONFIRM_PURGE")}
+            </TonalPillButton>
           </div>
-        )}
-      </AnimatePresence>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

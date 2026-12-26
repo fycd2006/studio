@@ -5,8 +5,9 @@ import { Toaster } from "@/components/ui/toaster";
 import { usePlanNavigation } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
 import { usePathname } from "next/navigation";
-import { RefreshCw, Sparkles, X } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
+import { Megaphone, Pause, Play, RefreshCw, Sparkles, X } from "lucide-react";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_FAST_SPATIAL } from "@/lib/m3-motion";
 import { useToast } from "@/hooks/use-toast";
 import { TransparentNavbar } from "@/components/TransparentNavbar";
 import { TimerAlarmHost } from "@/components/TimerAlarmHost";
@@ -18,7 +19,7 @@ import { dismissSplash } from "@/lib/splash";
 import { LogoLoader } from "@/components/LogoLoader";
 
 /** Routes that should NOT render the navbar */
-const AUTH_ROUTES = ["/login", "/signup"];
+const AUTH_ROUTES = ["/login"];
 
 /**
  * AppShell — Global layout wrapper with transparent navbar.
@@ -73,6 +74,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { toast } = useToast();
   const { t } = useTranslation();
+  const prefersReducedMotion = useReducedMotion();
   const [hasVersionUpdate, setHasVersionUpdate] = React.useState(false);
   const [latestVersion, setLatestVersion] = React.useState<string | null>(null);
   const [isUpdateDismissed, setIsUpdateDismissed] = React.useState(false);
@@ -83,6 +85,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   const broadcastText = activeCamp?.broadcastText || "";
   const broadcastTime = activeCamp?.broadcastTime || 0;
   const [isBroadcastDismissed, setIsBroadcastDismissed] = React.useState(true);
+  const [isBroadcastPaused, setIsBroadcastPaused] = React.useState(false);
 
   React.useEffect(() => {
     if (!broadcastText) {
@@ -109,6 +112,46 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   };
 
   const showBroadcast = !!(broadcastText && !isBroadcastDismissed);
+  const isPlanDetailRoute = /^\/plans\/[^/]+$/.test(pathname);
+
+  const handleApplyUpdate = () => {
+    if (isPlanDetailRoute) {
+      const confirmed = window.confirm(
+        "重新整理將套用新版本。若教案剛編輯完尚未同步，建議先確認已儲存後再重新整理。確定要立即更新嗎？",
+      );
+      if (!confirmed) return;
+    }
+    setIsReloading(true);
+    if (!("serviceWorker" in navigator)) {
+      window.location.reload();
+      return;
+    }
+    let reloaded = false;
+    const onControllerChange = () => {
+      reloadOnce();
+    };
+    const reloadOnce = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.clearTimeout(fallbackTimer);
+      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    const fallbackTimer = window.setTimeout(reloadOnce, 3000);
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        } else {
+          reloadOnce();
+        }
+      })
+      .catch(() => {
+        reloadOnce();
+      });
+  };
 
   // 停在一個已被鎖定的專案上時，說明發生了什麼事。
   //
@@ -221,37 +264,80 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       <TransparentNavbar groups={planData.groups} />
 
       {/* V2 Live Broadcast Marquee Banner */}
-      {showBroadcast && (
-        <div className="fixed top-14 inset-x-0 z-[69] h-8 bg-gradient-to-r from-orange-600 via-amber-500 to-orange-500 text-white flex items-center shadow-md select-none">
-          <div className="flex-1 overflow-hidden relative h-full flex items-center">
-            <div className="animate-marquee font-semibold text-xs">
-              📢 【值星公告】 {broadcastText}
-            </div>
-          </div>
-          <button 
-            onClick={handleDismissBroadcast} 
-            className="h-8 w-8 shrink-0 flex items-center justify-center hover:bg-white/10 active:bg-white/20 transition-colors"
-            title="關閉公告"
+      <AnimatePresence>
+        {showBroadcast && (
+          <m.div
+            key="broadcast-banner"
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -20 }}
+            transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+            role="region"
+            aria-label="值星公告"
+            className="fixed top-14 inset-x-0 z-[69] flex h-11 items-center bg-gradient-to-r from-orange-900 via-orange-800 to-orange-900 text-white shadow-md select-none"
           >
-            <X className="w-3.5 h-3.5 text-white" />
-          </button>
-        </div>
-      )}
+            {!prefersReducedMotion && (
+              <m.span
+                key={`broadcast-ring-${broadcastTime}-${broadcastText}`}
+                aria-hidden="true"
+                initial={{ opacity: 0.9 }}
+                animate={{ opacity: 0 }}
+                transition={{ duration: 0.85, ease: "easeOut" }}
+                className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-orange-300/80"
+              />
+            )}
+            <div className="relative flex h-full flex-1 items-center overflow-hidden">
+              <div
+                className="animate-marquee px-3 text-xs font-semibold motion-reduce:animate-none"
+                style={isBroadcastPaused ? { animationPlayState: "paused" } : undefined}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Megaphone className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>【值星公告】 {broadcastText}</span>
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsBroadcastPaused((prev) => !prev)}
+              aria-label={isBroadcastPaused ? "繼續播放公告" : "暫停播放公告"}
+              aria-pressed={isBroadcastPaused}
+              title={isBroadcastPaused ? "繼續播放公告" : "暫停播放公告"}
+              className="flex h-11 w-11 shrink-0 items-center justify-center transition-colors hover:bg-black/15 active:bg-black/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+            >
+              {isBroadcastPaused ? (
+                <Play className="h-4 w-4 text-white" aria-hidden="true" />
+              ) : (
+                <Pause className="h-4 w-4 text-white" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissBroadcast}
+              aria-label="關閉公告"
+              title="關閉公告"
+              className="flex h-11 w-11 shrink-0 items-center justify-center transition-colors hover:bg-black/15 active:bg-black/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+            >
+              <X className="h-4 w-4 text-white" aria-hidden="true" />
+            </button>
+          </m.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {hasVersionUpdate && !isUpdateDismissed && (
-          <motion.div
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
+          <m.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.98 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.22, ease: "easeOut" }}
             role="status"
             aria-live="polite"
             className="pointer-events-none fixed inset-x-3 z-[70] sm:inset-x-6"
-            style={{ top: showBroadcast ? "96px" : "68px" }}
+            style={{ top: showBroadcast ? "108px" : "68px" }}
           >
             <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded-[24px] border border-orange-500/25 bg-[#FAF8F5]/95 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)] backdrop-blur-xl dark:bg-[#161B1E]/95 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] sm:px-4 sm:py-3">
-              <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/12 text-orange-600 dark:text-orange-400">
+              <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/[0.12] text-orange-600 dark:text-orange-400">
                 <Sparkles className="size-4" aria-hidden="true" />
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-orange-500 ring-2 ring-white dark:ring-[#14191C]" />
               </div>
@@ -261,7 +347,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                     有新版本可用
                   </p>
                   {latestVersion && (
-                    <span className="shrink-0 rounded-md bg-orange-500/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orange-600 dark:text-orange-400">
+                    <span className="shrink-0 rounded-md bg-orange-500/10 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-orange-800 dark:text-orange-400">
                       v{latestVersion}
                     </span>
                   )}
@@ -274,19 +360,8 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   disabled={isReloading}
-                  onClick={() => {
-                    setIsReloading(true);
-                    if ('serviceWorker' in navigator) {
-                      navigator.serviceWorker.getRegistration().then((reg) => {
-                        if (reg?.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-                      }).catch(() => {}).finally(() => {
-                        window.location.reload();
-                      });
-                    } else {
-                      window.location.reload();
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-tonal-primary px-4 py-2 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 active:scale-[0.98] disabled:opacity-70"
+                  onClick={handleApplyUpdate}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-tonal-primary px-4 py-2 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 disabled:opacity-70 sm:min-h-9"
                 >
                   <RefreshCw className={cn("size-3.5", isReloading && "animate-spin")} aria-hidden="true" />
                   {isReloading ? "更新中…" : t('REFRESH_NOW')}
@@ -295,25 +370,25 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                   type="button"
                   aria-label="稍後再說"
                   onClick={() => setIsUpdateDismissed(true)}
-                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/10"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-stone-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/10 sm:min-h-8 sm:min-w-8"
                 >
                   <X className="size-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       <InAppBrowserBanner variant="floating" />
-      <PwaInstallPrompt suppressed={hasVersionUpdate && !isUpdateDismissed} />
+      <PwaInstallPrompt suppressed={isPlanDetailRoute || (hasVersionUpdate && !isUpdateDismissed)} />
 
       {/* Main Content Area — pb-28 on desktop / non-editor mobile for Fluid Glass bottom dock clearance */}
       <main
-        style={{ paddingTop: showBroadcast ? "32px" : "0px" }}
+        style={{ paddingTop: showBroadcast ? "44px" : "0px" }}
         className={cn(
           "flex-1 min-w-0 w-full overflow-x-clip relative",
-          /^\/plans\/[^/]+$/.test(pathname) ? "pb-0" : "pb-28",
+          isPlanDetailRoute ? "pb-0" : "pb-28",
         )}
       >
         {children}

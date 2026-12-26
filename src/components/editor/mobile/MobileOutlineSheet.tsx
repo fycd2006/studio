@@ -2,6 +2,7 @@
 
 import React from "react";
 import { X } from "lucide-react";
+import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { cn } from "@/lib/utils";
 
 export interface OutlineItem {
@@ -29,6 +30,7 @@ export function MobileOutlineSheet({
   onSelectSection,
   onClose,
 }: MobileOutlineSheetProps) {
+  const { keyboardOffset, height: viewportHeight } = useVisualViewport();
   if (!open) return null;
 
   const doneCount = items.filter((item) => item.done).length;
@@ -45,8 +47,12 @@ export function MobileOutlineSheet({
         data-mobile-sheet-open="true"
         data-testid="mobile-outline-sheet"
         aria-label="章節大綱"
-        style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[65dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-[#F4F1EC] text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.2)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:bg-[#14191C] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
+        style={{
+          bottom: `${keyboardOffset}px`,
+          maxHeight: keyboardOffset > 10 && viewportHeight > 0 ? `${Math.round(viewportHeight * 0.68)}px` : undefined,
+          paddingBottom: keyboardOffset > 10 ? "8px" : "max(1rem, env(safe-area-inset-bottom))",
+        }}
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[65dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.2)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
       >
         <div className="shrink-0 px-4 pb-2 pt-2.5">
           <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-400/50 dark:bg-white/25" />
@@ -83,7 +89,7 @@ export function MobileOutlineSheet({
                   "flex min-h-[46px] w-full items-center gap-3 rounded-2xl border px-4 py-2 text-left text-sm transition-colors active:scale-[0.99]",
                   active
                     ? "border-orange-500/40 bg-orange-500/10 font-semibold text-orange-700 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-300"
-                    : "border-stone-200/80 bg-white text-foreground dark:border-white/10 dark:bg-[#0B1012]",
+                    : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
                 )}
               >
                 <span

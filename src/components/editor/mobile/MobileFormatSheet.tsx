@@ -26,6 +26,7 @@ import {
   Underline,
   X,
 } from "lucide-react";
+import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { cn } from "@/lib/utils";
 import { currentFontSize } from "../docs-behavior";
 import {
@@ -46,9 +47,9 @@ interface MobileFormatSheetProps {
 }
 
 const pillSurface =
-  "flex h-11 items-center justify-between rounded-full border border-stone-200/80 bg-white px-4 text-sm font-medium text-foreground shadow-2xs transition-colors active:scale-[0.99] dark:border-white/10 dark:bg-[#0B1012]";
+  "flex h-11 items-center justify-between rounded-full border border-stone-200/80 bg-card px-4 text-sm font-medium text-foreground shadow-2xs transition-colors active:scale-[0.99] dark:border-white/10 dark:bg-background";
 const circleStepperBtn =
-  "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200/80 bg-white text-foreground transition-colors active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-[#0B1012]";
+  "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200/80 bg-card text-foreground transition-colors active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-background";
 const activePillFill = "bg-orange-600 text-white dark:bg-amber-400 dark:text-[#0B1012]";
 
 export function MobileFormatSheet({
@@ -60,6 +61,7 @@ export function MobileFormatSheet({
   const [view, setView] = useState<FormatSheetSubView>(initialView);
   const [, setTick] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
+  const { keyboardOffset, height: viewportHeight } = useVisualViewport();
 
   useEffect(() => {
     if (open) setView(initialView);
@@ -157,8 +159,12 @@ export function MobileFormatSheet({
           e.preventDefault();
         }
       }}
-      style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
-      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[64dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-[#F4F1EC] text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:bg-[#14191C] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
+      style={{
+        bottom: `${keyboardOffset}px`,
+        maxHeight: keyboardOffset > 10 && viewportHeight > 0 ? `${Math.round(viewportHeight * 0.68)}px` : undefined,
+        paddingBottom: keyboardOffset > 10 ? "8px" : "max(1rem, env(safe-area-inset-bottom))",
+      }}
+      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[64dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
     >
       <div
         onTouchStart={handleDragStart}
@@ -417,7 +423,7 @@ export function MobileFormatSheet({
                     "inline-flex h-11 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-colors active:scale-95 disabled:opacity-35",
                     active
                       ? "border-transparent " + activePillFill
-                      : "border-stone-200/80 bg-white text-foreground dark:border-white/10 dark:bg-[#0B1012]",
+                      : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -436,7 +442,7 @@ export function MobileFormatSheet({
                   "inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-medium transition-colors active:scale-95 disabled:opacity-35",
                   !disabled && editor.isActive("callout")
                     ? "border-transparent " + activePillFill
-                    : "border-stone-200/80 bg-white text-foreground dark:border-white/10 dark:bg-[#0B1012]",
+                    : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
                 )}
               >
                 <AlertCircle className="h-4 w-4" />
@@ -451,7 +457,7 @@ export function MobileFormatSheet({
                   "inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-medium transition-colors active:scale-95 disabled:opacity-35",
                   !disabled && editor.isActive("blockquote")
                     ? "border-transparent " + activePillFill
-                    : "border-stone-200/80 bg-white text-foreground dark:border-white/10 dark:bg-[#0B1012]",
+                    : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
                 )}
               >
                 <Quote className="h-4 w-4" />
@@ -481,7 +487,7 @@ export function MobileFormatSheet({
                     "flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition-colors active:scale-[0.99]",
                     active
                       ? "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-300"
-                      : "border-stone-200/80 bg-white text-foreground dark:border-white/10 dark:bg-[#0B1012]",
+                      : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
                   )}
                 >
                   <div>
@@ -532,7 +538,7 @@ export function MobileFormatSheet({
                     "flex h-12 w-full items-center justify-between rounded-2xl border px-4 text-sm transition-colors active:scale-[0.99]",
                     active
                       ? "border-orange-500/40 bg-orange-500/10 font-semibold text-orange-700 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-300"
-                      : "border-stone-200/80 bg-white text-foreground dark:border-white/10 dark:bg-[#0B1012]",
+                      : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
                   )}
                 >
                   <span>{label}</span>
@@ -570,7 +576,7 @@ export function MobileFormatSheet({
               type="button"
               disabled={disabled}
               onClick={() => runCmd(() => editor?.commands.unsetColor())}
-              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-white text-sm font-medium text-foreground active:scale-[0.99] dark:border-white/10 dark:bg-[#0B1012]"
+              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-card text-sm font-medium text-foreground active:scale-[0.99] dark:border-white/10 dark:bg-background"
             >
               恢復預設字色
             </button>
@@ -610,7 +616,7 @@ export function MobileFormatSheet({
               onClick={() =>
                 runCmd(() => editor?.chain().unsetHighlight().unsetBackgroundColor().run())
               }
-              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-white text-sm font-medium text-foreground active:scale-[0.99] dark:border-white/10 dark:bg-[#0B1012]"
+              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-card text-sm font-medium text-foreground active:scale-[0.99] dark:border-white/10 dark:bg-background"
             >
               清除醒目提示底色
             </button>

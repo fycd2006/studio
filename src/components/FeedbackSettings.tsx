@@ -1,13 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, MessageSquareWarning, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Check, Copy, MessageSquareWarning, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { TonalCard } from "@/components/ui/studio-primitives";
 import { useFirebase } from "@/firebase/provider";
 import { FeedbackTrace } from "@/components/FeedbackTrace";
+import { cn } from "@/lib/utils";
 import {
-  FEEDBACK_API, FEEDBACK_PATH, feedbackCategoryLabels, feedbackKindLabels, feedbackLabels,
+  FEEDBACK_API, FEEDBACK_PATH, feedbackCategories, feedbackCategoryLabels, feedbackKindLabels, feedbackLabels,
   type FeedbackRecord,
 } from "@/lib/feedback";
 
@@ -19,6 +22,8 @@ const environments = {
   "android-browser": "Android 瀏覽器",
   other: "其他瀏覽環境",
 };
+
+type FilterValue = "all" | (typeof feedbackCategories)[number] | "home-reload";
 
 function useFeedbackRecords(enabled: boolean) {
   const { user } = useFirebase();
@@ -59,13 +64,46 @@ function useFeedbackRecords(enabled: boolean) {
 
 export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
   const { records, next, error, loading, load } = useFeedbackRecords(isAdmin);
+  const [filter, setFilter] = useState<FilterValue>("all");
+  const [query, setQuery] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const filteredRecords = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    return records.filter((record) => {
+      if (filter === "home-reload" && record.kind !== "home-reload") return false;
+      if (filter !== "all" && filter !== "home-reload" && record.category !== filter) return false;
+      if (!keyword) return true;
+      const haystack = [
+        record.id,
+        record.description ?? "",
+        record.code ?? "",
+        record.context.page,
+        feedbackLabels[record.context.page] ?? "",
+        record.context.version,
+        record.context.app ?? "",
+      ].join(" ").toLowerCase();
+      return haystack.includes(keyword);
+    });
+  }, [records, filter, query]);
+
+  async function copyRecordId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
+    } catch {
+      setCopiedId(null);
+    }
+  }
+
   return (
-    <section className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm sm:p-7">
+    <TonalCard className="space-y-5 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-xl font-medium">
-          <MessageSquareWarning size={20} aria-hidden className="text-orange-600 dark:text-orange-400" /> 問題回報
+          <MessageSquareWarning size={20} aria-hidden className="text-tonal-primary" /> 問題回報
         </h2>
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
           <Link href={FEEDBACK_PATH}>回報網站問題 <ArrowUpRight aria-hidden size={15} /></Link>
         </Button>
       </div>
@@ -73,21 +111,84 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
       {isAdmin && (
         <div className="space-y-3 border-t border-border pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium">收到的回報</h3>
-            <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => void load()}>
+            <h3 className="font-medium">
+              收到的回報
+              {records.length > 0 && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
+                  {filteredRecords.length === records.length
+                    ? `${records.length} 筆`
+                    : `${filteredRecords.length} / ${records.length} 筆`}
+                </span>
+              )}
+            </h3>
+            <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => void load()} className="min-h-11 sm:min-h-9">
               <RefreshCw aria-hidden size={15} /> 重新整理
             </Button>
           </div>
+          {records.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜尋編號、描述、頁面或版本…"
+                  aria-label="搜尋問題回報"
+                  className="h-11 pl-9 text-base md:h-9 md:text-sm"
+                />
+              </div>
+              <div role="group" aria-label="篩選回報類型" className="flex flex-wrap gap-1.5">
+                {([
+                  ["all", "全部"],
+                  ...feedbackCategories.map((c) => [c, feedbackCategoryLabels[c]] as const),
+                  ["home-reload", feedbackKindLabels["home-reload"]],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={filter === value}
+                    onClick={() => setFilter(value)}
+                    className={cn(
+                      "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      filter === value
+                        ? "bg-tonal-primary text-white dark:text-[#421700]"
+                        : "bg-surface-container-high text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {loading && <p role="status" className="text-sm text-muted-foreground">正在讀取回報…</p>}
           {!loading && !error && records.length === 0 && <p className="text-sm text-muted-foreground">目前沒有收到回報。</p>}
-          {records.map(record => (
-            <details key={record.id} className="rounded-lg border border-border px-3.5 py-3">
-              <summary className="cursor-pointer text-sm font-medium">
-                {record.category ? feedbackCategoryLabels[record.category] : feedbackKindLabels[record.kind]}
-                <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  {new Date(record.receivedAt).toLocaleString("zh-TW", { hour12: false })} · {feedbackLabels[record.context.page]}
-                </span>
+          {!loading && !error && records.length > 0 && filteredRecords.length === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-container-high/50 px-3.5 py-3 text-sm text-muted-foreground">
+              <span>找不到符合篩選條件的回報。</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setFilter("all"); setQuery(""); }}>
+                清除篩選
+              </Button>
+            </div>
+          )}
+          {filteredRecords.map(record => (
+            <details key={record.id} className="rounded-xl border border-border px-3.5 py-3">
+              <summary className="cursor-pointer list-none text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span>
+                    {record.category ? feedbackCategoryLabels[record.category] : feedbackKindLabels[record.kind]}
+                  </span>
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {new Date(record.receivedAt).toLocaleString("zh-TW", { hour12: false })} · {feedbackLabels[record.context.page]}
+                  </span>
+                </div>
+                {record.description && (
+                  <p className="mt-1 truncate text-xs font-normal text-muted-foreground">
+                    {record.description}
+                  </p>
+                )}
               </summary>
               <div className="mt-3 space-y-3 border-t border-border pt-3 text-sm">
                 {record.description && <p className="whitespace-pre-wrap break-words">{record.description}</p>}
@@ -99,7 +200,21 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
                   <div><dt className="text-muted-foreground">網站版本與部署</dt><dd className="break-all font-mono">
                     {record.context.version} · {record.context.build}
                   </dd></div>
-                  <div><dt className="text-muted-foreground">回報編號</dt><dd className="break-all font-mono">{record.id}</dd></div>
+                  <div>
+                    <dt className="text-muted-foreground">回報編號</dt>
+                    <dd className="flex flex-wrap items-center gap-2">
+                      <span className="break-all font-mono">{record.id}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => void copyRecordId(record.id)}
+                      >
+                        {copiedId === record.id ? <><Check aria-hidden size={13} /> 已複製</> : <><Copy aria-hidden size={13} /> 複製編號</>}
+                      </Button>
+                    </dd>
+                  </div>
                   <div><dt className="text-muted-foreground">{record.kind === "home-reload" ? "最後操作時間" : "回報端時間"}</dt><dd>{new Date(record.at).toLocaleString("zh-TW", { hour12: false })}</dd></div>
                   {record.code && <div><dt className="text-muted-foreground">錯誤代碼</dt><dd className="break-all font-mono">{record.code}</dd></div>}
                 </dl>
@@ -115,6 +230,6 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
           {next && <Button variant="outline" size="sm" disabled={loading} onClick={() => void load(next)}>載入較早紀錄</Button>}
         </div>
       )}
-    </section>
+    </TonalCard>
   );
 }

@@ -117,7 +117,7 @@ export function usePlanVersions(plan: LessonPlan) {
       const docs = await Promise.all(rows.map(row => tx.get(versionRef(row.id))));
       if (!feed.active() || docs.some((d, i) =>
         !d.exists() || rows[i].planId !== id || !sameValue({ ...d.data(), id: d.id }, rows[i]))) {
-        throw new Error("Version changed");
+        throw new Error("VERSION_CHANGED");
       }
       return docs[0];
     }
@@ -126,12 +126,13 @@ export function usePlanVersions(plan: LessonPlan) {
       async onRestoreVersion(key: string) {
         find(key);
         const chain = versionChain(versions, id, key);
-        if (!chain) return null;
+        if (!chain) throw new Error("MISSING_BASE_SNAPSHOT");
         const state = reconstruct(chain, id, campId);
         return runTransaction(db, async tx => {
           const current = await tx.get(planRef);
-          if (!current.exists() || current.data().campId !== campId ||
-              !sameValue({ ...current.data(), id: current.id }, plan)) throw new Error("Plan changed");
+          if (!current.exists()) throw new Error("PLAN_MISSING");
+          if (current.data().campId !== campId ||
+              !sameValue({ ...current.data(), id: current.id }, plan)) throw new Error("PLAN_CHANGED");
           await verify(tx, chain);
           const restored = { ...state, updatedAt: Date.now() };
           tx.set(planRef, JSON.parse(JSON.stringify(restored)));
@@ -168,8 +169,17 @@ export function usePlanVersions(plan: LessonPlan) {
     };
   }, [db, id, campId, versions, feed, plan]);
 
+  const isUnchangedFromLatest = useCallback((draft: LessonPlan) => {
+    if (!versions.length) return false;
+    try {
+      return makeVersionContent(draft, versions, true) === null;
+    } catch {
+      return false;
+    }
+  }, [versions]);
+
   return {
-    ...actions, onSaveVersion, onAutoSave, getFullVersionState, versions,
+    ...actions, onSaveVersion, onAutoSave, getFullVersionState, isUnchangedFromLatest, versions,
     loadMoreVersions: view.more && !view.loading ? feed.loadMore : undefined,
     versionsLoading: view.loading, versionsFailed: view.failed,
   };

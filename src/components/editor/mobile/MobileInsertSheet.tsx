@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { openEditorDialog, OPEN_IMAGE, OPEN_LINK } from "../docs-behavior";
 import { insertTableTemplate } from "../TableTools";
 import { TABLE_PRESETS } from "./mobile-editor-constants";
@@ -29,6 +30,7 @@ interface MobileInsertSheetProps {
 export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetProps) {
   const { toast } = useToast();
   const [view, setView] = useState<InsertView>("main");
+  const { keyboardOffset, height: viewportHeight } = useVisualViewport();
 
   useEffect(() => {
     if (open) setView("main");
@@ -68,8 +70,12 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
         data-mobile-sheet-open="true"
         data-testid="mobile-insert-sheet"
         aria-label="插入面板"
-        style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
-        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[68dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-[#F4F1EC] text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.2)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:bg-[#14191C] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
+        style={{
+          bottom: `${keyboardOffset}px`,
+          maxHeight: keyboardOffset > 10 && viewportHeight > 0 ? `${Math.round(viewportHeight * 0.68)}px` : undefined,
+          paddingBottom: keyboardOffset > 10 ? "8px" : "max(1rem, env(safe-area-inset-bottom))",
+        }}
+        className="fixed inset-x-0 bottom-0 z-50 flex max-h-[68dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.2)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
       >
         <div className="shrink-0 px-4 pb-2 pt-2.5">
           <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-400/50 dark:bg-white/25" />
@@ -156,7 +162,7 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
                   key={label}
                   type="button"
                   onClick={onClick}
-                  className="flex min-h-[52px] w-full items-center gap-3.5 rounded-2xl border border-stone-200/80 bg-white px-3.5 py-2.5 text-left transition-colors active:scale-[0.99] dark:border-white/10 dark:bg-[#0B1012]"
+                  className="flex min-h-[52px] w-full items-center gap-3.5 rounded-2xl border border-stone-200/80 bg-card px-3.5 py-2.5 text-left transition-colors active:scale-[0.99] dark:border-white/10 dark:bg-background"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/10 text-orange-600 dark:bg-amber-400/15 dark:text-amber-300">
                     <Icon className="h-[18px] w-[18px]" />
@@ -200,7 +206,7 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
                         t.commands.insertTable({ rows, cols, withHeaderRow: false }),
                       )
                     }
-                    className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-stone-200/80 bg-white text-sm font-semibold text-foreground transition-colors active:scale-95 dark:border-white/10 dark:bg-[#0B1012]"
+                    className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-stone-200/80 bg-card text-sm font-semibold text-foreground transition-colors active:scale-95 dark:border-white/10 dark:bg-background"
                   >
                     <Table2 className="h-4 w-4 text-orange-500" />
                     <span>

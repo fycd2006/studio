@@ -1,7 +1,8 @@
 "use client"
 
 import React, { useState, useEffect } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { m, AnimatePresence, useReducedMotion } from "framer-motion"
+import { cn } from "@/lib/utils"
 
 interface RotatingTextProps {
  items: string[];
@@ -11,30 +12,31 @@ interface RotatingTextProps {
 
 export function RotatingText({ items, intervalMs = 5000, className }: RotatingTextProps) {
  const [currentIndex, setCurrentIndex] = useState(0);
+ const prefersReducedMotion = useReducedMotion();
 
  useEffect(() => {
- if (items.length <= 1) return;
+ if (items.length <= 1 || prefersReducedMotion) return;
  const timer = setInterval(() => {
  setCurrentIndex((prev) => (prev + 1) % items.length);
  }, intervalMs);
  return () => clearInterval(timer);
- }, [items.length, intervalMs]);
+ }, [items.length, intervalMs, prefersReducedMotion]);
 
  if (!items || items.length === 0) return null;
 
  return (
- <div className={`relative ${className}`} style={{ minHeight: '3em' /* Ensure minimum height to prevent layout shift */ }}>
+ <div className={cn("relative grid min-h-[3em] w-full", className)}>
  <AnimatePresence mode="wait">
- <motion.div
+ <m.div
  key={currentIndex}
- initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+ initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10, filter: 'blur(4px)' }}
  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
- exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
- transition={{ duration: 0.8, ease: "easeInOut" }}
- className="absolute inset-0"
+ exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -10, filter: 'blur(4px)' }}
+ transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.8, ease: "easeInOut" }}
+ className="col-start-1 row-start-1 break-words"
  >
  {items[currentIndex]}
- </motion.div>
+ </m.div>
  </AnimatePresence>
  </div>
  );

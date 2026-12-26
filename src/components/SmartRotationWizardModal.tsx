@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { LessonPlan } from "@/types/plan";
 import { generateRotationSchedule, GeneratedSchedule } from "@/lib/rotation-scheduler";
+import { previewRotationSummary } from "@/lib/rotation-health";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { TonalPillButton } from "@/components/ui/studio-primitives";
 import { Input } from "@/components/ui/input";
@@ -15,12 +16,11 @@ import {
   UserPlus, 
   Plus, 
   Minus, 
-  Sparkles,
   Coffee
 } from "lucide-react";
 import { cn, stripHtml } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { withPersonnelNames } from "@/lib/plan-personnel";
+import { resolveAssigneeWithNickname, splitPersonnel, withPersonnelNames } from "@/lib/plan-personnel";
 import { useTranslation } from "@/lib/i18n-context";
 
 interface SmartRotationWizardModalProps {
@@ -54,11 +54,12 @@ export function SmartRotationWizardModal({
   defaultDay = "Day 1",
 }: SmartRotationWizardModalProps) {
   const { t } = useTranslation();
-  const { memberNicknames, nicknameIndex } = useAuth();
+  const { memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
   const [day, setDay] = useState(defaultDay);
   const [teamCount, setTeamCount] = useState(4);
   const [targetStationCount, setTargetStationCount] = useState(3);
   const [firstRoundRestPlanIds, setFirstRoundRestPlanIds] = useState<string[]>([]);
+  const [syncToPlans, setSyncToPlans] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Category stats
@@ -96,12 +97,18 @@ export function SmartRotationWizardModal({
   }, [categoryStats.categories, isOpen]);
 
   const [tableTitle, setTableTitle] = useState(`${day} 大地遊戲闖關表`);
+  const [titleTouched, setTitleTouched] = useState(false);
 
   useEffect(() => {
+    if (!isOpen) {
+      setTitleTouched(false);
+      return;
+    }
+    if (titleTouched) return;
     const catLabel = selectedCategory === "all" ? "大地遊戲" : selectedCategory;
     const suffix = catLabel.endsWith("闖關") || catLabel.endsWith("遊戲") || catLabel.endsWith("大賽") ? "輪轉表" : "闖關表";
     setTableTitle(`${day} ${catLabel}${suffix}`);
-  }, [day, selectedCategory]);
+  }, [day, selectedCategory, isOpen, titleTouched]);
 
   const filteredPlans = useMemo(() => {
     const activityPlans = plans.filter((p) => p.category === "activity");
@@ -110,10 +117,16 @@ export function SmartRotationWizardModal({
   }, [plans, selectedCategory]);
 
   const [stationItems, setStationItems] = useState<StationItemState[]>([]);
+  const initializedCategoryRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const initialItems: StationItemState[] = filteredPlans.map((p, idx) => {
+    if (!isOpen) {
+      initializedCategoryRef.current = null;
+      setSyncToPlans(true);
+      return;
+    }
+
+    const buildItem = (p: LessonPlan, idx: number): StationItemState => {
       const { leadMember: lead, assistantMember: assistant } = withPersonnelNames(p, memberNicknames, nicknameIndex);
       const loc = stripHtml(p.location);
       return {
@@ -127,15 +140,65 @@ export function SmartRotationWizardModal({
         originalLead: lead,
         originalAssistant: assistant,
       };
+    };
+
+    if (initializedCategoryRef.current !== selectedCategory) {
+      setStationItems(filteredPlans.map(buildItem));
+      setTargetStationCount(Math.min(3, Math.max(1, filteredPlans.length)));
+      initializedCategoryRef.current = selectedCategory;
+      return;
+    }
+
+    // Preserve already-typed wizard inputs when the member directory finishes loading or plans refresh.
+    const plansById = new Map(filteredPlans.map((p) => [p.id, p]));
+    setStationItems((prev) => {
+      const existingIds = new Set(prev.map((item) => item.planId));
+      const merged = prev
+        .filter((item) => plansById.has(item.planId))
+        .map((item) => {
+          const plan = plansById.get(item.planId)!;
+          const { leadMember: nextLead, assistantMember: nextAssistant } = withPersonnelNames(
+            plan,
+            memberNicknames,
+            nicknameIndex,
+          );
+          const nextLoc = stripHtml(plan.location);
+          const locDirty = item.location !== item.originalLocation;
+          const leadDirty = item.lead !== item.originalLead;
+          const assistantDirty = item.assistant !== item.originalAssistant;
+          return {
+            ...item,
+            name: stripHtml(plan.activityName) || "未命名關卡",
+            location: locDirty ? item.location : nextLoc,
+            lead: leadDirty ? item.lead : nextLead,
+            assistant: assistantDirty ? item.assistant : nextAssistant,
+            originalLocation: nextLoc,
+            originalLead: nextLead,
+            originalAssistant: nextAssistant,
+          };
+        });
+      const added = filteredPlans
+        .filter((p) => !existingIds.has(p.id))
+        .map((p) => ({ ...buildItem(p, merged.length), checked: false }));
+      return [...merged, ...added];
     });
-    setStationItems(initialItems);
-    setTargetStationCount(Math.min(3, Math.max(1, filteredPlans.length)));
-  }, [filteredPlans, isOpen, memberNicknames, nicknameIndex]);
+  }, [filteredPlans, isOpen, selectedCategory, memberNicknames, nicknameIndex]);
+
+  const getUnmatchedNames = (raw: string): string[] => {
+    if (!memberDirectoryReady || !raw.trim()) return [];
+    return splitPersonnel(raw).filter((name) => {
+      const resolved = resolveAssigneeWithNickname({ name, uid: null }, memberNicknames, nicknameIndex);
+      return !resolved.uid;
+    });
+  };
 
   const checkedStations = useMemo(() => stationItems.filter((s) => s.checked), [stationItems]);
   const checkedCount = checkedStations.length;
-  const activeMatches = Math.floor(teamCount / 2);
-  const maxRestCount = Math.max(0, checkedCount - activeMatches);
+  const summary = useMemo(
+    () => previewRotationSummary(teamCount, checkedCount),
+    [teamCount, checkedCount],
+  );
+  const maxRestCount = summary.restStationsR1;
 
   // Sync and limit firstRoundRestPlanIds
   useEffect(() => {
@@ -163,7 +226,29 @@ export function SmartRotationWizardModal({
 
   const handleStationCountChange = (count: number) => {
     setTargetStationCount(count);
-    setStationItems((prev) => prev.map((item, idx) => ({ ...item, checked: idx < count })));
+    setStationItems((prev) => {
+      const currentChecked = prev.filter((item) => item.checked).length;
+      if (count === currentChecked) return prev;
+      if (count > currentChecked) {
+        let need = count - currentChecked;
+        return prev.map((item) => {
+          if (!item.checked && need > 0) {
+            need--;
+            return { ...item, checked: true };
+          }
+          return item;
+        });
+      }
+      let toUncheck = currentChecked - count;
+      const next = [...prev];
+      for (let i = next.length - 1; i >= 0 && toUncheck > 0; i--) {
+        if (next[i].checked) {
+          next[i] = { ...next[i], checked: false };
+          toUncheck--;
+        }
+      }
+      return next;
+    });
   };
 
   const handleStationFieldChange = (index: number, field: "name" | "location" | "lead" | "assistant", value: string) => {
@@ -197,9 +282,11 @@ export function SmartRotationWizardModal({
           planId: s.planId, name: s.name, location: s.location, lead: s.lead, assistant: s.assistant,
         })),
       });
-      const updatedPlans = checked
-        .filter((s) => s.location !== s.originalLocation || s.lead !== s.originalLead || s.assistant !== s.originalAssistant)
-        .map((s) => ({ id: s.planId, location: s.location, lead: s.lead, assistant: s.assistant }));
+      const updatedPlans = syncToPlans
+        ? checked
+            .filter((s) => s.location !== s.originalLocation || s.lead !== s.originalLead || s.assistant !== s.originalAssistant)
+            .map((s) => ({ id: s.planId, location: s.location, lead: s.lead, assistant: s.assistant }))
+        : [];
       if (await onGenerate(schedule, updatedPlans)) onClose();
     } finally {
       setIsSubmitting(false);
@@ -304,7 +391,7 @@ export function SmartRotationWizardModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {[1, 2, 3, 4, 5, 6].map((num) => (
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((num) => (
                     <SelectItem key={num} value={String(num)} disabled={num > stationItems.length} className="text-xs">
                       {num} 關
                     </SelectItem>
@@ -314,22 +401,32 @@ export function SmartRotationWizardModal({
             </div>
           </div>
 
-          {/* Optimization hint */}
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            <Sparkles className="w-3.5 h-3.5 inline-block mr-1 text-tonal-primary align-[-2px]" aria-hidden="true" />
-            自動最佳化：① 競爭隊伍不同 ② 零重複闖關 ③ 關主隔關輪休
+          <p className="text-xs text-muted-foreground -mt-2">
+            奇數小隊請多加 1 隊當輪空隊
           </p>
+
+          {/* Quiet Live Preview Summary */}
+          {summary.totalRounds > 0 && (
+            <div className="rounded-2xl bg-surface-container-high/70 px-4 py-2.5 text-center text-xs font-semibold tabular-nums text-foreground">
+              {summary.totalRounds} 輪 · 每輪開 {summary.openPerRound} 關（{summary.openPerRound * 2} 隊對抗）·{" "}
+              {summary.restRoundsPerTeam > 0 ? `每隊休 ${summary.restRoundsPerTeam} 輪` : "無輪休"}
+              {summary.restTeamsPerRound > 0 ? ` · 每輪 ${summary.restTeamsPerRound} 隊輪空` : ""}
+            </div>
+          )}
 
           {/* Table Title */}
           <Input
             value={tableTitle}
-            onChange={(e) => setTableTitle(e.target.value)}
+            onChange={(e) => {
+              setTitleTouched(true);
+              setTableTitle(e.target.value);
+            }}
             className="h-9 rounded-full text-xs bg-surface-container-high border-none text-foreground px-4"
             placeholder="闖關表標題"
           />
 
           {/* ── 第一輪輪空選擇 ── */}
-          {maxRestCount > 0 ? (
+          {maxRestCount > 0 && (
             <div className="rounded-2xl bg-surface-container-high/70 p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -344,7 +441,7 @@ export function SmartRotationWizardModal({
                     <button
                       type="button"
                       onClick={() => setFirstRoundRestPlanIds([])}
-                      className="text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      className="min-h-9 px-2 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                     >
                       清空
                     </button>
@@ -376,7 +473,7 @@ export function SmartRotationWizardModal({
                       disabled={isDisabled}
                       onClick={() => handleToggleRestStation(item.planId)}
                       className={cn(
-                        "text-xs px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 text-left",
+                        "min-h-10 text-xs px-3 py-2 rounded-full transition-colors flex items-center gap-1.5 text-left",
                         isResting
                           ? "bg-amber-500/20 text-amber-900 dark:text-amber-100 font-medium cursor-pointer"
                           : isDisabled
@@ -401,14 +498,6 @@ export function SmartRotationWizardModal({
                     ? `* 尚可指定 ${maxRestCount - firstRoundRestPlanIds.length} 關，未指定名額由系統自動指派。`
                     : `* 已選滿 ${maxRestCount} 關，第一輪由上述標記關卡輪空休息。`}
               </p>
-            </div>
-          ) : (
-            <div className="rounded-2xl bg-surface-container-high/60 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <Coffee className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                第一輪輪空：所有關卡全開出賽（{teamCount} 隊同時對抗）
-              </span>
-              <span className="text-xs font-medium text-foreground whitespace-nowrap shrink-0">全開運作</span>
             </div>
           )}
 
@@ -455,53 +544,69 @@ export function SmartRotationWizardModal({
                       )}
                     </div>
 
-                    {item.checked && (
-                      <div className="grid grid-cols-3 gap-2 mt-2.5 pt-2.5 border-t border-foreground/[0.08]">
-                        <div className="space-y-1">
-                          <span className="text-xs text-muted-foreground flex items-center gap-1">
-                            <MapPin className="w-3 h-3" aria-hidden="true" />地點
-                          </span>
-                          <Input
-                            data-testid={`rotation-location-${item.planId}`}
-                            value={item.location}
-                            onChange={(e) => handleStationFieldChange(idx, "location", e.target.value)}
-                            placeholder="地點"
-                            className={cn(
-                              "h-8 text-xs rounded-full bg-background border-none px-3",
-                              item.location !== item.originalLocation && "ring-1 ring-emerald-500/60",
-                            )}
-                          />
+                    {item.checked && (() => {
+                      const unmatchedLead = getUnmatchedNames(item.lead);
+                      const unmatchedAssistant = getUnmatchedNames(item.assistant);
+                      return (
+                        <div className="space-y-1.5 mt-2.5 pt-2.5 border-t border-foreground/[0.08]">
+                          <div className="grid grid-cols-3 gap-2">
+                            <div className="space-y-1">
+                              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                <MapPin className="w-3 h-3" aria-hidden="true" />地點
+                              </span>
+                              <Input
+                                data-testid={`rotation-location-${item.planId}`}
+                                value={item.location}
+                                onChange={(e) => handleStationFieldChange(idx, "location", e.target.value)}
+                                placeholder="地點"
+                                className={cn(
+                                  "h-8 text-xs rounded-full bg-background border-none px-3",
+                                  item.location !== item.originalLocation && "ring-1 ring-emerald-500/60",
+                                )}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <span className="text-xs text-tonal-primary flex items-center gap-1">
+                                <User className="w-3 h-3" aria-hidden="true" />主關主
+                              </span>
+                              <Input
+                                value={item.lead}
+                                onChange={(e) => handleStationFieldChange(idx, "lead", e.target.value)}
+                                placeholder="負責人"
+                                className={cn(
+                                  "h-8 text-xs rounded-full bg-background border-none px-3",
+                                  item.lead !== item.originalLead && "ring-1 ring-emerald-500/60",
+                                )}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                <UserPlus className="w-3 h-3" aria-hidden="true" />副關主
+                              </span>
+                              <Input
+                                value={item.assistant}
+                                onChange={(e) => handleStationFieldChange(idx, "assistant", e.target.value)}
+                                placeholder="副手"
+                                className={cn(
+                                  "h-8 text-xs rounded-full bg-background border-none px-3",
+                                  item.assistant !== item.originalAssistant && "ring-1 ring-emerald-500/60",
+                                )}
+                              />
+                            </div>
+                          </div>
+                          {(unmatchedLead.length > 0 || unmatchedAssistant.length > 0) && (
+                            <p className="text-xs leading-snug text-amber-700 dark:text-amber-300">
+                              未配對到成員：
+                              {[
+                                unmatchedLead.length > 0 ? `主關主 ${unmatchedLead.join("、")}` : "",
+                                unmatchedAssistant.length > 0 ? `副關主 ${unmatchedAssistant.join("、")}` : "",
+                              ].filter(Boolean).join(" / ")}
+                              （仍會以純文字保留）
+                            </p>
+                          )}
                         </div>
-                        <div className="space-y-1">
-                          <span className="text-xs text-tonal-primary flex items-center gap-1">
-                            <User className="w-3 h-3" aria-hidden="true" />主關主
-                          </span>
-                          <Input
-                            value={item.lead}
-                            onChange={(e) => handleStationFieldChange(idx, "lead", e.target.value)}
-                            placeholder="負責人"
-                            className={cn(
-                              "h-8 text-xs rounded-full bg-background border-none px-3",
-                              item.lead !== item.originalLead && "ring-1 ring-emerald-500/60",
-                            )}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <span className="text-xs text-muted-foreground flex items-center gap-1">
-                            <UserPlus className="w-3 h-3" aria-hidden="true" />副關主
-                          </span>
-                          <Input
-                            value={item.assistant}
-                            onChange={(e) => handleStationFieldChange(idx, "assistant", e.target.value)}
-                            placeholder="副手"
-                            className={cn(
-                              "h-8 text-xs rounded-full bg-background border-none px-3",
-                              item.assistant !== item.originalAssistant && "ring-1 ring-emerald-500/60",
-                            )}
-                          />
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
               })
@@ -511,26 +616,41 @@ export function SmartRotationWizardModal({
 
         {/* ── Footer ── */}
         <div className="border-t border-foreground/[0.08]" />
-        <div className="px-6 py-3.5 flex items-center justify-end gap-2">
-          <TonalPillButton
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-            disabled={isSubmitting}
+        <div className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <label
+            htmlFor="rotation-sync-plans"
+            className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none"
           >
-            取消
-          </TonalPillButton>
-          <TonalPillButton
-            data-testid="rotation-generate"
-            variant="primary"
-            size="sm"
-            onClick={handleGenerate}
-            disabled={isSubmitting || checkedCount === 0}
-            className="px-5"
-          >
-            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isSubmitting ? "生成中..." : "生成"}</span>
-          </TonalPillButton>
+            <Checkbox
+              id="rotation-sync-plans"
+              data-testid="rotation-sync-plans"
+              checked={syncToPlans}
+              onCheckedChange={(checked) => setSyncToPlans(checked === true)}
+              className="rounded-md data-[state=checked]:bg-tonal-primary data-[state=checked]:border-tonal-primary"
+            />
+            <span>同步更新地點與關主至教案庫</span>
+          </label>
+          <div className="flex items-center gap-2 ml-auto">
+            <TonalPillButton
+              variant="ghost"
+              size="sm"
+              onClick={onClose}
+              disabled={isSubmitting}
+            >
+              取消
+            </TonalPillButton>
+            <TonalPillButton
+              data-testid="rotation-generate"
+              variant="primary"
+              size="sm"
+              onClick={handleGenerate}
+              disabled={isSubmitting || checkedCount === 0}
+              className="px-5"
+            >
+              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isSubmitting ? "生成中..." : "生成"}</span>
+            </TonalPillButton>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

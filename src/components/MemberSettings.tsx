@@ -25,6 +25,16 @@ import { updateAccount } from "@/lib/update-account";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { MemberPasswordSettings } from "@/components/MemberPasswordSettings";
 import { usePlans } from "@/hooks/use-plans";
 import { useToast } from "@/hooks/use-toast";
@@ -71,6 +81,10 @@ export function MemberSettings() {
   const [memberFilter, setMemberFilter] = useState<MemberFilter>("all");
   const [pendingUid, setPendingUid] = useState<string | null>(null);
   const [confirmDisableUid, setConfirmDisableUid] = useState<string | null>(null);
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    row: Member;
+    nextRole: "crew" | "admin";
+  } | null>(null);
   const [adminError, setAdminError] = useState<string | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
 
@@ -537,7 +551,7 @@ export function MemberSettings() {
             <h3 className="text-sm font-semibold text-foreground">升級管理員權限</h3>
           </div>
           <p className="text-xs text-muted-foreground">
-            輸入幹部通行碼後，帳號將即時升級為管理員權限。
+            輸入幹部通行碼後，帳號將即時升級為管理員權限。請向總召或行政幹部取得幹部通行碼。
           </p>
           <div className="flex flex-wrap items-end gap-2">
             <label className="block min-w-0 flex-1 space-y-1.5 text-sm font-medium sm:max-w-sm">
@@ -712,7 +726,11 @@ export function MemberSettings() {
                       aria-label={row.nickname + "的權限"}
                       value={row.role}
                       disabled={isRowBusy || isSelf}
-                      onChange={(e) => void manageMember(row, { role: e.target.value })}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as "crew" | "admin";
+                        if (nextRole === row.role) return;
+                        setPendingRoleChange({ row, nextRole });
+                      }}
                     >
                       <option value="crew">隊輔</option>
                       <option value="admin">管理員</option>
@@ -777,6 +795,45 @@ export function MemberSettings() {
           )}
         </section>
       )}
+
+      <AlertDialog
+        open={Boolean(pendingRoleChange)}
+        onOpenChange={(open) => {
+          if (!open) setPendingRoleChange(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>確認變更成員權限？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingRoleChange
+                ? `確定要將「${pendingRoleChange.row.nickname}」的權限從${
+                    pendingRoleChange.row.role === "admin" ? "管理員" : "隊輔"
+                  }變更為${pendingRoleChange.nextRole === "admin" ? "管理員" : "隊輔"}嗎？${
+                    pendingRoleChange.nextRole === "admin"
+                      ? "變更後該成員將擁有管理員權限。"
+                      : "變更後該成員將不再擁有管理員權限。"
+                  }`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setPendingRoleChange(null)}>
+              取消
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!pendingRoleChange) return;
+                const target = pendingRoleChange;
+                setPendingRoleChange(null);
+                void manageMember(target.row, { role: target.nextRole });
+              }}
+            >
+              確定變更
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

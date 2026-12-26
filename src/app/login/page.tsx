@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { AccountLogin } from "@/components/AccountLogin";
 import { LogoMark } from "@/components/LogoMark";
 import { Facebook, Instagram } from "lucide-react";
@@ -61,8 +61,18 @@ const GhibliFilter = () => (
 );
 
 export default function LoginPage() {
+ const prefersReducedMotion = useReducedMotion();
+ const [isDesktop, setIsDesktop] = useState(false);
  const [imagePool, setImagePool] = useState<string[]>(FALLBACK_IMAGES);
  const [tiles, setTiles] = useState<string[]>(() => Array.from({ length: TILE_COUNT }, (_, i) => FALLBACK_IMAGES[i % FALLBACK_IMAGES.length]));
+
+ useEffect(() => {
+  const mq = window.matchMedia("(min-width: 768px)");
+  const update = () => setIsDesktop(mq.matches);
+  update();
+  mq.addEventListener("change", update);
+  return () => mq.removeEventListener("change", update);
+ }, []);
 
 
  useEffect(() => {
@@ -97,6 +107,7 @@ export default function LoginPage() {
  }, []);
 
  useEffect(() => {
+ if (prefersReducedMotion) return;
  const timer = setInterval(() => {
  setTiles((prev) => {
  const next = [...prev];
@@ -104,14 +115,14 @@ export default function LoginPage() {
  next[slot] = pickRandom(imagePool, prev[slot]);
  return next;
  });
- }, 2400);
+ }, isDesktop ? 2400 : 5000);
 
  return () => clearInterval(timer);
- }, [imagePool]);
+ }, [imagePool, isDesktop, prefersReducedMotion]);
 
  return (
  <div className="relative min-h-screen w-full overflow-hidden bg-slate-900 font-sans">
- <GhibliFilter />
+ {isDesktop && <GhibliFilter />}
 
  <div className="absolute inset-0 grid grid-cols-2 grid-rows-6 sm:grid-cols-3 sm:grid-rows-4 md:grid-cols-4 md:grid-rows-3">
  {tiles.map((src, index) => (
@@ -129,16 +140,18 @@ export default function LoginPage() {
  aria-label="change background image"
  >
  <AnimatePresence mode="sync" initial={false}>
- <motion.div
+ <m.div
  key={src}
- initial={{ opacity: 0 }}
+ initial={prefersReducedMotion ? false : { opacity: 0 }}
  animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- transition={{ duration: 1.1, ease: "easeInOut" }}
- className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
+ exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+ transition={{ duration: prefersReducedMotion ? 0 : isDesktop ? 1.1 : 0.4, ease: "easeInOut" }}
+ className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105 motion-reduce:transition-none"
  style={{
  backgroundImage: `url(${src})`,
- filter: "url(#ghibli) contrast(1.14) saturate(1.30) brightness(1.05) hue-rotate(-4deg)",
+ filter: isDesktop
+  ? "url(#ghibli) contrast(1.14) saturate(1.30) brightness(1.05) hue-rotate(-4deg)"
+  : "contrast(1.08) saturate(1.18) brightness(1.02)",
  }}
  />
  </AnimatePresence>
@@ -147,14 +160,14 @@ export default function LoginPage() {
  ))}
  </div>
 
- <div className="absolute inset-0 bg-gradient-to-tr from-[#f7d87a]/20 via-transparent to-[#86d0ff]/18 mix-blend-soft-light pointer-events-none" />
- <div className="absolute inset-0 bg-gradient-to-br from-[#fff5d4]/14 to-transparent mix-blend-overlay pointer-events-none" />
- <div className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px] pointer-events-none" />
+ <div className="absolute inset-0 bg-gradient-to-tr from-[#f7d87a]/20 via-transparent to-[#86d0ff]/[0.18] mix-blend-soft-light pointer-events-none" />
+ <div className="absolute inset-0 bg-gradient-to-br from-[#fff5d4]/[0.14] to-transparent mix-blend-overlay pointer-events-none" />
+ <div className="absolute inset-0 bg-slate-900/50 md:backdrop-blur-[2px] pointer-events-none" />
 
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
+      <m.div 
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, ease: [0.23, 1, 0.32, 1] }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.26, ease: [0.22, 1, 0.36, 1] }}
         data-testid="login-card"
         className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-5"
       >
@@ -170,7 +183,7 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <div className="w-full rounded-[28px] border border-white/35 dark:border-white/10 bg-[#FAF8F5]/95 dark:bg-[#161B1E]/95 backdrop-blur-xl px-5 pb-4 pt-5 text-card-foreground shadow-2xl sm:px-6 sm:pb-5 sm:pt-6">
+        <div className="w-full rounded-[28px] border border-foreground/[0.08] dark:border-white/10 bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.96] backdrop-blur-xl px-5 pb-4 pt-5 text-card-foreground shadow-2xl sm:px-6 sm:pb-5 sm:pt-6">
           <AccountLogin />
         </div>
 
@@ -179,7 +192,7 @@ export default function LoginPage() {
             href="https://lihi2.cc/3yxOC"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 px-3 py-2 text-xs font-medium text-white transition-colors"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-black/35 hover:bg-black/45 backdrop-blur-md border border-white/25 px-3 py-2 text-xs font-medium text-white transition-colors sm:min-h-9"
           >
             <Facebook className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className="truncate">Facebook</span>
@@ -188,13 +201,13 @@ export default function LoginPage() {
             href="https://www.instagram.com/taipeitech_cd?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw=="
             target="_blank"
             rel="noopener noreferrer"
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 px-3 py-2 text-xs font-medium text-white transition-colors"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-black/35 hover:bg-black/45 backdrop-blur-md border border-white/25 px-3 py-2 text-xs font-medium text-white transition-colors sm:min-h-9"
           >
             <Instagram className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className="truncate">Instagram</span>
           </a>
         </div>
-      </motion.div>
+      </m.div>
  </div>
  );
 }

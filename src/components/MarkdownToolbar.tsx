@@ -339,9 +339,17 @@ export function MarkdownToolbar({ mobile = false, onShowShortcuts, leading, view
         </button>,
         <>
           <form
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (editor && setFontSize(editor, Number(sizeInput))) setOpen(null);
+              if (!editor || !sizeInput.trim()) return;
+              const parsed = Number(sizeInput);
+              if (!Number.isFinite(parsed)) return;
+              const clamped = Math.min(120, Math.max(8, Math.round(parsed)));
+              if (setFontSize(editor, clamped)) {
+                setSizeInput(String(clamped));
+                setOpen(null);
+              }
             }}
             className="p-1"
           >

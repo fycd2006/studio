@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { mergeCellRight } from "../extensions";
+import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { cn } from "@/lib/utils";
 
 interface MobileTableSheetProps {
@@ -24,10 +25,11 @@ interface MobileTableSheetProps {
 }
 
 const tileBtn =
-  "flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-stone-200/80 bg-white px-3 text-xs font-medium text-foreground transition-colors active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-[#0B1012]";
+  "flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-stone-200/80 bg-card px-3 text-xs font-medium text-foreground transition-colors active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-background";
 
 export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const { keyboardOffset, height: viewportHeight } = useVisualViewport();
 
   useEffect(() => {
     if (!open) setConfirmDelete(false);
@@ -57,8 +59,12 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
       data-testid="mobile-table-sheet"
       aria-label="表格操作面板"
       onPointerDown={(e) => e.preventDefault()}
-      style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
-      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[62dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-[#F4F1EC] text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:bg-[#14191C] dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
+      style={{
+        bottom: `${keyboardOffset}px`,
+        maxHeight: keyboardOffset > 10 && viewportHeight > 0 ? `${Math.round(viewportHeight * 0.68)}px` : undefined,
+        paddingBottom: keyboardOffset > 10 ? "8px" : "max(1rem, env(safe-area-inset-bottom))",
+      }}
+      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[62dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
     >
       <div className="shrink-0 px-4 pb-2 pt-2.5">
         <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-400/50 dark:bg-white/25" />

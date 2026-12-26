@@ -56,7 +56,7 @@ function FormatAIcon({ className }: { className?: string }) {
 }
 
 const btnBase =
-  "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-stone-700 transition-colors active:scale-95 disabled:opacity-35 dark:text-stone-200";
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-700 transition-colors active:scale-95 disabled:opacity-35 dark:text-stone-200";
 const btnActive = "bg-orange-500/15 text-orange-700 dark:bg-amber-400/20 dark:text-amber-300";
 
 export function MobileFormatBar({
@@ -140,6 +140,8 @@ export function MobileFormatBar({
     <div
       data-editor-format-control=""
       data-testid="mobile-format-bar"
+      inert={!visible || undefined}
+      aria-hidden={!visible || undefined}
       onPointerDown={preventFocusLoss}
       style={{
         bottom: `${keyboardOffset}px`,
@@ -150,7 +152,16 @@ export function MobileFormatBar({
         visible ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-full opacity-0 pointer-events-none",
       )}
     >
-      <div className="flex min-h-[46px] w-full items-center pl-1.5 pr-2">
+      {disabled && (
+        <p
+          role="status"
+          data-testid="mobile-format-bar-hint"
+          className="px-3 pb-0.5 text-center text-xs text-amber-700 dark:text-amber-300"
+        >
+          先點選文字欄位即可套用格式
+        </p>
+      )}
+      <div className="flex min-h-[48px] w-full items-center pl-1.5 pr-2">
         <div className="relative min-w-0 flex-1">
           {showAlignPicker ? (
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pr-2">
@@ -201,7 +212,7 @@ export function MobileFormatBar({
                     data-opens-sheet="true"
                     onClick={onOpenTable}
                     aria-label="表格操作"
-                    className="mr-1 inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-orange-500/15 px-3 text-xs font-semibold text-orange-700 transition-transform active:scale-95 dark:bg-amber-400/20 dark:text-amber-300"
+                    className="mr-1 inline-flex h-11 shrink-0 items-center gap-1 rounded-full bg-orange-500/15 px-3 text-xs font-semibold text-orange-700 transition-transform active:scale-95 dark:bg-amber-400/20 dark:text-amber-300"
                   >
                     <Table2 className="h-3.5 w-3.5" />
                     <span>表格</span>
@@ -372,7 +383,7 @@ export function MobileFormatBar({
             aria-label="開啟格式面板"
             aria-pressed={isFormatOpen}
             className={cn(
-              "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] active:scale-95",
+              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] active:scale-95",
               isFormatOpen
                 ? "bg-orange-600 text-white shadow-sm dark:bg-amber-400 dark:text-[#0B1012]"
                 : "text-stone-800 hover:bg-stone-200/70 dark:text-stone-100 dark:hover:bg-white/10",

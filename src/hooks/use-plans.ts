@@ -36,8 +36,10 @@ interface PlansContextType {
   activePlanId: string | null;
   setActivePlanId: (id: string | null) => void;
   updatePlan: (id: string, updates: Partial<LessonPlan>) => Promise<boolean>;
-  deletePlan: (id: string) => void;
-  addPlan: (categoryOrSlug: PlanCategory | string) => string | undefined;
+  /** 雲端確認刪除才是 true；離線或失敗是 false。 */
+  deletePlan: (id: string) => Promise<boolean>;
+  /** 雲端確認建立才是 true；離線或失敗是 false。 */
+  addPlan: (categoryOrSlug: PlanCategory | string) => Promise<boolean>;
   reorderPlans: (category: PlanCategory, startIndex: number, endIndex: number) => void;
   addTable: AddTable;
   updateTable: (id: string, u: Partial<RotationTableData>) => void;
@@ -64,7 +66,7 @@ interface PlansContextType {
 export const PlansContext = createContext<PlansContextType | undefined>(undefined);
 
 type PlanNavigation = Pick<PlansContextType,
-  'isLoading' | 'camps' | 'activeCampId' | 'activePlanId' | 'groups' | 'addPlan'>;
+  'isLoading' | 'camps' | 'defaultCampId' | 'activeCampId' | 'setActiveCampId' | 'activePlanId' | 'groups' | 'addPlan'>;
 export const PlanNavigationContext = createContext<PlanNavigation | undefined>(undefined);
 
 export function usePlanNavigation() {

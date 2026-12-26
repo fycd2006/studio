@@ -36,7 +36,11 @@ function registerPresence(ref: DocumentReference, key: string, uid: string, name
   };
 }
 
-export function usePresence(planId: string | null) {
+interface UsePresenceOptions {
+  onLockDisplaced?: (fieldName: string, displacedByName: string) => void;
+}
+
+export function usePresence(planId: string | null, options?: UsePresenceOptions) {
   const { user: firebaseUser } = useUser();
   const { member, memberNicknames } = useAccount();
   const user = member ? firebaseUser : null;
@@ -44,6 +48,12 @@ export function usePresence(planId: string | null) {
   const db = useFirestore();
   const [presenceData, setPresenceData] = useState<PresenceData>({});
   const [viewers, setActiveViewers] = useState<FieldPresence[]>([]);
+  const presenceDataRef = useRef<PresenceData>({});
+  const memberNicknamesRef = useRef(memberNicknames);
+  const onLockDisplacedRef = useRef(options?.onLockDisplaced);
+  memberNicknamesRef.current = memberNicknames;
+  onLockDisplacedRef.current = options?.onLockDisplaced;
+
   const activeViewers = useMemo(() => viewers.map(viewer => ({
     ...viewer,
     name: resolveMemberNickname(memberNicknames, viewer.uid, viewer.name, "營隊成員"),
@@ -61,12 +71,13 @@ export function usePresence(planId: string | null) {
     };
   }, [planId]);
   
-  // Track fields locked by THIS user defensively so we can unlock them on unmount
+  // Track fields locked by THIS user defensively so we can unlock them on unmount and renew via heartbeat
   const lockedFieldsRef = useRef(new Map<string, () => void>());
   const lockTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
   useEffect(() => {
     if (!db || !planId || !user) {
+      presenceDataRef.current = {};
       setPresenceData({});
       setActiveViewers([]);
       return;
@@ -98,6 +109,21 @@ export function usePresence(planId: string | null) {
             }
           }
         }
+        // Detect if another user displaced any field lock currently held by this user
+        for (const heldField of Array.from(locks.keys())) {
+          const remote = activeData[heldField];
+          if (remote && remote.uid !== user.uid) {
+            locks.delete(heldField);
+            const resolvedName = resolveMemberNickname(
+              memberNicknamesRef.current,
+              remote.uid,
+              remote.name,
+              "營隊成員"
+            );
+            onLockDisplacedRef.current?.(heldField, resolvedName);
+          }
+        }
+        presenceDataRef.current = activeData;
         // Viewer heartbeats alone do not change field locks or the displayed roster.
         setPresenceData(prev => Object.keys(prev).length === Object.keys(activeData).length &&
           Object.entries(activeData).every(([key, entry]) =>
@@ -107,6 +133,7 @@ export function usePresence(planId: string | null) {
           viewersList.every((entry, i) => prev[i].uid === entry.uid && prev[i].name === entry.name)
           ? prev : viewersList);
       } else {
+        presenceDataRef.current = {};
         setPresenceData({});
         setActiveViewers([]);
       }
@@ -122,7 +149,7 @@ export function usePresence(planId: string | null) {
     };
   }, [db, planId, user]);
 
-  // Handle active viewer registration & heartbeat (every 30 seconds)
+  // Handle active viewer registration & field-lock heartbeat renewal (every 30 seconds, well before 2-min TTL)
   useEffect(() => {
     if (!db || !user || !planId || !nickname) return;
 
@@ -131,6 +158,13 @@ export function usePresence(planId: string | null) {
     let releaseViewer: (() => void) | undefined;
     const registerViewer = () => {
       releaseViewer = registerPresence(docRef, 'viewer_' + user.uid, user.uid, nickname);
+    };
+    const renewHeldLocks = () => {
+      for (const fieldName of Array.from(lockedFieldsRef.current.keys())) {
+        const current = presenceDataRef.current[fieldName];
+        if (current && current.uid !== user.uid) continue;
+        lockedFieldsRef.current.set(fieldName, registerPresence(docRef, fieldName, user.uid, nickname));
+      }
     };
 
     const isVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
@@ -141,11 +175,13 @@ export function usePresence(planId: string | null) {
     const interval = setInterval(() => {
       if (isVisible()) {
         registerViewer();
+        renewHeldLocks();
       }
     }, 30000);
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         registerViewer();
+        renewHeldLocks();
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);

@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ComponentType, type MouseEvent, type PointerEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown } from "lucide-react";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTimer } from "@/lib/timer-context";
 import { useAuth } from "@/lib/auth-context";
@@ -60,6 +60,7 @@ export function MobileFloatingDock({
   const { toast } = useToast();
   const pathname = usePathname();
   const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
 
   const isAdmin = role === "admin";
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -269,13 +270,13 @@ export function MobileFloatingDock({
           {/* Seamless Upper Mini Timer Remote Drawer (Zero box-in-box) */}
           <AnimatePresence initial={false}>
             {isDrawerOpen && (
-              <motion.div
+              <m.div
                 key="mini-timer-drawer"
                 data-testid="mobile-dock-drawer"
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                 className="overflow-hidden"
               >
                 <div className="px-4 pt-2.5 pb-3.5">
@@ -283,8 +284,13 @@ export function MobileFloatingDock({
                     type="button"
                     aria-label={language === "en" ? "Collapse mini timer controls" : "收合迷你遙控"}
                     onClick={() => setIsDrawerOpen(false)}
-                    className="mx-auto mb-2.5 block h-1 w-8 rounded-full bg-[#1F1915]/[0.14] dark:bg-white/20"
-                  />
+                    className="mx-auto -mt-1 mb-1 flex min-h-11 min-w-16 cursor-pointer items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/60"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="block h-1 w-10 rounded-full bg-[#1F1915]/[0.20] dark:bg-white/25"
+                    />
+                  </button>
 
                   <div className="mb-2.5 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -318,9 +324,9 @@ export function MobileFloatingDock({
                         type="button"
                         aria-label={language === "en" ? "Collapse mini timer controls" : "收合迷你遙控"}
                         onClick={() => setIsDrawerOpen(false)}
-                        className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[#1F1915]/[0.045] text-[#574D45] transition-colors active:scale-95 dark:bg-white/[0.08] dark:text-[#A3AEB5]"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1F1915]/[0.045] text-[#574D45] transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/60 dark:bg-white/[0.08] dark:text-[#A3AEB5]"
                       >
-                        <ChevronDown className="h-[15px] w-[15px]" strokeWidth={2} />
+                        <ChevronDown className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -431,9 +437,38 @@ export function MobileFloatingDock({
 
                 {/* Hairline Gradient Separator */}
                 <div className="mx-[18px] h-[0.5px] bg-gradient-to-r from-transparent via-[#1F1915]/[0.08] to-transparent dark:via-white/[0.12]" />
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
+
+          {/* Dedicated Discoverable Pull Handle Strip (zero collision with Timer tab link) */}
+          {showCountdownInTab && !isDrawerOpen && (
+            <button
+              type="button"
+              data-testid="mobile-dock-timer-pull"
+              aria-label={language === "en" ? "Expand mini timer controls" : "展開迷你計時遙控"}
+              aria-expanded={false}
+              onClick={() => setIsDrawerOpen(true)}
+              className={cn(
+                "flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 border-b border-[#1F1915]/[0.06] px-4 text-xs font-semibold transition-colors active:bg-[#1F1915]/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#F97316]/60 dark:border-white/[0.08] dark:active:bg-white/[0.06]",
+                isAlertTone
+                  ? "text-red-700 dark:text-red-300"
+                  : "text-[#C2410C] dark:text-[#FB923C]"
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-[3px] w-7 rounded-full opacity-60",
+                  isAlertTone ? "bg-red-600 dark:bg-red-400" : "bg-[#C2410C] dark:bg-[#FB923C]"
+                )}
+              />
+              <span className="tabular-nums">
+                {language === "en" ? `Timer controls · ${formattedRemaining}` : `計時遙控 · ${formattedRemaining}`}
+              </span>
+              <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          )}
 
           {/* Lower 5-Tab Navigation Row */}
           <nav
@@ -448,27 +483,6 @@ export function MobileFloatingDock({
 
               return (
                 <div key={item.key} className="relative flex min-w-0">
-                  {timerLiveVisual && !isDrawerOpen && (
-                    <button
-                      type="button"
-                      data-testid="mobile-dock-timer-pull"
-                      aria-label={language === "en" ? "Expand mini timer controls" : "展開迷你計時遙控"}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setIsDrawerOpen(true);
-                      }}
-                      className="absolute top-0 left-1/2 z-20 flex h-3.5 w-9 -translate-x-1/2 items-center justify-center"
-                    >
-                      <span
-                        className={cn(
-                          "h-[2px] w-3.5 rounded-full opacity-50 transition-opacity",
-                          isAlertTone ? "bg-red-600 dark:bg-red-400" : "bg-[#C2410C] dark:bg-[#FB923C]"
-                        )}
-                      />
-                    </button>
-                  )}
-
                   <Link
                     href={item.href}
                     prefetch={true}
@@ -491,7 +505,7 @@ export function MobileFloatingDock({
                     onPointerCancel={isTimerTab ? clearLongPress : undefined}
                     onPointerLeave={isTimerTab ? clearLongPress : undefined}
                     className={cn(
-                      "relative flex h-[54px] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-[24px] pb-[3px] select-none transition-transform duration-150 active:scale-[0.93] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/60",
+                      "relative flex h-[54px] w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-[24px] pb-[3px] select-none transition-transform duration-150 active:scale-[0.93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]/60",
                       timerLiveVisual
                         ? isAlertTone
                           ? "text-red-700 dark:text-red-300"
@@ -581,10 +595,10 @@ export function MobileFloatingDock({
 
                     {/* Minimal Active Ember Bar */}
                     {active && !timerLiveVisual && (
-                      <motion.span
+                      <m.span
                         layoutId="mobile-dock-active-bar"
                         className="absolute bottom-1 left-1/2 z-10 h-[2px] w-3.5 -translate-x-1/2 rounded-full bg-[#EA580C] dark:bg-[#F97316] dark:shadow-[0_0_8px_rgba(249,115,22,0.65)]"
-                        transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                        transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 36 }}
                       />
                     )}
                   </Link>

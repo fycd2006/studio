@@ -13,7 +13,7 @@
     --card-foreground: 20 20% 12%;
     --popover: 0 0% 100%;
     --popover-foreground: 20 20% 12%;
-    --primary: 24 95% 53%;
+    --primary: 17 88% 40%; /* 白字 5.31:1 */
     --primary-foreground: 0 0% 100%;
     --secondary: 35 25% 94%;
     --secondary-foreground: 24 80% 35%;
@@ -36,21 +36,21 @@
     --tonal-on-ok-soft: 163 88% 20%;
     --accent: 32 95% 55%;
     --accent-foreground: 20 20% 12%;
-    --destructive: 0 84% 60%;
+    --destructive: 0 72% 46%; /* 白字 5.60:1 */
     --destructive-foreground: 0 0% 100%;
-    --border: 35 15% 88%;
-    --input: 35 15% 88%;
-    --ring: 24 95% 53%;
+    --border: 35 15% 82%;
+    --input: 30 12% 52%; /* WCAG 1.4.11: 3.29:1 vs bg, 3.60:1 vs card, 3.03:1 vs muted */
+    --ring: 17 88% 40%;
     --radius: 8px;
 
     --sidebar-background: 37 30% 95.5%;
     --sidebar-foreground: 20 20% 12%;
-    --sidebar-primary: 24 95% 53%;
+    --sidebar-primary: 17 88% 40%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 35 25% 94%;
     --sidebar-accent-foreground: 24 80% 35%;
     --sidebar-border: 35 15% 88%;
-    --sidebar-ring: 24 95% 53%;
+    --sidebar-ring: 17 88% 40%;
 
     --bar-theme: 37 30% 95.5%;
     --bar-theme-border: 35 15% 88%;
@@ -66,11 +66,11 @@
     --card-foreground: 0 0% 100%;
     --popover: 206 11% 12.5%; /* #1C2023 */
     --popover-foreground: 0 0% 100%;
-    --primary: 24 100% 55%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 22 100% 77%; /* #FFB58A，配深褐字 9.03:1 */
+    --primary-foreground: 21 100% 13%; /* #421700 */
     --secondary: 206 11% 12.5%;
     --secondary-foreground: 206 5% 58%; /* #8E9498 */
-    --muted: 206 6% 37%; /* #5A6065 */
+    --muted: 202 14% 15%; /* muted-foreground 5.90:1 */
     --muted-foreground: 206 10% 64%;
     --fg-secondary: 206 12% 74%;
     --hairline-border: rgba(255, 255, 255, 0.1);
@@ -88,21 +88,21 @@
     --tonal-ok-soft: 162 71% 14%;
     --tonal-on-ok-soft: 152 76% 80%;
     --accent: 24 100% 55%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 70% 55%;
+    --accent-foreground: 21 100% 13%; /* 5.77:1 */
+    --destructive: 0 62% 50%; /* 白字 5.10:1 */
     --destructive-foreground: 0 0% 100%;
-    --border: 206 11% 14%;
-    --input: 206 11% 14%;
-    --ring: 24 100% 55%;
+    --border: 206 11% 20%;
+    --input: 204 10% 44%; /* WCAG 1.4.11: 3.87:1 vs bg, 3.62:1 vs card, 3.05:1 vs muted */
+    --ring: 22 100% 77%;
 
     --sidebar-background: 200 11% 9.2%;
     --sidebar-foreground: 0 0% 100%;
-    --sidebar-primary: 24 100% 55%;
-    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-primary: 22 100% 77%;
+    --sidebar-primary-foreground: 21 100% 13%;
     --sidebar-accent: 206 11% 12.5%;
     --sidebar-accent-foreground: 0 0% 100%;
     --sidebar-border: 206 11% 14%;
-    --sidebar-ring: 24 100% 55%;
+    --sidebar-ring: 22 100% 77%;
 
     --bar-theme: 197 24% 5.9%;
     --bar-theme-border: 206 11% 14%;
@@ -113,7 +113,7 @@
   }
   html {
     font-size: 16px;
-    background-color: #0B1012;
+    background-color: hsl(var(--background));
   }
   body {
     @apply bg-background text-foreground font-body antialiased text-base;
@@ -137,6 +137,11 @@
   p, li {
     @apply leading-relaxed text-stone-800 dark:text-slate-200;
   }
+}
+
+/* 深色模式的 --destructive 是給白字當底色的，直接當文字色會不夠亮，改用淡紅 */
+.dark .text-destructive {
+  color: hsl(var(--tonal-alert));
 }
 
 /* Inside contentEditable, always inherit parent color to avoid theme conflicts */
@@ -389,15 +394,36 @@
 /* ═══════════════════════════════════════════════
    Reduced Motion
    ═══════════════════════════════════════════════ */
+@keyframes reduced-indicator-fade {
+  50% { opacity: 0.45; }
+}
+
+@keyframes finish-alert-flash {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.timer-finished-alert {
+  animation: finish-alert-flash 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .timer-finished-alert {
+    animation: none !important;
+  }
   .animate-float,
   .theme-toggle-spin,
   .animate-marquee,
   .dark .glow-card:hover,
   .animate-pulse,
   .animate-bounce,
-  .animate-ping {
+  .animate-ping,
+  .animate-in,
+  .animate-out {
     animation: none !important;
+  }
+  .animate-spin {
+    animation: reduced-indicator-fade 2s ease-in-out infinite !important;
   }
   .btn-tactile:hover,
   .btn-tactile:active {
@@ -419,8 +445,24 @@
   @page {
     margin: 1cm;
   }
-  aside, button, [role="tablist"], header button, .toaster, .no-print, [data-sidebar="trigger"] {
+  /* 只藏操作用的介面。不要整批藏 button：教案名稱、勾選格、闖關對戰格都是 button，
+     藏掉就印出一張空表。新的工具列或按鈕不想印出來，就加 no-print。
+     .fixed 是浮在畫面上的導覽列、懸浮鈕和橫幅。 */
+  .no-print,
+  aside,
+  nav,
+  .fixed:not([role="dialog"]),
+  [role="tablist"],
+  [role="menu"],
+  button[aria-haspopup="menu"]:not(.print-keep),
+  .toaster,
+  [data-sidebar="trigger"] {
     display: none !important;
+  }
+  /* 有沒有勾靠底色分辨，瀏覽器預設不印底色 */
+  [role="checkbox"] {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   main {
     padding: 0 !important;
@@ -626,7 +668,7 @@
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
-  color: hsl(var(--muted-foreground) / 0.45);
+  color: hsl(var(--muted-foreground));
   pointer-events: none;
   height: 0;
 }
@@ -705,6 +747,23 @@
   width: 1rem;
   height: 1rem;
   cursor: pointer;
+}
+@media (max-width: 767px) {
+  .tiptap ul[data-type="taskList"] li {
+    align-items: center;
+  }
+  .tiptap ul[data-type="taskList"] li > label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-top: 0;
+  }
+  .tiptap ul[data-type="taskList"] li > label input[type="checkbox"] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
 }
 .tiptap ul[data-type="taskList"] li > div {
   flex: 1 1 auto;
@@ -846,4 +905,21 @@ html[data-splash="leaving"] [data-splash-target] {
 }
 html[data-splash="done"] [data-splash-target] {
   transition: opacity 0.08s;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-splash="leaving"] .app-splash.ll-page {
+    transition: background-color 0.15s ease-out;
+  }
+  html[data-splash="leaving"] .app-splash .ll-name,
+  html[data-splash="leaving"] .app-splash .ll-slow {
+    transition: none;
+  }
+  html[data-splash="leaving"] .app-splash-logo {
+    transform: none !important;
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+  }
+  html[data-splash="done"] [data-splash-target] {
+    transition: none;
+  }
 }

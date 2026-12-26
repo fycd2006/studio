@@ -1,206 +1,52 @@
-# Design System Master File
+# Design System Master File — NTUT Chong De Camp
 
-> **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.
-> If that file exists, its rules **override** this Master file.
-> If not, strictly follow the rules below.
+> 已於 2026-12-26 同步至線上實作系統 **Fluid Glass + M3E Warm Tonal**（完整 Design Tokens、斷點與動效選型請見根目錄 [DESIGN.md](../../DESIGN.md)；程式碼真實來源：`src/app/globals.css`、`tailwind.config.ts`、`src/components/ui/studio-primitives.tsx`）。
 
 ---
 
-**Project:** Chong De Camp
-**Generated:** 2026-03-23 16:51:58
-**Category:** Luxury/Premium Brand
+## 1. Color Palette & Verified WCAG 2.1 AA Contrast
+
+| Token | Light Mode | Dark Mode | Contrast / Role |
+| :--- | :--- | :--- | :--- |
+| `--background` | `#F6F2EB` (`37 30% 95.5%`) | `#0B1012` (`197 24% 5.9%`) | 頁面主背景 |
+| `--card` | `#FFFFFF` | `#15181A` | 卡片／工作紙背景 |
+| `--primary` / `--primary-foreground` | `#C03F0C` / `#FFFFFF` | `#FFB58A` / `#421700` | 主按鈕與強調色（淺 **5.31:1**／深 **8.99:1**） |
+| `--accent` / `--accent-foreground` | `#F9941F` / `#251D18` | `#FF751A` / `#421700` | 互動懸停與強調（淺 **7.34:1**／深 **5.76:1**） |
+| `--muted` / `--muted-foreground` | `#EEEBE8` / `#6B5F57` | `#21282C` / `#9AA4AC` | 次要背景與說明文字（淺 **5.21:1**／深 **5.94:1**） |
+| `--destructive` / `--destructive-foreground` | `#CA2121` / `#FFFFFF` | `#CF3030` / `#FFFFFF` | 危險動作（淺 **5.61:1**／深 **5.10:1**；深色 `.text-destructive` 對應 `--tonal-alert`） |
+| `--input` | `#938576` | `#65727B` | 輸入框／互動元件邊框（**>= 3.03:1**，符合 1.4.11） |
+| `--border` | `35 15% 82%` | `206 11% 20%` | 裝飾性分隔線 |
+
+- **Tailwind v3 規則**：不可使用非標準透明度（如 `/98`、`/12`、`/14`、`/18`）；需使用任意值語法（如 `/[0.98]`、`/[0.12]`）或預設色階。
 
 ---
 
-## Global Rules
+## 2. Typography
 
-### Color Palette
-
-| Role | Hex | CSS Variable |
-|------|-----|--------------|
-| Primary | `#0F172A` | `--color-primary` |
-| Secondary | `#1E293B` | `--color-secondary` |
-| CTA/Accent | `#22C55E` | `--color-cta` |
-| Background | `#020617` | `--color-background` |
-| Text | `#F8FAFC` | `--color-text` |
-
-**Color Notes:** Dark bg + green positive indicators
-
-### Typography
-
-- **Heading Font:** Fira Code
-- **Body Font:** Fira Sans
-- **Mood:** dashboard, data, analytics, code, technical, precise
-- **Google Fonts:** [Fira Code + Fira Sans](https://fonts.google.com/share?selection.family=Fira+Code:wght@400;500;600;700|Fira+Sans:wght@300;400;500;600;700)
-
-**CSS Import:**
-```css
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap');
-```
-
-### Spacing Variables
-
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--space-xs` | `4px` / `0.25rem` | Tight gaps |
-| `--space-sm` | `8px` / `0.5rem` | Icon gaps, inline spacing |
-| `--space-md` | `16px` / `1rem` | Standard padding |
-| `--space-lg` | `24px` / `1.5rem` | Section padding |
-| `--space-xl` | `32px` / `2rem` | Large gaps |
-| `--space-2xl` | `48px` / `3rem` | Section margins |
-| `--space-3xl` | `64px` / `4rem` | Hero padding |
-
-### Shadow Depths
-
-| Level | Value | Usage |
-|-------|-------|-------|
-| `--shadow-sm` | `0 1px 2px rgba(0,0,0,0.05)` | Subtle lift |
-| `--shadow-md` | `0 4px 6px rgba(0,0,0,0.1)` | Cards, buttons |
-| `--shadow-lg` | `0 10px 15px rgba(0,0,0,0.1)` | Modals, dropdowns |
-| `--shadow-xl` | `0 20px 25px rgba(0,0,0,0.15)` | Hero images, featured cards |
+- **Latin / Display**：`Space Grotesk`（標題與大數字）＋ `Inter`（介面內文），皆搭配系統繁中字型（`PingFang TC` / `Microsoft JhengHei`）以維持最佳 LCP。
+- **字級下限**：介面可讀標籤不得小於 `12px`（`text-xs`）。
+- **手機輸入框**：`input`／`textarea` 於 `< md` 使用 `text-base`（`16px`），避免 iOS Safari 聚焦自動放大。
+- **數字對齊**：倒數計時、輪次與統計數值一律加 `tabular-nums`。
 
 ---
 
-## Component Specs
+## 3. Interaction, Mobile Field Ergonomics & Accessibility
 
-### Buttons
-
-```css
-/* Primary Button */
-.btn-primary {
-  background: #22C55E;
-  color: white;
-  padding: 12px 24px;
-  border-radius: 8px;
-  font-weight: 600;
-  transition: all 200ms ease;
-  cursor: pointer;
-}
-
-.btn-primary:hover {
-  opacity: 0.9;
-  transform: translateY(-1px);
-}
-
-/* Secondary Button */
-.btn-secondary {
-  background: transparent;
-  color: #0F172A;
-  border: 2px solid #0F172A;
-  padding: 12px 24px;
-  border-radius: 8px;
-  font-weight: 600;
-  transition: all 200ms ease;
-  cursor: pointer;
-}
-```
-
-### Cards
-
-```css
-.card {
-  background: #020617;
-  border-radius: 10px;
-  padding: 24px;
-  box-shadow: var(--shadow-md);
-  transition: all 200ms ease;
-  cursor: pointer;
-}
-
-.card:hover {
-  box-shadow: var(--shadow-lg);
-  transform: translateY(-2px);
-}
-```
-
-### Inputs
-
-```css
-.input {
-  padding: 12px 16px;
-  border: 1px solid #E2E8F0;
-  border-radius: 8px;
-  font-size: 16px;
-  transition: border-color 200ms ease;
-}
-
-.input:focus {
-  border-color: #0F172A;
-  outline: none;
-  box-shadow: 0 0 0 3px #0F172A20;
-}
-```
-
-### Modals
-
-```css
-.modal-overlay {
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
-}
-
-.modal {
-  background: white;
-  border-radius: 10px;
-  padding: 32px;
-  box-shadow: var(--shadow-xl);
-  max-width: 500px;
-  width: 90%;
-}
-```
+- **觸控目標**：手機端按鈕與互動區以 `44×44px`（`min-h-11 min-w-11`）為基準（唯道具表緊湊列高上限由 E2E 規範守在 `40px`）。
+- **焦點與鍵盤**：禁止裸 `outline-none`；一律提供 `focus-visible:ring-2 focus-visible:ring-ring`。自訂彈窗統一採用 Radix `Dialog` / `AlertDialog`（`BottomSheet` 另內建 `inert` 與 focus trap）。
+- **動態與無障礙**：尊重 `prefers-reduced-motion: reduce`；停用裝飾性旋轉／滑動與非必要 `animate-pulse`。圖示統一使用 `lucide-react`（勿用 emoji 充當圖示）。
+- **列印規範**：`@media print` 僅隱藏 `.no-print` 與介面導覽，嚴禁直接隱藏裸 `button`。
 
 ---
 
-## Style Guidelines
+## 4. Official Terminology Glossary（全站正式用語對照表）
 
-**Style:** Liquid Glass
-
-**Keywords:** Flowing glass, morphing, smooth transitions, fluid effects, translucent, animated blur, iridescent, chromatic aberration
-
-**Best For:** Premium SaaS, high-end e-commerce, creative platforms, branding experiences, luxury portfolios
-
-**Key Effects:** Morphing elements (SVG/CSS), fluid animations (400-600ms curves), dynamic blur (backdrop-filter), color transitions
-
-### Page Pattern
-
-**Pattern Name:** Horizontal Scroll Journey
-
-- **Conversion Strategy:** Immersive product discovery. High engagement. Keep navigation visible.
-28,Bento Grid Showcase,bento,  grid,  features,  modular,  apple-style,  showcase", 1. Hero, 2. Bento Grid (Key Features), 3. Detail Cards, 4. Tech Specs, 5. CTA, Floating Action Button or Bottom of Grid, Card backgrounds: #F5F5F7 or Glass. Icons: Vibrant brand colors. Text: Dark., Hover card scale (1.02), video inside cards, tilt effect, staggered reveal, Scannable value props. High information density without clutter. Mobile stack.
-29,Interactive 3D Configurator,3d,  configurator,  customizer,  interactive,  product", 1. Hero (Configurator), 2. Feature Highlight (synced), 3. Price/Specs, 4. Purchase, Inside Configurator UI + Sticky Bottom Bar, Neutral studio background. Product: Realistic materials. UI: Minimal overlay., Real-time rendering, material swap animation, camera rotate/zoom, light reflection, Increases ownership feeling. 360 view reduces return rates. Direct add-to-cart.
-30,AI-Driven Dynamic Landing,ai,  dynamic,  personalized,  adaptive,  generative", 1. Prompt/Input Hero, 2. Generated Result Preview, 3. How it Works, 4. Value Prop, Input Field (Hero) + 'Try it' Buttons, Adaptive to user input. Dark mode for compute feel. Neon accents., Typing text effects, shimmering generation loaders, morphing layouts, Immediate value demonstration. 'Show, don't tell'. Low friction start.
-- **CTA Placement:** Floating Sticky CTA or End of Horizontal Track
-- **Section Order:** 1. Intro (Vertical), 2. The Journey (Horizontal Track), 3. Detail Reveal, 4. Vertical Footer
-
----
-
-## Anti-Patterns (Do NOT Use)
-
-- ❌ Cheap visuals
-- ❌ Fast animations
-
-### Additional Forbidden Patterns
-
-- ❌ **Emojis as icons** — Use SVG icons (Heroicons, Lucide, Simple Icons)
-- ❌ **Missing cursor:pointer** — All clickable elements must have cursor:pointer
-- ❌ **Layout-shifting hovers** — Avoid scale transforms that shift layout
-- ❌ **Low contrast text** — Maintain 4.5:1 minimum contrast ratio
-- ❌ **Instant state changes** — Always use transitions (150-300ms)
-- ❌ **Invisible focus states** — Focus states must be visible for a11y
-
----
-
-## Pre-Delivery Checklist
-
-Before delivering any UI code, verify:
-
-- [ ] No emojis used as icons (use SVG instead)
-- [ ] All icons from consistent icon set (Heroicons/Lucide)
-- [ ] `cursor-pointer` on all clickable elements
-- [ ] Hover states with smooth transitions (150-300ms)
-- [ ] Light mode: text contrast 4.5:1 minimum
-- [ ] Focus states visible for keyboard navigation
-- [ ] `prefers-reduced-motion` respected
-- [ ] Responsive: 375px, 768px, 1024px, 1440px
-- [ ] No content hidden behind fixed navbars
-- [ ] No horizontal scroll on mobile
+| 統一用語 | 避免混用 | 說明 |
+| :--- | :--- | :--- |
+| **營隊／專案** | 活動（專指營隊本身時） | 對外情境稱「營隊」；設定頁工作區切換與權限鎖定稱「專案」 |
+| **教案** | 文件／檔案（專指活動教案時） | 單份活動計畫文件 |
+| **關卡** | 站（僅保留既有「輪站」複合詞） | 跑關活動的單一遊戲關卡 |
+| **道具** | 物資／器材 | 教案與行政中心清點的物品 |
+| **管理員** | 幹部（除「幹部通行碼」既有詞外） | 具備編輯／後台管理權限的帳號角色（`admin`） |
+| **隊輔／關主** | 小隊輔 | 現場帶隊／顧關志工（`crew` 角色） |
+| **異動紀錄** | 版本紀錄（專指 `/history` 時） | `/history` 為全營隊近期異動；單份教案內才稱「版本紀錄」 |

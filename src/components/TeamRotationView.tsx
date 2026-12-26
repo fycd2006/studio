@@ -1,18 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Coffee, MapPin } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Coffee, MapPin, RotateCcw } from "lucide-react";
 import type { RotationTableData } from "@/types/plan";
 import { cn, stripHtml } from "@/lib/utils";
-import { rotationStop, teamKey } from "@/lib/rotation-itinerary";
-import { TonalCard } from "@/components/ui/studio-primitives";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { rotationStop, shortTeamLabel, teamKey } from "@/lib/rotation-itinerary";
+import { ResponsiveSheetDialog, TonalCard } from "@/components/ui/studio-primitives";
+import { triggerHaptic } from "@/lib/m3-motion";
 
 interface Choice {
   id: string;
@@ -41,9 +35,231 @@ function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
-function shortTeamLabel(name: string) {
-  const matched = name.normalize("NFKC").match(/\d+/);
-  return matched ? `${matched[0]}隊` : name;
+function TeamHeroCarousel({
+  table,
+  team,
+  rIdx,
+  liveRoundIdx,
+  onSelectRound,
+  onOpenPicker,
+  selectedLabel,
+}: {
+  table: RotationTableData;
+  team: RotationTableData["teamOrders"][number];
+  rIdx: number;
+  liveRoundIdx: number;
+  onSelectRound: (idx: number) => void;
+  onOpenPicker: () => void;
+  selectedLabel: string;
+}) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
+  const isProgrammaticRef = useRef(false);
+  const roundCount = table.rounds.length;
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || roundCount <= 1) return;
+    const width = el.clientWidth + 12;
+    if (width <= 20) return;
+    const targetLeft = rIdx * width;
+    if (Math.abs(el.scrollLeft - targetLeft) > 8) {
+      isProgrammaticRef.current = true;
+      el.scrollTo({ left: targetLeft, behavior: "smooth" });
+      window.setTimeout(() => { isProgrammaticRef.current = false; }, 320);
+    }
+  }, [rIdx, roundCount]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  const handleScroll = () => {
+    if (isProgrammaticRef.current) return;
+    if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = window.setTimeout(() => {
+      const el = scrollerRef.current;
+      if (!el) return;
+      const width = el.clientWidth + 12;
+      if (width <= 20) return;
+      const nextIdx = Math.max(0, Math.min(roundCount - 1, Math.round(el.scrollLeft / width)));
+      if (nextIdx !== rIdx) {
+        onSelectRound(nextIdx);
+        triggerHaptic(6);
+      }
+    }, 90);
+  };
+
+  return (
+    <div className="space-y-2.5">
+      {/* Compact Header Strip */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 min-w-0">
+          {roundCount === 0 && (
+            <span className="text-xs font-semibold text-muted-foreground">待機中</span>
+          )}
+          {roundCount > 0 && rIdx !== liveRoundIdx && (
+            <>
+              <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                預覽中
+              </span>
+              <button
+                type="button"
+                onClick={() => { onSelectRound(liveRoundIdx); triggerHaptic(6); }}
+                className="no-print inline-flex h-8 md:h-7 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft cursor-pointer transition-[transform,border-radius] duration-150 active:scale-[0.95] active:rounded-[10px] motion-reduce:transition-none"
+              >
+                <RotateCcw className="size-3" aria-hidden="true" />
+                <span className="tabular-nums">回到第 {liveRoundIdx + 1} 輪</span>
+              </button>
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={onOpenPicker}
+          className="inline-flex h-10 md:h-8 shrink-0 items-center gap-1.5 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary hover:opacity-90 cursor-pointer transition-[transform,border-radius,opacity] duration-150 active:scale-[0.95] active:rounded-[12px] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+        >
+          <span className="max-w-[120px] truncate">{selectedLabel}</span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Swipeable Scroll-Snap Focus Cards */}
+      {roundCount === 0 ? (
+        <TonalCard as="article" className="p-5 sm:px-7 sm:py-6">
+          <p className="py-2 text-sm text-muted-foreground">此闖關表尚未安排任何輪次，請等待活動組完成排程。</p>
+        </TonalCard>
+      ) : (
+        <div
+          ref={scrollerRef}
+          onScroll={handleScroll}
+          className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory gap-3 pb-0.5"
+        >
+          {table.rounds.map((_, idx) => {
+            const curStop = rotationStop(table, team, idx);
+            const isRest = !curStop.station && curStop.label === "休息";
+            const opponentText = curStop.detail ? curStop.detail.replace(/^vs\.?\s*/i, "") : "";
+            const leadText = curStop.station ? stripHtml(curStop.station.lead) : "";
+            const assistantText = curStop.station ? stripHtml(curStop.station.assistant) : "";
+            const locationText = curStop.station ? stripHtml(curStop.station.location) : "";
+
+            return (
+              <TonalCard
+                key={idx}
+                as="article"
+                className="w-full shrink-0 snap-center p-5 sm:px-7 sm:py-6 space-y-2.5"
+              >
+                <div className="flex items-center justify-between text-xs tabular-nums">
+                  <span className="font-semibold text-tonal-primary">
+                    第 {idx + 1} 輪{idx === liveRoundIdx ? " · 現在" : " · 預覽"}
+                  </span>
+                  <span className="text-fg-secondary">
+                    {idx + 1} / {roundCount}
+                  </span>
+                </div>
+
+                {curStop.station ? (
+                  <div className="space-y-1.5">
+                    <h3 className="text-[26px] sm:text-[34px] font-medium tracking-[-0.025em] leading-[1.12] text-foreground break-words">
+                      {curStop.label}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm">
+                      <span className="inline-flex items-center gap-1 font-medium text-tonal-primary">
+                        <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{locationText || "地點待填"}</span>
+                      </span>
+                      {opponentText && (
+                        <>
+                          <span className="text-muted-foreground" aria-hidden="true">·</span>
+                          <span className="font-semibold text-foreground">對手 {opponentText}</span>
+                        </>
+                      )}
+                      <span className="hidden sm:inline text-muted-foreground" aria-hidden="true">·</span>
+                      <span className="w-full sm:w-auto text-xs sm:text-sm text-muted-foreground">
+                        主 {leadText || "—"} / 副 {assistantText || "—"}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 py-1">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-surface-container-high text-muted-foreground">
+                      <Coffee className="size-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="text-[24px] sm:text-[28px] font-medium tracking-tight text-foreground">
+                        {curStop.label || "待安排"}
+                      </h3>
+                      <p className="text-xs text-muted-foreground">
+                        {isRest ? "補水整隊" : curStop.detail || "尚未指派"}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </TonalCard>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 44px Mobile Prev/Next + Progress Segments */}
+      {roundCount > 1 && (
+        <div className="no-print flex items-center gap-3 px-0.5">
+          <button
+            type="button"
+            aria-label="上一輪"
+            disabled={rIdx <= 0}
+            onClick={() => { onSelectRound(Math.max(0, rIdx - 1)); triggerHaptic(6); }}
+            className="flex size-11 md:size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[12px] motion-reduce:transition-none"
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+
+          <div className="flex flex-1 flex-wrap items-center justify-center gap-0.5" role="group" aria-label="切換輪次">
+            {table.rounds.map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                aria-label={`跳至第 ${i + 1} 輪`}
+                aria-pressed={i === rIdx}
+                aria-current={i === rIdx ? "step" : undefined}
+                onClick={() => { onSelectRound(i); triggerHaptic(6); }}
+                className="group flex min-h-[44px] md:min-h-[36px] items-center justify-center px-1.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-1.5 rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none",
+                    i === rIdx
+                      ? "w-5 bg-tonal-primary"
+                      : "w-1.5 bg-foreground/20 group-hover:bg-foreground/35",
+                  )}
+                />
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            aria-label="下一輪"
+            disabled={rIdx >= roundCount - 1}
+            onClick={() => { onSelectRound(Math.min(roundCount - 1, rIdx + 1)); triggerHaptic(6); }}
+            className="flex size-11 md:size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[12px] motion-reduce:transition-none"
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {roundCount > 1 && (
+        <p className="no-print sm:hidden text-center text-[11px] text-muted-foreground">
+          左右滑動卡片或點進度條可切換輪次
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function TeamRotationView({
@@ -89,6 +305,7 @@ export function TeamRotationView({
   const selectTeam = (next: Choice) => {
     setChoice(next);
     setTeamDialogOpen(false);
+    triggerHaptic(8);
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
@@ -101,10 +318,12 @@ export function TeamRotationView({
       <section aria-labelledby="team-itinerary-title" className="mx-auto w-full max-w-[680px]">
         <TonalCard className="px-6 py-14 text-center space-y-2.5">
           <h2 id="team-itinerary-title" className="text-lg font-medium tracking-tight text-foreground">
-            {!tables.length ? "當天尚無闖關表" : "當天尚未安排小隊"}
+            {!tables.length ? "此日期尚無已發布的闖關表" : "此闖關表尚未新增小隊"}
           </h2>
           <p className="text-xs text-muted-foreground">
-            {!tables.length ? "活動組發布排程後，這裡將自動顯示各小隊行程。" : "請管理員於完整總表新增小隊。"}
+            {!tables.length
+              ? "請確認上方日期是否選對，或等待活動組發布排程。"
+              : "請管理員切換至「完整總表」新增小隊後再檢視。"}
           </p>
         </TonalCard>
       </section>
@@ -129,7 +348,7 @@ export function TeamRotationView({
                 key={option.id}
                 type="button"
                 onClick={() => selectTeam(option)}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-4 py-3 text-left transition-[background-color,color,transform,box-shadow] duration-150 hover:bg-tonal-primary-soft active:scale-[0.98] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:hover:bg-tonal-primary-soft"
+                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-4 py-3 text-left transition-[background-color,color,transform,box-shadow,border-radius] duration-150 hover:bg-tonal-primary-soft active:scale-[0.97] active:rounded-[14px] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:hover:bg-tonal-primary-soft"
               >
                 <span className="inline-flex min-w-0 items-center gap-3">
                   <span className="font-headline text-sm font-semibold tabular-nums text-tonal-primary">
@@ -161,12 +380,7 @@ export function TeamRotationView({
 
         const roundCount = table.rounds.length;
         const rIdx = roundCount > 0 ? Math.max(0, Math.min(focusedRound, roundCount - 1)) : 0;
-        const curStop = roundCount > 0 ? rotationStop(table, team, rIdx) : null;
-        const isRest = curStop ? !curStop.station && curStop.label === "休息" : false;
-        const opponentText = curStop?.detail ? curStop.detail.replace(/^vs\.?\s*/i, "") : "";
-        const leadText = curStop?.station ? stripHtml(curStop.station.lead) : "";
-        const assistantText = curStop?.station ? stripHtml(curStop.station.assistant) : "";
-        const locationText = curStop?.station ? stripHtml(curStop.station.location) : "";
+        const liveRoundIdx = roundCount > 0 ? Math.max(0, Math.min(initialRoundIndex, roundCount - 1)) : 0;
 
         return (
           <div key={table.id} className="space-y-3">
@@ -176,112 +390,15 @@ export function TeamRotationView({
               </div>
             )}
 
-            {/* Compact Hero Focus Card */}
-            <TonalCard as="article" className="p-5 sm:px-7 sm:py-6 space-y-3.5">
-              {/* Header + Progress Track */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold tabular-nums text-tonal-primary truncate">
-                      {roundCount > 0 ? `第 ${rIdx + 1} 輪` : "待機中"}
-                    </span>
-                    {roundCount > 1 && (
-                      <div className="inline-flex items-center gap-1 ml-0.5 shrink-0">
-                        <button
-                          type="button"
-                          aria-label="上一輪"
-                          disabled={rIdx <= 0}
-                          onClick={() => setFocusedRound(Math.max(0, rIdx - 1))}
-                          className="flex size-7 items-center justify-center rounded-full bg-surface-container-high text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
-                        >
-                          <ChevronLeft className="size-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="下一輪"
-                          disabled={rIdx >= roundCount - 1}
-                          onClick={() => setFocusedRound(Math.min(roundCount - 1, rIdx + 1))}
-                          className="flex size-7 items-center justify-center rounded-full bg-surface-container-high text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors cursor-pointer"
-                        >
-                          <ChevronRight className="size-3.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => setTeamDialogOpen(true)}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
-                  >
-                    <span className="max-w-[120px] truncate">{selected.label}</span>
-                    <ChevronDown className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {roundCount > 0 && (
-                  <div className="flex items-center gap-1.5" aria-hidden="true">
-                    {table.rounds.map((_, i) => (
-                      <div
-                        key={i}
-                        className={cn(
-                          "h-[3px] flex-1 rounded-full transition-colors duration-200 motion-reduce:transition-none",
-                          i === rIdx
-                            ? "bg-tonal-primary"
-                            : i < rIdx
-                              ? "bg-tonal-primary/35"
-                              : "bg-foreground/10",
-                        )}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Hero Content */}
-              <div className="pt-0.5">
-                {!roundCount ? (
-                  <p className="py-2 text-sm text-muted-foreground">尚未安排輪次。</p>
-                ) : curStop?.station ? (
-                  <div className="space-y-1.5">
-                    <h3 className="text-[28px] sm:text-[34px] font-medium tracking-[-0.025em] leading-[1.12] text-foreground break-words">
-                      {curStop.label}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm">
-                      <span className="inline-flex items-center gap-1 font-medium text-tonal-primary">
-                        <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>{locationText || "地點待填"}</span>
-                      </span>
-                      {opponentText && (
-                        <>
-                          <span className="text-muted-foreground/60" aria-hidden="true">·</span>
-                          <span className="font-semibold text-foreground">對手 {opponentText}</span>
-                        </>
-                      )}
-                      <span className="hidden sm:inline text-muted-foreground/60" aria-hidden="true">·</span>
-                      <span className="w-full sm:w-auto text-xs sm:text-sm text-muted-foreground">
-                        主 {leadText || "—"} / 副 {assistantText || "—"}
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-3 py-1">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-surface-container-high text-muted-foreground">
-                      <Coffee className="size-4" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h3 className="text-[24px] sm:text-[28px] font-medium tracking-tight text-foreground">
-                        {curStop?.label || "待安排"}
-                      </h3>
-                      <p className="text-xs text-muted-foreground">
-                        {isRest ? "補水整隊，準備下一輪" : curStop?.detail || "尚未指派關卡"}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </TonalCard>
+            <TeamHeroCarousel
+              table={table}
+              team={team}
+              rIdx={rIdx}
+              liveRoundIdx={liveRoundIdx}
+              onSelectRound={setFocusedRound}
+              onOpenPicker={() => setTeamDialogOpen(true)}
+              selectedLabel={selected.label}
+            />
 
             {/* Unified Journey List */}
             {roundCount > 0 && (
@@ -289,9 +406,10 @@ export function TeamRotationView({
                 <ol>
                   {table.rounds.map((_, i) => {
                     const stop = rotationStop(table, team, i);
-                    const isNow = i === rIdx;
-                    const isNext = i === rIdx + 1;
-                    const isDone = i < rIdx;
+                    const isLive = i === liveRoundIdx;
+                    const isNext = i === liveRoundIdx + 1;
+                    const isDone = i < liveRoundIdx;
+                    const isFocused = i === rIdx;
                     const isLast = i === roundCount - 1;
                     const stopLocation = stop.station ? stripHtml(stop.station.location) : "";
                     const oppShort = stop.detail ? stop.detail.replace(/^vs\.?\s*/i, "") : "";
@@ -300,13 +418,15 @@ export function TeamRotationView({
                       <li key={i} className="relative">
                         <button
                           type="button"
-                          aria-pressed={isNow}
-                          onClick={() => setFocusedRound(i)}
+                          aria-pressed={isFocused}
+                          onClick={() => { setFocusedRound(i); triggerHaptic(6); }}
                           className={cn(
-                            "flex w-full items-center gap-3.5 px-4 sm:px-6 py-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
-                            isNow
+                            "flex min-h-[48px] w-full items-center gap-3.5 px-4 sm:px-6 py-2.5 text-left transition-[background-color,transform] duration-150 active:scale-[0.99] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
+                            isLive
                               ? "bg-tonal-primary-soft/60"
-                              : "hover:bg-surface-container-high/60",
+                              : isFocused
+                                ? "bg-surface-container-high/80 ring-1 ring-inset ring-tonal-primary/35"
+                                : "hover:bg-surface-container-high/60",
                           )}
                         >
                           <div className="relative flex w-6 shrink-0 items-center justify-center self-stretch">
@@ -322,11 +442,13 @@ export function TeamRotationView({
                             <span
                               className={cn(
                                 "relative z-10 flex size-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
-                                isNow
+                                isLive
                                   ? "bg-tonal-primary text-tonal-on-primary"
                                   : isDone
                                     ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
-                                    : "bg-surface-container-high text-muted-foreground",
+                                    : isFocused
+                                      ? "bg-tonal-primary-soft text-tonal-on-primary-soft ring-1 ring-tonal-primary/40"
+                                      : "bg-surface-container-high text-muted-foreground",
                               )}
                             >
                               {isDone ? <Check className="size-3" strokeWidth={2.4} aria-hidden="true" /> : pad2(i + 1)}
@@ -341,7 +463,7 @@ export function TeamRotationView({
                           </div>
 
                           <div className="shrink-0 text-xs">
-                            {isNow ? (
+                            {isLive ? (
                               <span className="font-semibold text-tonal-primary">現在</span>
                             ) : isNext ? (
                               <span className="rounded-full bg-surface-container-high px-2.5 py-0.5 font-medium text-foreground">
@@ -350,7 +472,7 @@ export function TeamRotationView({
                             ) : oppShort ? (
                               <span className="tabular-nums text-muted-foreground">vs {shortTeamLabel(oppShort)}</span>
                             ) : (
-                              <span className="text-muted-foreground/60">—</span>
+                              <span className="text-muted-foreground">—</span>
                             )}
                           </div>
                         </button>
@@ -364,37 +486,41 @@ export function TeamRotationView({
         );
       })}
 
-      {/* Warm Tonal Team Picker Dialog */}
-      <Dialog open={teamDialogOpen} onOpenChange={setTeamDialogOpen}>
-        <DialogContent className="max-w-sm rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
-          <DialogHeader className="text-left space-y-1">
-            <DialogTitle className="text-base font-semibold">選擇小隊</DialogTitle>
-            <DialogDescription className="sr-only">選擇要檢視行程的小隊</DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            {options.map((option) => {
-              const active = selected.id === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => selectTeam(option)}
-                  className={cn(
-                    "flex h-10 items-center justify-between gap-2 rounded-full px-4 text-sm font-medium transition-colors cursor-pointer",
-                    active
-                      ? "bg-tonal-primary text-tonal-on-primary"
-                      : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
-                  )}
-                >
+      {/* Responsive Team Picker Sheet / Dialog */}
+      <ResponsiveSheetDialog
+        open={teamDialogOpen}
+        onOpenChange={setTeamDialogOpen}
+        title="選擇小隊"
+        description="選擇要檢視行程的小隊"
+      >
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          {options.map((option, idx) => {
+            const active = selected.id === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => selectTeam(option)}
+                className={cn(
+                  "flex min-h-[52px] items-center justify-between gap-2 rounded-2xl px-4 text-sm font-semibold cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.96] active:rounded-[14px] motion-reduce:transition-none",
+                  active
+                    ? "bg-tonal-primary text-tonal-on-primary"
+                    : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                )}
+              >
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <span className={cn("text-xs tabular-nums", active ? "opacity-80" : "text-tonal-primary")}>
+                    {pad2(idx + 1)}
+                  </span>
                   <span className="truncate">{option.label}</span>
-                  {active && <Check className="size-3.5 shrink-0" strokeWidth={2.4} aria-hidden="true" />}
-                </button>
-              );
-            })}
-          </div>
-        </DialogContent>
-      </Dialog>
+                </span>
+                {active && <Check className="size-3.5 shrink-0" strokeWidth={2.4} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      </ResponsiveSheetDialog>
     </section>
   );
 }

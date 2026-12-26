@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 /** 鎖定（div）與解鎖（textarea）共用同一套尺寸，切換時文字才不會移位。 */
 const FIELD_CLASS =
-  "block w-full min-h-9 md:min-h-10 py-2 md:py-2.5 text-left text-sm leading-5 whitespace-pre-wrap break-all";
+  "block w-full min-h-9 md:min-h-10 py-2 md:py-2.5 text-left text-sm leading-5 whitespace-pre-wrap break-words";
 
 interface PropInputProps {
   value: string;
@@ -22,11 +22,16 @@ interface PropInputProps {
 /** 道具頁的文字欄位：離開欄位才存檔。放在模組層級，父層重繪時不會重新掛載。 */
 export function PropInput({ value, onChange, disabled, placeholder, className, testId, ariaLabel }: PropInputProps) {
   const [localValue, setLocalValue] = useState(value);
+  const [isFocused, setIsFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
+    if (!isFocused) setLocalValue(value);
+  }, [value, isFocused]);
+
+  useEffect(() => {
+    if (disabled) setIsFocused(false);
+  }, [disabled]);
 
   const resize = useCallback(() => {
     const el = textareaRef.current;
@@ -55,8 +60,10 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
       value={localValue}
       placeholder={placeholder}
       aria-label={ariaLabel ?? placeholder}
+      onFocus={() => setIsFocused(true)}
       onChange={(e) => setLocalValue(e.target.value)}
       onBlur={() => {
+        setIsFocused(false);
         if (localValue !== value) onChange(localValue);
       }}
       onInput={resize}

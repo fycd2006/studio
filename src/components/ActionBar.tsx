@@ -2,8 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { actionBarTheme } from "@/lib/actionbar-theme";
-import { usePathname } from "next/navigation";
 import { useActionBarStore } from "@/store/action-bar-store";
 
 interface ActionBarProps {
@@ -16,8 +14,6 @@ interface ActionBarProps {
 }
 
 export function ActionBar({ children, title, className, tone = "warm", position = "bottom" }: ActionBarProps) {
-  const pathname = usePathname();
-  const isNavbarVisible = useActionBarStore((s) => s.isNavbarVisible);
   const setIsNavbarVisible = useActionBarStore((s) => s.setIsNavbarVisible);
   const setHasActionBar = useActionBarStore((s) => s.setHasActionBar);
 
@@ -70,6 +66,7 @@ export function ActionBar({ children, title, className, tone = "warm", position 
     <div
       ref={ref}
       className={cn(
+        "no-print",
         position === "top"
           ? "max-md:sticky max-md:top-14 max-md:inset-x-0 max-md:z-[35] max-md:py-2 max-md:px-3 max-md:bg-[#FAF8F5]/90 max-md:dark:bg-[#0B1012]/90 max-md:backdrop-blur-xl max-md:border-b max-md:border-stone-200/80 max-md:dark:border-white/10 md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-colors duration-300"
           : "max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:top-auto max-md:z-[35] max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-md:pt-1 max-md:px-2 max-md:bg-white/95 max-md:dark:bg-[#0B1012]/95 max-md:backdrop-blur-2xl max-md:border-t max-md:border-stone-200/80 max-md:dark:border-white/10 max-md:shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:sticky md:z-[40] md:top-20 md:py-1.5 md:px-6 md:mb-6 transition-colors duration-300",

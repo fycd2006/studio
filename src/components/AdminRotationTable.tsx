@@ -1,67 +1,138 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { RotationTableData, Station, TeamOrder } from "@/types/plan";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { LessonPlan, PlanAssignee, RotationTableData, Station, TeamOrder } from "@/types/plan";
 import {
   assignStationCell,
   assignTeam,
   editTeam,
   REST,
   rotationStop,
+  shortTeamLabel,
   stationForValue,
+  swapRounds,
+  swapStationCells,
   teamInCell,
   teamKey,
+  teamNumberLabel,
 } from "@/lib/rotation-itinerary";
-import { Check, Coffee, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
-import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
+import { analyzeRotationHealth, pairKey } from "@/lib/rotation-health";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertTriangle,
+  ArrowLeftRight,
+  Check,
+  Coffee,
+  Film,
+  Pencil,
+  Plus,
+  Settings2,
+  Trash2,
+} from "lucide-react";
+import { ResponsiveSheetDialog, TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { PlanAssigneeInput } from "@/components/PlanAssigneeInput";
+import { resolveStationMatchup } from "@/components/StationRotationView";
 import { cn, stripHtml } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { keepAssigneeBindings, resolveAssigneeWithNickname, splitPersonnel } from "@/lib/plan-personnel";
+import {
+  keepAssigneeBindings,
+  resolveAssigneeWithNickname,
+  splitPersonnel,
+  withPersonnelNames,
+} from "@/lib/plan-personnel";
 import { useTranslation } from "@/lib/i18n-context";
+import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { triggerHaptic } from "@/lib/m3-motion";
 
 interface AdminRotationTableProps {
   table: RotationTableData;
+  plans?: LessonPlan[];
   onUpdate: (updates: Partial<RotationTableData>) => void;
+  onUndo?: () => void;
   onDelete: () => void;
   isReadOnly?: boolean;
   initialRoundIndex?: number;
 }
 
-function teamNumber(name: string) {
-  const matched = name.normalize("NFKC").match(/\d+/);
-  return matched ? matched[0] : name;
+interface StationDraft {
+  name: string;
+  location: string;
+  leadAssignees: PlanAssignee[];
+  assistantAssignees: PlanAssignee[];
+  linkedPlanId?: string;
 }
 
-function shortTeamLabel(name: string) {
-  const matched = name.normalize("NFKC").match(/\d+/);
-  return matched ? `${matched[0]}隊` : name;
+type SwapPick =
+  | { type: "round"; roundIdx: number }
+  | { type: "cell"; roundIdx: number; colIdx: number };
+
+type PendingDelete =
+  | { kind: "table" }
+  | { kind: "station"; idx: number; name: string }
+  | { kind: "round"; idx: number }
+  | { kind: "team"; team: TeamOrder };
+
+function stationShortLabel(stations: Station[], idx: number): string {
+  const raw = (stations[idx]?.name || "他關").trim();
+  const base2 = raw.slice(0, 2);
+  const collides2 = stations.some((s, i) => i !== idx && (s.name || "他關").trim().slice(0, 2) === base2);
+  if (!collides2) return base2;
+  const base3 = raw.slice(0, 3);
+  const collides3 = stations.some((s, i) => i !== idx && (s.name || "他關").trim().slice(0, 3) === base3);
+  if (!collides3) return base3;
+  return `${base2}${idx + 1}`;
 }
 
+const EMPTY_PLANS: LessonPlan[] = [];
 const DAY_OPTIONS = ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5"];
+const AUTO_PLACEHOLDER_RE = /^(?:關卡|station)\s*\d+$/i;
+
+function isImeConfirm(event: React.KeyboardEvent<HTMLInputElement>) {
+  return event.nativeEvent.isComposing || event.keyCode === 229;
+}
 
 export function AdminRotationTable({
   table,
+  plans = EMPTY_PLANS,
   onUpdate,
+  onUndo,
   onDelete,
   isReadOnly = true,
   initialRoundIndex = 0,
 }: AdminRotationTableProps) {
   const { t } = useTranslation();
-  const { memberNicknames, nicknameIndex } = useAuth();
+  const { toast } = useToast();
+  const { memberNicknames, memberRealNames, nicknameIndex, accountHints, memberDirectoryReady } = useAuth();
 
   const [mode, setMode] = useState<"station" | "team">("station");
+  const [mobileView, setMobileView] = useState<"cards" | "grid">("cards");
   const [traceTeamId, setTraceTeamId] = useState<string | null>(null);
   const [focusedRound, setFocusedRound] = useState(Math.max(0, initialRoundIndex));
 
-  const [editingStationIdx, setEditingStationIdx] = useState<number | null>(null);
-  const [stationDraft, setStationDraft] = useState({ name: "", location: "", lead: "", assistant: "" });
+  const [swapMode, setSwapMode] = useState(false);
+  const [swapPick, setSwapPick] = useState<SwapPick | null>(null);
+  const [issuesOpen, setIssuesOpen] = useState(false);
+  const [highlightCell, setHighlightCell] = useState<{ roundIdx: number; colIdx: number } | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const [editingStationIdx, setEditingStationIdx] = useState<number | "new" | null>(null);
+  const [stationDraft, setStationDraft] = useState<StationDraft>({
+    name: "",
+    location: "",
+    leadAssignees: [],
+    assistantAssignees: [],
+  });
+  const [stationSuggestionsOpen, setStationSuggestionsOpen] = useState(false);
 
   const [cellEditor, setCellEditor] = useState<{ roundIdx: number; colIdx: number } | null>(null);
   const [cellManualText, setCellManualText] = useState("");
@@ -73,6 +144,22 @@ export function AdminRotationTable({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(table.title);
   const [dayDraft, setDayDraft] = useState(table.day || "Day 1");
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [isExportingGif, setIsExportingGif] = useState(false);
+  const matrixScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollMatrixRight, setCanScrollMatrixRight] = useState(false);
+
+  const updateMatrixScrollCue = useCallback(() => {
+    const el = matrixScrollRef.current;
+    if (!el) return;
+    setCanScrollMatrixRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    updateMatrixScrollCue();
+    window.addEventListener("resize", updateMatrixScrollCue);
+    return () => window.removeEventListener("resize", updateMatrixScrollCue);
+  }, [updateMatrixScrollCue, mode, mobileView, table.stations.length, table.rounds.length]);
 
   useEffect(() => {
     setFocusedRound(Math.max(0, initialRoundIndex));
@@ -81,34 +168,132 @@ export function AdminRotationTable({
   useEffect(() => {
     if (isReadOnly) {
       setEditingStationIdx(null);
+      setStationSuggestionsOpen(false);
       setCellEditor(null);
       setTeamSlotEditor(null);
       setEditingTeam(null);
       setSettingsOpen(false);
+      setSwapMode(false);
+      setSwapPick(null);
+      setPendingDelete(null);
     }
   }, [isReadOnly]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
 
   const activeRoundIdx =
     table.rounds.length > 0 ? Math.max(0, Math.min(focusedRound, table.rounds.length - 1)) : 0;
 
   const traceTeam = traceTeamId ? table.teamOrders.find((team) => team.id === traceTeamId) : undefined;
+  const health = useMemo(() => analyzeRotationHealth(table), [table]);
+  const hasErrorIssue = health.issues.some((i) => i.severity === "error");
+
+  const stationCandidates = useMemo(() => {
+    if (editingStationIdx === null || !plans.length) return [];
+    const rawQuery = stationDraft.name.trim();
+    const ignoreQuery = !rawQuery || AUTO_PLACEHOLDER_RE.test(rawQuery);
+    const query = rawQuery.toLowerCase();
+
+    const otherStations =
+      editingStationIdx === "new"
+        ? table.stations
+        : table.stations.filter((_, i) => i !== editingStationIdx);
+    const usedIds = new Set(otherStations.map((s) => s.id));
+    const usedNames = new Set(otherStations.map((s) => s.name.trim().toLowerCase()).filter(Boolean));
+
+    return plans
+      .map((plan) => {
+        const name = stripHtml(plan.activityName).trim();
+        const scheduled = stripHtml(plan.scheduledName).trim();
+        const location = stripHtml(plan.location).trim();
+        const nameLower = name.toLowerCase();
+        const schedLower = scheduled.toLowerCase();
+        const matches =
+          ignoreQuery ||
+          nameLower.includes(query) ||
+          schedLower.includes(query);
+        if (!name || !matches) return null;
+
+        const alreadyUsed = usedIds.has(plan.id) || usedNames.has(nameLower);
+        const isPreferredActivity = plan.category === "activity" && /闖關|遊戲/.test(scheduled);
+        const isActivity = plan.category === "activity";
+        const matchRank = ignoreQuery
+          ? 0
+          : nameLower === query
+            ? 0
+            : nameLower.startsWith(query)
+              ? 1
+              : nameLower.includes(query)
+                ? 2
+                : 3;
+
+        return {
+          plan,
+          name,
+          scheduled,
+          location,
+          alreadyUsed,
+          score:
+            (alreadyUsed ? 100 : 0) +
+            (isPreferredActivity ? 0 : isActivity ? 10 : 20) +
+            matchRank * 2,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name, "zh-Hant"))
+      .slice(0, 8);
+  }, [editingStationIdx, plans, stationDraft.name, table.stations]);
+
+  const toDraftAssignees = (rawText: string, prior?: PlanAssignee[] | null) =>
+    keepAssigneeBindings(splitPersonnel(stripHtml(rawText)), prior ?? []).map((entry) =>
+      resolveAssigneeWithNickname(entry, memberNicknames, nicknameIndex),
+    );
+
+  const openStationEditor = (idx: number) => {
+    if (isReadOnly) return;
+    const st = table.stations[idx];
+    if (!st) return;
+    setEditingStationIdx(idx);
+    setStationDraft({
+      name: st.name || "",
+      location: stripHtml(st.location),
+      leadAssignees: toDraftAssignees(st.lead, st.leadAssignees),
+      assistantAssignees: toDraftAssignees(st.assistant, st.assistantAssignees),
+      linkedPlanId: plans.some((p) => p.id === st.id) ? st.id : undefined,
+    });
+    const isPlaceholder = !st.name?.trim() || AUTO_PLACEHOLDER_RE.test(st.name.trim());
+    setStationSuggestionsOpen(isPlaceholder && plans.length > 0);
+  };
+
+  const applyStationCandidate = (plan: LessonPlan) => {
+    const resolved = withPersonnelNames(plan, memberNicknames, nicknameIndex);
+    setStationDraft({
+      name: stripHtml(plan.activityName).trim(),
+      location: stripHtml(plan.location).trim(),
+      leadAssignees: toDraftAssignees(resolved.leadMember, plan.leadAssignees),
+      assistantAssignees: toDraftAssignees(resolved.assistantMember, plan.assistantAssignees),
+      linkedPlanId: plan.id,
+    });
+    setStationSuggestionsOpen(false);
+    triggerHaptic(6);
+  };
 
   const addStation = () => {
     if (isReadOnly) return;
-    const newStationId = Math.random().toString(36).slice(2, 11);
-    const newStation: Station = {
-      id: newStationId,
-      name: `${t("STATION_LABEL")}${table.stations.length + 1}`,
+    setEditingStationIdx("new");
+    setStationDraft({
+      name: "",
       location: "",
-      lead: "",
-      assistant: "",
-    };
-    onUpdate({
-      stations: [...table.stations, newStation],
-      rounds: table.rounds.map((r) => ({ cells: [...r.cells, ""] })),
+      leadAssignees: [],
+      assistantAssignees: [],
+      linkedPlanId: undefined,
     });
-    setEditingStationIdx(table.stations.length);
-    setStationDraft({ name: newStation.name, location: "", lead: "", assistant: "" });
+    setStationSuggestionsOpen(plans.length > 0);
+    triggerHaptic(6);
   };
 
   const removeStation = (idx: number) => {
@@ -124,45 +309,82 @@ export function AdminRotationTable({
       })),
     });
     setEditingStationIdx(null);
-  };
-
-  const updateStation = (idx: number, updates: Partial<Station>) => {
-    if (isReadOnly) return;
-    const newStations = [...table.stations];
-    const current = newStations[idx];
-    if (!current) return;
-    const assignees = (value: string, role: "lead" | "assistant") => {
-      const prior = role === "lead" ? current.leadAssignees : current.assistantAssignees;
-      return keepAssigneeBindings(splitPersonnel(value), prior ?? []).map((entry) =>
-        resolveAssigneeWithNickname(entry, memberNicknames, nicknameIndex),
-      );
-    };
-    const nextLead = updates.lead !== undefined ? assignees(updates.lead, "lead") : undefined;
-    const nextAssistant = updates.assistant !== undefined ? assignees(updates.assistant, "assistant") : undefined;
-    newStations[idx] = {
-      ...current,
-      ...updates,
-      ...(nextLead ? { lead: nextLead.map((entry) => entry.name).join("、"), leadAssignees: nextLead } : {}),
-      ...(nextAssistant
-        ? { assistant: nextAssistant.map((entry) => entry.name).join("、"), assistantAssignees: nextAssistant }
-        : {}),
-    };
-    const teamOrders = table.teamOrders.map((team) => ({
-      ...team,
-      stations: (team.stations || []).map((value) => stationForValue(table.stations, value)?.id || value),
-    }));
-    onUpdate(updates.name !== undefined ? { stations: newStations, teamOrders } : { stations: newStations });
+    setStationSuggestionsOpen(false);
   };
 
   const saveStationDraft = () => {
     if (editingStationIdx === null) return;
-    updateStation(editingStationIdx, {
-      name: stationDraft.name.trim() || table.stations[editingStationIdx]?.name || "未命名關卡",
-      location: stationDraft.location,
-      lead: stationDraft.lead,
-      assistant: stationDraft.assistant,
-    });
+
+    const leadAssignees = stationDraft.leadAssignees.map((entry) =>
+      resolveAssigneeWithNickname(entry, memberNicknames, nicknameIndex),
+    );
+    const assistantAssignees = stationDraft.assistantAssignees.map((entry) =>
+      resolveAssigneeWithNickname(entry, memberNicknames, nicknameIndex),
+    );
+
+    if (editingStationIdx === "new") {
+      const canLink =
+        !!stationDraft.linkedPlanId &&
+        !table.stations.some((s) => s.id === stationDraft.linkedPlanId);
+      const newId = canLink
+        ? stationDraft.linkedPlanId!
+        : Math.random().toString(36).slice(2, 11);
+      const fallbackName = `${t("STATION_LABEL")}${table.stations.length + 1}`;
+      const newStation: Station = {
+        id: newId,
+        name: stationDraft.name.trim() || fallbackName,
+        location: stationDraft.location.trim(),
+        lead: leadAssignees.map((entry) => entry.name).join("、"),
+        leadAssignees,
+        assistant: assistantAssignees.map((entry) => entry.name).join("、"),
+        assistantAssignees,
+      };
+      onUpdate({
+        stations: [...table.stations, newStation],
+        rounds: table.rounds.map((r) => ({ cells: [...r.cells, ""] })),
+      });
+      setEditingStationIdx(null);
+      setStationSuggestionsOpen(false);
+      triggerHaptic(8);
+      return;
+    }
+
+    const current = table.stations[editingStationIdx];
+    if (!current) return;
+
+    const canRelink =
+      !!stationDraft.linkedPlanId &&
+      stationDraft.linkedPlanId !== current.id &&
+      !table.stations.some((s, i) => i !== editingStationIdx && s.id === stationDraft.linkedPlanId);
+    const nextId = canRelink ? stationDraft.linkedPlanId! : current.id;
+
+    const newStations = table.stations.map((st, idx) =>
+      idx === editingStationIdx
+        ? {
+            ...st,
+            id: nextId,
+            name: stationDraft.name.trim() || st.name || "未命名關卡",
+            location: stationDraft.location.trim(),
+            lead: leadAssignees.map((entry) => entry.name).join("、"),
+            leadAssignees,
+            assistant: assistantAssignees.map((entry) => entry.name).join("、"),
+            assistantAssignees,
+          }
+        : st,
+    );
+
+    const teamOrders = table.teamOrders.map((team) => ({
+      ...team,
+      stations: (team.stations || []).map((value) => {
+        const matchedId = stationForValue(table.stations, value)?.id;
+        if (matchedId === current.id) return nextId;
+        return matchedId || value;
+      }),
+    }));
+
+    onUpdate({ stations: newStations, teamOrders });
     setEditingStationIdx(null);
+    setStationSuggestionsOpen(false);
   };
 
   const addTeam = () => {
@@ -178,21 +400,90 @@ export function AdminRotationTable({
     onUpdate({ teamOrders: [...table.teamOrders, team] });
   };
 
-  const openStationEditor = (idx: number) => {
+  const jumpToIssue = (roundIdx: number, stationIdx: number | null) => {
+    setIssuesOpen(false);
+    setFocusedRound(roundIdx);
+    if (stationIdx !== null) {
+      setHighlightCell({ roundIdx, colIdx: stationIdx });
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => setHighlightCell(null), 1800);
+    }
+    triggerHaptic(6);
+  };
+
+  const toggleSwapMode = () => {
     if (isReadOnly) return;
-    const st = table.stations[idx];
-    if (!st) return;
-    setEditingStationIdx(idx);
-    setStationDraft({
-      name: st.name || "",
-      location: stripHtml(st.location),
-      lead: stripHtml(st.lead),
-      assistant: stripHtml(st.assistant),
+    setSwapMode((prev) => !prev);
+    setSwapPick(null);
+    triggerHaptic(6);
+  };
+
+  const notifySwap = (title: string) => {
+    toast({
+      title,
+      action: onUndo ? (
+        <ToastAction
+          altText="復原"
+          onClick={() => {
+            onUndo();
+            triggerHaptic(6);
+          }}
+          className="rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft hover:bg-tonal-primary-soft/80"
+        >
+          復原
+        </ToastAction>
+      ) : undefined,
     });
   };
 
-  const openCellEditor = (roundIdx: number, colIdx: number) => {
+  const handleRoundTap = (roundIdx: number) => {
+    if (swapMode && !isReadOnly) {
+      if (!swapPick || swapPick.type !== "round") {
+        setSwapPick({ type: "round", roundIdx });
+        triggerHaptic(6);
+        return;
+      }
+      if (swapPick.roundIdx === roundIdx) {
+        setSwapPick(null);
+        return;
+      }
+      onUpdate(swapRounds(table, swapPick.roundIdx, roundIdx));
+      notifySwap(`已互換 R${swapPick.roundIdx + 1} ⇄ R${roundIdx + 1}`);
+      setFocusedRound(roundIdx);
+      setSwapPick(null);
+      setSwapMode(false);
+      triggerHaptic(10);
+      return;
+    }
+    setFocusedRound(roundIdx);
+    triggerHaptic(6);
+  };
+
+  const handleCellTap = (roundIdx: number, colIdx: number) => {
     if (isReadOnly) return;
+    if (swapMode) {
+      if (!swapPick || swapPick.type !== "cell") {
+        setSwapPick({ type: "cell", roundIdx, colIdx });
+        triggerHaptic(6);
+        return;
+      }
+      if (swapPick.roundIdx === roundIdx && swapPick.colIdx === colIdx) {
+        setSwapPick(null);
+        return;
+      }
+      onUpdate(
+        swapStationCells(
+          table,
+          { round: swapPick.roundIdx, column: swapPick.colIdx },
+          { round: roundIdx, column: colIdx },
+        ),
+      );
+      notifySwap("已互換對戰組");
+      setSwapPick(null);
+      setSwapMode(false);
+      triggerHaptic(10);
+      return;
+    }
     const raw = table.rounds[roundIdx]?.cells[colIdx] || "";
     setCellEditor({ roundIdx, colIdx });
     setCellManualText(raw);
@@ -210,6 +501,7 @@ export function AdminRotationTable({
     const nextValue = nextTeams.map((item) => item.name).join(" vs ");
     setCellManualText(nextValue);
     onUpdate(assignStationCell(table, roundIdx, colIdx, nextValue));
+    triggerHaptic(6);
   };
 
   const openTeamEditor = (team: TeamOrder) => {
@@ -225,20 +517,176 @@ export function AdminRotationTable({
     setSettingsOpen(true);
   };
 
+  const addRound = () => {
+    onUpdate({
+      rounds: [...table.rounds, { cells: new Array(table.stations.length).fill("") }],
+      teamOrders: table.teamOrders.map((team) => ({
+        ...team,
+        stations: [...table.rounds.map((_, i) => team.stations?.[i] || ""), ""],
+      })),
+    });
+    triggerHaptic(6);
+  };
+
   const slotTeam = teamSlotEditor ? table.teamOrders.find((item) => item.id === teamSlotEditor.teamId) : undefined;
   const slotStop = slotTeam && teamSlotEditor ? rotationStop(table, slotTeam, teamSlotEditor.roundIdx) : undefined;
   const slotSelected = slotStop
     ? slotStop.station?.id ?? (slotStop.label === "休息" ? REST : slotTeam?.stations?.[teamSlotEditor!.roundIdx] || "")
     : "";
 
-  const editingStation = editingStationIdx !== null ? table.stations[editingStationIdx] : undefined;
+  const isNewStation = editingStationIdx === "new";
+  const editingStation = typeof editingStationIdx === "number" ? table.stations[editingStationIdx] : undefined;
   const cellStation = cellEditor ? table.stations[cellEditor.colIdx] : undefined;
   const cellRaw = cellEditor ? table.rounds[cellEditor.roundIdx]?.cells[cellEditor.colIdx] || "" : "";
+  const cellAssignedTeams = cellEditor
+    ? table.teamOrders.filter((team) => teamInCell(cellRaw, team))
+    : [];
+  const prevRoundPairs = cellEditor && cellEditor.roundIdx > 0
+    ? health.roundPairs[cellEditor.roundIdx - 1]
+    : undefined;
+
+  const handleExportGif = async () => {
+    if (isExportingGif || table.rounds.length === 0) return;
+    setIsExportingGif(true);
+    triggerHaptic(6);
+    try {
+      const { exportRotationTableGif } = await import("@/lib/export-gif");
+      await exportRotationTableGif(table);
+      toast({
+        title: "已匯出跑關 GIF",
+        description: `${table.title || "輪站跑關表"}（共 ${table.rounds.length} 輪）已下載完成。`,
+      });
+    } catch (error) {
+      toast({
+        title: "匯出跑關 GIF 失敗",
+        description: error instanceof Error ? error.message : "請稍後再試一次。",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExportingGif(false);
+    }
+  };
+
+  const gifPill = (
+    <TonalPillButton
+      variant="tonal"
+      size="sm"
+      disabled={table.rounds.length === 0 || isExportingGif}
+      onClick={() => void handleExportGif()}
+      aria-label={isExportingGif ? "正在產生跑關 GIF" : "匯出跑關 GIF"}
+      title="匯出各輪跑關動畫 GIF（適合分享至 LINE 群組）"
+      className="no-print h-11 md:h-8 shrink-0 bg-surface-container hover:bg-surface-container-high px-3 text-xs font-semibold"
+    >
+      <Film className="size-3.5 shrink-0" aria-hidden="true" />
+      <span>{isExportingGif ? "產生中…" : "跑關 GIF"}</span>
+    </TonalPillButton>
+  );
+
+  const issuePill = health.issues.length > 0 ? (
+    <button
+      type="button"
+      onClick={() => setIssuesOpen(true)}
+      aria-label={`待確認 ${health.issues.length} 項`}
+      className={cn(
+        "inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold tabular-nums cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+        hasErrorIssue
+          ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+          : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+      )}
+    >
+      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+      <span>{health.issues.length}</span>
+    </button>
+  ) : null;
+
+  const swapPill = !isReadOnly ? (
+    <button
+      type="button"
+      aria-pressed={swapMode}
+      onClick={toggleSwapMode}
+      className={cn(
+        "inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+        swapMode
+          ? "bg-tonal-primary text-tonal-on-primary"
+          : "bg-surface-container text-foreground hover:bg-surface-container-high",
+      )}
+    >
+      <ArrowLeftRight className="size-3.5 shrink-0" aria-hidden="true" />
+      <span>{swapMode ? (swapPick ? "選第 2 個" : "互換中") : "互換"}</span>
+    </button>
+  ) : null;
+
+  const renderIssueTag = (roundIdx: number, colIdx: number) => {
+    const issue = health.issues.find((item) => item.roundIdx === roundIdx && item.stationIdx === colIdx);
+    if (!issue) return null;
+    return (
+      <span
+        className={cn(
+          "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+          issue.severity === "error"
+            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+            : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+        )}
+      >
+        {issue.tag}
+      </span>
+    );
+  };
 
   return (
     <div className="mx-auto w-full max-w-[960px] space-y-2.5">
-      {/* Single Slim Control Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+      {/* Control Strip — Mobile */}
+      <div className="no-print flex md:hidden flex-wrap items-center justify-between gap-2 px-0.5">
+        <div role="group" aria-label="手機總表檢視" className="inline-flex shrink-0 rounded-full bg-surface-container p-1 gap-0.5">
+          <button
+            type="button"
+            aria-pressed={mobileView === "cards"}
+            onClick={() => { setMobileView("cards"); triggerHaptic(6); }}
+            className={cn(
+              "h-8 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+              mobileView === "cards"
+                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
+                : "text-fg-secondary",
+            )}
+          >
+            卡片
+          </button>
+          <button
+            type="button"
+            aria-pressed={mobileView === "grid"}
+            onClick={() => { setMobileView("grid"); triggerHaptic(6); }}
+            className={cn(
+              "h-8 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+              mobileView === "grid"
+                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
+                : "text-fg-secondary",
+            )}
+          >
+            矩陣
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {issuePill}
+          {gifPill}
+          {swapPill}
+          {!isReadOnly && (
+            <TonalPillButton
+              variant="tonal"
+              size="icon"
+              className="h-9 w-9 bg-surface-container hover:bg-surface-container-high"
+              onClick={openSettings}
+              aria-label="表格設定"
+              title="表格設定與重新命名"
+            >
+              <Settings2 className="size-4" aria-hidden="true" />
+            </TonalPillButton>
+          )}
+        </div>
+      </div>
+
+      {/* Control Strip — Desktop */}
+      <div className="no-print hidden md:flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <div role="group" aria-label="總表檢視模式" className="inline-flex shrink-0 rounded-full bg-surface-container p-1 gap-0.5">
             <button
@@ -246,7 +694,7 @@ export function AdminRotationTable({
               aria-pressed={mode === "station"}
               onClick={() => setMode("station")}
               className={cn(
-                "h-7 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
+                "h-7 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
                 mode === "station"
                   ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                   : "text-muted-foreground hover:text-foreground",
@@ -259,7 +707,7 @@ export function AdminRotationTable({
               aria-pressed={mode === "team"}
               onClick={() => setMode("team")}
               className={cn(
-                "h-7 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
+                "h-7 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
                 mode === "team"
                   ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                   : "text-muted-foreground hover:text-foreground",
@@ -276,7 +724,7 @@ export function AdminRotationTable({
                 aria-pressed={!traceTeamId}
                 onClick={() => setTraceTeamId(null)}
                 className={cn(
-                  "h-7 shrink-0 rounded-full px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  "h-8 shrink-0 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
                   !traceTeamId
                     ? "bg-tonal-primary text-tonal-on-primary"
                     : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
@@ -294,13 +742,13 @@ export function AdminRotationTable({
                     aria-pressed={active}
                     onClick={() => setTraceTeamId(active ? null : team.id)}
                     className={cn(
-                      "h-7 min-w-[28px] shrink-0 rounded-full px-2 text-xs font-medium tabular-nums transition-colors cursor-pointer",
+                      "h-8 min-w-[32px] shrink-0 rounded-full px-2.5 text-xs font-medium tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
                       active
                         ? "bg-tonal-primary text-tonal-on-primary"
                         : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
                     )}
                   >
-                    {teamNumber(team.name)}
+                    {teamNumberLabel(team.name)}
                   </button>
                 );
               })}
@@ -308,39 +756,175 @@ export function AdminRotationTable({
           )}
         </div>
 
-        {!isReadOnly && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <TonalPillButton
-              variant="soft"
-              size="sm"
-              className="h-8 px-3"
-              onClick={mode === "station" ? addStation : addTeam}
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-              <span>{mode === "station" ? "關卡" : "小隊"}</span>
-            </TonalPillButton>
-            <TonalPillButton
-              variant="tonal"
-              size="icon"
-              className="h-8 w-8 bg-surface-container hover:bg-surface-container-high"
-              onClick={openSettings}
-              aria-label="表格設定"
-              title="表格設定與重新命名"
-            >
-              <Settings2 className="size-3.5" aria-hidden="true" />
-            </TonalPillButton>
-          </div>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {issuePill}
+          {gifPill}
+          {swapPill}
+          {!isReadOnly && (
+            <>
+              <TonalPillButton
+                variant="soft"
+                size="sm"
+                className="h-8 px-3"
+                onClick={mode === "station" ? addStation : addTeam}
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>{mode === "station" ? "關卡" : "小隊"}</span>
+              </TonalPillButton>
+              <TonalPillButton
+                variant="tonal"
+                size="icon"
+                className="h-8 w-8 bg-surface-container hover:bg-surface-container-high"
+                onClick={openSettings}
+                aria-label="表格設定"
+                title="表格設定與重新命名"
+              >
+                <Settings2 className="size-3.5" aria-hidden="true" />
+              </TonalPillButton>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Borderless Tonal Matrix Card */}
-      <TonalCard className="p-2 sm:p-3 overflow-hidden">
-        <div className="overflow-x-auto no-scrollbar">
+      {/* Mobile Default: Per-Round Card View (zero horizontal scrolling) */}
+      {mobileView === "cards" && (
+        <div className="no-print md:hidden space-y-2.5">
+          {table.rounds.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 px-0.5">
+              {table.rounds.map((_, rIdx) => {
+                const isNow = rIdx === activeRoundIdx;
+                const isPicked = swapMode && swapPick?.type === "round" && swapPick.roundIdx === rIdx;
+                const roundHasIssue = health.issues.some((item) => item.roundIdx === rIdx);
+                return (
+                  <button
+                    key={rIdx}
+                    type="button"
+                    aria-pressed={isNow}
+                    onClick={() => handleRoundTap(rIdx)}
+                    className={cn(
+                      "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-semibold tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color,box-shadow] duration-150 active:scale-[0.95] active:rounded-[12px] motion-reduce:transition-none",
+                      isNow
+                        ? "bg-tonal-primary text-tonal-on-primary"
+                        : "bg-surface-container text-foreground",
+                      isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
+                    )}
+                  >
+                    <span>R{rIdx + 1}</span>
+                    {roundHasIssue && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          isNow ? "bg-amber-200" : "bg-rose-500",
+                        )}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            {table.stations.map((station, sIdx) => {
+              const matchup = resolveStationMatchup(table, activeRoundIdx, sIdx, "休");
+              const isRest = matchup.isRest;
+              const labelText = matchup.label;
+              const isPicked =
+                swapMode &&
+                swapPick?.type === "cell" &&
+                swapPick.roundIdx === activeRoundIdx &&
+                swapPick.colIdx === sIdx;
+              const isHighlighted =
+                highlightCell?.roundIdx === activeRoundIdx && highlightCell?.colIdx === sIdx;
+              const loc = stripHtml(station.location);
+              const lead = stripHtml(station.lead);
+              const assistant = stripHtml(station.assistant);
+              const meta = [loc || "地點待填", [lead, assistant].filter(Boolean).join("/")].filter(Boolean).join(" · ");
+
+              return (
+                <TonalCard
+                  key={station.id}
+                  className={cn(
+                    "p-4 space-y-2.5 transition-shadow duration-200",
+                    (isPicked || isHighlighted) && "ring-2 ring-tonal-primary",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-foreground">
+                        {station.name || "未命名關卡"}
+                      </div>
+                      <div className="truncate text-xs text-fg-secondary">{meta}</div>
+                    </div>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        aria-label={`編輯${station.name || "關卡"}`}
+                        onClick={() => openStationEditor(sIdx)}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.94] active:rounded-[12px] motion-reduce:transition-none"
+                      >
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    onClick={() => handleCellTap(activeRoundIdx, sIdx)}
+                    className={cn(
+                      "flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 text-left transition-[transform,border-radius,background-color,color] duration-150 motion-reduce:transition-none",
+                      !isReadOnly && "cursor-pointer active:scale-[0.97] active:rounded-[14px]",
+                      isRest
+                        ? "bg-surface-container-high/70 text-fg-secondary font-medium"
+                        : "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold",
+                    )}
+                  >
+                    <span className="text-sm tabular-nums truncate">{labelText}</span>
+                    {renderIssueTag(activeRoundIdx, sIdx)}
+                  </button>
+                </TonalCard>
+              );
+            })}
+          </div>
+
+          {!isReadOnly && (
+            <div className="flex items-center justify-end gap-2 pt-0.5">
+              <TonalPillButton
+                variant="soft"
+                size="sm"
+                className="h-10 px-4"
+                onClick={addStation}
+                aria-label="新增關卡"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>關卡</span>
+              </TonalPillButton>
+              <TonalPillButton variant="tonal" size="sm" className="h-10 px-4" onClick={addRound}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>{t("ADD_ROUND")}</span>
+              </TonalPillButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Matrix Card (Always on Desktop; toggleable on Mobile)
+          紙張寬度比 md 窄，會套到手機版；卡片只有一輪，所以列印一律用矩陣 */}
+      <TonalCard className={cn("p-2 sm:p-3 overflow-hidden print:overflow-visible", mobileView === "cards" && "hidden md:block print:block")}>
+        {canScrollMatrixRight && (
+          <p className="md:hidden print:hidden px-1 pb-1.5 text-right text-[11px] text-muted-foreground">
+            可左右滑動檢視完整表格 →
+          </p>
+        )}
+        <div className="relative">
+          <div ref={matrixScrollRef} onScroll={updateMatrixScrollCue} className="overflow-x-auto no-scrollbar print:overflow-visible">
           {mode === "station" ? (
             <table className="w-full min-w-[620px] border-separate border-spacing-y-1">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-20 bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
+                  <th className="sticky left-0 z-10 w-20 bg-white dark:bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
                     輪次
                   </th>
                   {table.stations.map((station, idx) => (
@@ -349,11 +933,11 @@ export function AdminRotationTable({
                         <button
                           type="button"
                           onClick={() => openStationEditor(idx)}
-                          className="w-full rounded-xl p-1 -m-1 text-left hover:bg-surface-container-high transition-colors cursor-pointer"
+                          className="w-full rounded-xl p-1 -m-1 text-left hover:bg-surface-container-high transition-[background-color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
                         >
                           <div className="flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground">
                             <span className="truncate">{station.name || "未命名關卡"}</span>
-                            <Pencil className="size-3 shrink-0 text-tonal-primary" aria-hidden="true" />
+                            <Pencil className="no-print size-3 shrink-0 text-tonal-primary" aria-hidden="true" />
                           </div>
                           <div className="truncate text-[11px] font-normal text-fg-secondary">
                             {stripHtml(station.location) || "地點待填"}
@@ -371,12 +955,13 @@ export function AdminRotationTable({
                       )}
                     </th>
                   ))}
-                  {!isReadOnly && table.rounds.length > 1 && <th className="w-8" />}
+                  {!isReadOnly && table.rounds.length > 1 && <th className="w-10" />}
                 </tr>
               </thead>
               <tbody>
                 {table.rounds.map((round, rIdx) => {
                   const isNow = rIdx === activeRoundIdx;
+                  const isRoundPicked = swapMode && swapPick?.type === "round" && swapPick.roundIdx === rIdx;
                   const rowBg = isNow
                     ? "bg-tonal-primary-soft/55"
                     : rIdx % 2 === 0
@@ -385,31 +970,33 @@ export function AdminRotationTable({
 
                   return (
                     <tr key={rIdx}>
-                      <td className="sticky left-0 z-10 bg-surface-container px-2.5 py-2.5 rounded-l-xl whitespace-nowrap">
+                      <td className="sticky left-0 z-10 bg-white dark:bg-surface-container px-2 py-1.5 rounded-l-xl whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setFocusedRound(rIdx)}
+                          onClick={() => handleRoundTap(rIdx)}
                           className={cn(
-                            "text-xs font-semibold tabular-nums cursor-pointer",
-                            isNow ? "text-tonal-primary" : "text-muted-foreground hover:text-foreground",
+                            "inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-semibold tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color,box-shadow] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+                            isNow ? "bg-tonal-primary-soft text-tonal-on-primary-soft" : "text-fg-secondary hover:bg-surface-container-high hover:text-foreground",
+                            isRoundPicked && "ring-2 ring-tonal-primary",
                           )}
                         >
                           第 {rIdx + 1} 輪
                         </button>
                       </td>
                       {table.stations.map((_, sIdx) => {
-                        const raw = round.cells[sIdx]?.trim() || "";
-                        const isRest = !raw || [REST, "休", "休息", "輪空"].includes(raw);
-                        const assignedTeams = isRest
-                          ? []
-                          : table.teamOrders.filter((team) => teamInCell(raw, team));
+                        const matchup = resolveStationMatchup(table, rIdx, sIdx, "休");
+                        const raw = matchup.rawCell;
+                        const isRest = matchup.isRest;
                         const hasTrace = !!traceTeam && teamInCell(raw, traceTeam);
                         const dimmed = !!traceTeam && !hasTrace;
-                        const labelText = isRest
-                          ? "休"
-                          : assignedTeams.length > 0
-                            ? assignedTeams.map((team) => shortTeamLabel(team.name)).join(" vs ")
-                            : raw;
+                        const isPicked =
+                          swapMode &&
+                          swapPick?.type === "cell" &&
+                          swapPick.roundIdx === rIdx &&
+                          swapPick.colIdx === sIdx;
+                        const isHighlighted =
+                          highlightCell?.roundIdx === rIdx && highlightCell?.colIdx === sIdx;
+                        const labelText = matchup.label;
 
                         return (
                           <td
@@ -423,19 +1010,21 @@ export function AdminRotationTable({
                             <button
                               type="button"
                               disabled={isReadOnly}
-                              onClick={() => openCellEditor(rIdx, sIdx)}
+                              onClick={() => handleCellTap(rIdx, sIdx)}
                               className={cn(
-                                "w-full whitespace-nowrap rounded-xl px-2 py-2 text-center text-xs sm:px-2.5 sm:text-sm font-medium transition-colors",
-                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50",
+                                "flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-center text-xs sm:text-sm font-medium transition-[transform,background-color,color,opacity,box-shadow] duration-150 motion-reduce:transition-none",
+                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.96]",
                                 dimmed && "opacity-25",
+                                (isPicked || isHighlighted) && "ring-2 ring-tonal-primary",
                                 hasTrace
                                   ? "bg-tonal-primary text-tonal-on-primary"
                                   : isRest
-                                    ? "text-muted-foreground/70 font-normal"
+                                    ? "text-muted-foreground/75 font-normal"
                                     : "bg-surface-container-high text-foreground",
                               )}
                             >
-                              {labelText}
+                              <span>{labelText}</span>
+                              {renderIssueTag(rIdx, sIdx)}
                             </button>
                           </td>
                         );
@@ -446,18 +1035,10 @@ export function AdminRotationTable({
                             type="button"
                             title="刪除輪次"
                             aria-label={`刪除第 ${rIdx + 1} 輪`}
-                            onClick={() =>
-                              onUpdate({
-                                rounds: table.rounds.filter((_, i) => i !== rIdx),
-                                teamOrders: table.teamOrders.map((team) => ({
-                                  ...team,
-                                  stations: (team.stations || []).filter((_, i) => i !== rIdx),
-                                })),
-                              })
-                            }
-                            className="p-1 rounded-full text-muted-foreground hover:text-rose-500 transition-colors cursor-pointer"
+                            onClick={() => setPendingDelete({ kind: "round", idx: rIdx })}
+                            className="no-print inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            <Trash2 className="size-4 md:size-3.5" aria-hidden="true" />
                           </button>
                         </td>
                       )}
@@ -470,7 +1051,7 @@ export function AdminRotationTable({
             <table className="w-full min-w-[600px] border-separate border-spacing-y-1">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-24 bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
+                  <th className="sticky left-0 z-10 w-24 bg-white dark:bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
                     小隊
                   </th>
                   {table.rounds.map((_, rIdx) => (
@@ -491,7 +1072,7 @@ export function AdminRotationTable({
                   const rowBg = tIdx % 2 === 0 ? "bg-background/70" : "bg-transparent";
                   return (
                     <tr key={team.id}>
-                      <td className="sticky left-0 z-10 bg-surface-container px-2.5 py-2.5 rounded-l-xl whitespace-nowrap">
+                      <td className="sticky left-0 z-10 bg-white dark:bg-surface-container px-2.5 py-2.5 rounded-l-xl whitespace-nowrap">
                         {!isReadOnly ? (
                           <button
                             type="button"
@@ -499,7 +1080,7 @@ export function AdminRotationTable({
                             className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground hover:text-tonal-primary cursor-pointer"
                           >
                             <span>{team.name}</span>
-                            <Pencil className="size-3 opacity-60" aria-hidden="true" />
+                            <Pencil className="no-print size-3 opacity-60" aria-hidden="true" />
                           </button>
                         ) : (
                           <span className="text-xs sm:text-sm font-semibold text-foreground">{team.name}</span>
@@ -523,8 +1104,8 @@ export function AdminRotationTable({
                               disabled={isReadOnly}
                               onClick={() => setTeamSlotEditor({ teamId: team.id, roundIdx: rIdx })}
                               className={cn(
-                                "w-full rounded-xl px-2 py-2 text-center transition-colors",
-                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50",
+                                "min-h-[44px] w-full rounded-xl px-2 py-2 text-center transition-[transform,background-color,box-shadow] duration-150 motion-reduce:transition-none",
+                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.96]",
                                 stop.station
                                   ? !isReadOnly
                                     ? "bg-surface-container-high"
@@ -554,24 +1135,28 @@ export function AdminRotationTable({
               </tbody>
             </table>
           )}
+          </div>
+          {canScrollMatrixRight && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white dark:from-surface-container to-transparent md:hidden print:hidden"
+            />
+          )}
         </div>
 
         {!isReadOnly && mode === "station" && (
-          <div className="flex justify-end px-1.5 pt-2 pb-0.5">
+          <div className="no-print flex items-center justify-end gap-2 px-1.5 pt-2 pb-0.5">
             <TonalPillButton
-              variant="tonal"
+              variant="soft"
               size="sm"
-              className="h-8 px-3"
-              onClick={() =>
-                onUpdate({
-                  rounds: [...table.rounds, { cells: new Array(table.stations.length).fill("") }],
-                  teamOrders: table.teamOrders.map((team) => ({
-                    ...team,
-                    stations: [...table.rounds.map((_, i) => team.stations?.[i] || ""), ""],
-                  })),
-                })
-              }
+              className="md:hidden h-10 px-4"
+              onClick={addStation}
+              aria-label="新增關卡"
             >
+              <Plus className="size-3.5" aria-hidden="true" />
+              <span>關卡</span>
+            </TonalPillButton>
+            <TonalPillButton variant="tonal" size="sm" className="h-10 md:h-8 px-4 md:px-3" onClick={addRound}>
               <Plus className="size-3.5" aria-hidden="true" />
               <span>{t("ADD_ROUND")}</span>
             </TonalPillButton>
@@ -579,316 +1164,609 @@ export function AdminRotationTable({
         )}
       </TonalCard>
 
-      {/* Station Editor Dialog */}
-      <Dialog open={!!editingStation} onOpenChange={(open) => !open && setEditingStationIdx(null)}>
-        <DialogContent className="max-w-sm rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
-          <DialogHeader className="text-left space-y-1">
-            <DialogTitle className="text-base font-semibold">編輯關卡資訊</DialogTitle>
-            <DialogDescription className="sr-only">修改關卡名稱、地點與主副關主</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            {(
-              [
-                ["name", "關卡名稱"],
-                ["location", t("LOCATION")],
-                ["lead", t("LEAD")],
-                ["assistant", t("ASSISTANT")],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key} className="block space-y-1">
-                <span className="text-muted-foreground font-medium">{label}</span>
-                <input
-                  type="text"
-                  value={stationDraft[key]}
-                  onChange={(e) => setStationDraft((prev) => ({ ...prev, [key]: e.target.value }))}
-                  className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-                />
-              </label>
-            ))}
-          </div>
-          <div className="flex items-center justify-between pt-2">
-            {editingStationIdx !== null && table.stations.length > 1 ? (
-              <TonalPillButton
-                variant="ghost"
-                size="sm"
-                className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
-                onClick={() => removeStation(editingStationIdx)}
+      {/* Quiet Issue List Sheet / Dialog */}
+      <ResponsiveSheetDialog
+        open={issuesOpen && health.issues.length > 0}
+        onOpenChange={setIssuesOpen}
+        title={`待確認 (${health.issues.length})`}
+        description="排程異常清單"
+      >
+        <div className="space-y-1.5">
+          {health.issues.map((issue, idx) => (
+            <button
+              key={`${issue.type}-${issue.roundIdx}-${issue.stationIdx ?? "x"}-${idx}`}
+              type="button"
+              onClick={() => jumpToIssue(issue.roundIdx, issue.stationIdx)}
+              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl bg-surface-container-high px-3.5 py-2 text-left cursor-pointer transition-[transform,border-radius,background-color] duration-150 hover:bg-surface-container-hover active:scale-[0.97] active:rounded-[14px] motion-reduce:transition-none"
+            >
+              <span className="min-w-0 truncate text-xs font-semibold text-foreground">{issue.label}</span>
+              <span
+                className={cn(
+                  "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                  issue.severity === "error"
+                    ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                    : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+                )}
               >
-                <Trash2 className="size-3.5" aria-hidden="true" />
-                <span>移除</span>
-              </TonalPillButton>
-            ) : (
-              <span />
-            )}
-            <TonalPillButton variant="primary" size="sm" className="px-5" onClick={saveStationDraft}>
-              儲存
-            </TonalPillButton>
-          </div>
-        </DialogContent>
-      </Dialog>
+                {issue.tag}
+              </span>
+            </button>
+          ))}
+        </div>
+      </ResponsiveSheetDialog>
 
-      {/* Matchup Cell Editor Dialog */}
-      <Dialog open={!!cellEditor && !!cellStation} onOpenChange={(open) => !open && setCellEditor(null)}>
-        <DialogContent className="max-w-sm rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
-          <DialogHeader className="text-left space-y-1">
-            <DialogTitle className="text-base font-semibold tabular-nums">
-              第 {(cellEditor?.roundIdx ?? 0) + 1} 輪 · {cellStation?.name || "未命名關卡"}
-            </DialogTitle>
-            <DialogDescription className="sr-only">指派此輪此關卡的對戰小隊</DialogDescription>
-          </DialogHeader>
-
-          {cellEditor && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                {table.teamOrders.map((team) => {
-                  const selected = teamInCell(cellRaw, team);
-                  const otherCol = !selected
-                    ? table.stations.findIndex(
-                        (_, i) => i !== cellEditor.colIdx && teamInCell(table.rounds[cellEditor.roundIdx]?.cells[i] || "", team),
-                      )
-                    : -1;
-                  return (
-                    <button
-                      key={team.id}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => toggleTeamInEditingCell(team)}
-                      className={cn(
-                        "rounded-2xl p-3 text-left transition-colors cursor-pointer",
-                        selected
-                          ? "bg-tonal-primary text-tonal-on-primary"
-                          : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
-                      )}
-                    >
-                      <div className="text-xs font-semibold">{team.name}</div>
-                      <div className={cn("truncate text-[11px]", selected ? "opacity-85" : "text-muted-foreground")}>
-                        {selected ? "已排入" : otherCol >= 0 ? `在${table.stations[otherCol].name}` : "休息"}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label className="block space-y-1 text-xs">
-                <span className="text-muted-foreground font-medium">自訂格位文字</span>
-                <input
-                  type="text"
-                  value={cellManualText}
-                  onChange={(e) => setCellManualText(e.target.value)}
-                  onBlur={() => {
-                    if (cellManualText !== cellRaw) {
-                      onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, cellManualText));
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, cellManualText));
-                      setCellEditor(null);
-                    }
-                  }}
-                  placeholder="例如：1 vs 2 或 —"
-                  className="h-10 w-full rounded-full bg-surface-container-high px-4 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-                />
-              </label>
-
-              <div className="flex items-center justify-between pt-1">
-                <TonalPillButton
-                  variant="tonal"
-                  size="sm"
-                  onClick={() => {
-                    onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, REST));
-                    setCellManualText(REST);
-                    setCellEditor(null);
-                  }}
-                >
-                  <Coffee className="size-3.5" aria-hidden="true" />
-                  <span>設為休息</span>
-                </TonalPillButton>
-                <TonalPillButton variant="primary" size="sm" className="px-5" onClick={() => setCellEditor(null)}>
-                  完成
-                </TonalPillButton>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Team Stop Picker Dialog */}
-      <Dialog open={!!teamSlotEditor && !!slotTeam} onOpenChange={(open) => !open && setTeamSlotEditor(null)}>
-        <DialogContent className="max-w-xs rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
-          <DialogHeader className="text-left space-y-1">
-            <DialogTitle className="text-sm font-semibold tabular-nums">
-              第 {(teamSlotEditor?.roundIdx ?? 0) + 1} 輪 · {slotTeam?.name}
-            </DialogTitle>
-            <DialogDescription className="sr-only">設定此小隊本輪前往的關卡</DialogDescription>
-          </DialogHeader>
-          {teamSlotEditor && slotTeam && (
-            <div className="space-y-1.5 pt-1">
-              {[
-                { value: "", label: "待安排" },
-                { value: REST, label: "休息" },
-              ].map((opt) => {
-                const active = slotSelected === opt.value;
-                return (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    onClick={() => {
-                      onUpdate(assignTeam(table, slotTeam, teamSlotEditor.roundIdx, opt.value));
-                      setTeamSlotEditor(null);
-                    }}
-                    className={cn(
-                      "flex h-10 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-colors",
-                      active
-                        ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                        : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
-                    )}
-                  >
-                    <span>{opt.label}</span>
-                    {active && <Check className="size-3.5" aria-hidden="true" />}
-                  </button>
-                );
-              })}
-              {table.stations.map((station, i) => {
-                const active = slotSelected === station.id;
-                const duplicate = table.stations.filter((item) => item.name === station.name).length > 1;
-                return (
-                  <button
-                    key={station.id}
-                    type="button"
-                    onClick={() => {
-                      onUpdate(assignTeam(table, slotTeam, teamSlotEditor.roundIdx, station.id));
-                      setTeamSlotEditor(null);
-                    }}
-                    className={cn(
-                      "flex h-10 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-colors",
-                      active
-                        ? "bg-tonal-primary text-tonal-on-primary"
-                        : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
-                    )}
-                  >
-                    <span className="truncate">
-                      {station.name || "未命名關卡"}
-                      {duplicate ? `（第 ${i + 1} 關）` : ""}
-                    </span>
-                    {active && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Team Rename / Delete Dialog */}
-      <Dialog open={!!editingTeam} onOpenChange={(open) => !open && setEditingTeam(null)}>
-        <DialogContent className="max-w-xs rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
-          <DialogHeader className="text-left space-y-1">
-            <DialogTitle className="text-sm font-semibold">編輯小隊</DialogTitle>
-            <DialogDescription className="sr-only">修改小隊名稱或刪除小隊</DialogDescription>
-          </DialogHeader>
-          <input
-            type="text"
-            value={teamNameDraft}
-            onChange={(e) => setTeamNameDraft(e.target.value)}
-            className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-          />
-          <div className="flex items-center justify-between pt-1">
-            <TonalPillButton
-              variant="ghost"
-              size="sm"
-              className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
-              onClick={() => {
-                if (editingTeam) onUpdate(editTeam(table, editingTeam, null));
-                setEditingTeam(null);
-              }}
-            >
-              <Trash2 className="size-3.5" aria-hidden="true" />
-              <span>刪除</span>
-            </TonalPillButton>
-            <TonalPillButton
-              variant="primary"
-              size="sm"
-              className="px-5"
-              onClick={() => {
-                if (editingTeam && teamNameDraft.trim()) {
-                  onUpdate(editTeam(table, editingTeam, teamNameDraft.trim()));
-                }
-                setEditingTeam(null);
-              }}
-            >
-              儲存
-            </TonalPillButton>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Table Settings / Rename / Day / Delete Dialog */}
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="max-w-xs rounded-[28px] border-none bg-surface-container shadow-2xl p-6">
-          <DialogHeader className="text-left space-y-1">
-            <DialogTitle className="text-base font-semibold">表格設定</DialogTitle>
-            <DialogDescription className="sr-only">修改闖關表標題、日期或刪除表格</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <label className="block space-y-1">
-              <span className="text-muted-foreground font-medium">表格標題</span>
-              <input
-                type="text"
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-              />
+      {/* Station Editor Sheet / Dialog (with Lesson Plan Candidate Autocomplete + PlanAssigneeInput) */}
+      <ResponsiveSheetDialog
+        open={isNewStation || !!editingStation}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingStationIdx(null);
+            setStationSuggestionsOpen(false);
+          }
+        }}
+        title={isNewStation ? "新增關卡" : "編輯關卡資訊"}
+        description={isNewStation ? "選擇既有教案或手動輸入新關卡" : "修改關卡名稱、地點與主副關主"}
+      >
+        <div className="space-y-3 text-xs">
+          <div className="relative space-y-1">
+            <label htmlFor="rotation-station-name" className="text-muted-foreground font-medium block">
+              關卡名稱
             </label>
-            <div className="space-y-1.5">
-              <span className="text-muted-foreground font-medium">所屬日期</span>
-              <div className="flex flex-wrap gap-1.5">
-                {DAY_OPTIONS.map((d) => (
+            <input
+              id="rotation-station-name"
+              type="text"
+              autoComplete="off"
+              placeholder={isNewStation ? `${t("STATION_LABEL")}${table.stations.length + 1}` : "未命名關卡"}
+              value={stationDraft.name}
+              onFocus={() => setStationSuggestionsOpen(true)}
+              onChange={(e) => {
+                setStationDraft((prev) => ({
+                  ...prev,
+                  name: e.target.value,
+                  linkedPlanId: undefined,
+                }));
+                setStationSuggestionsOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && stationSuggestionsOpen && stationCandidates.length > 0) {
+                  e.stopPropagation();
+                  setStationSuggestionsOpen(false);
+                  return;
+                }
+                if (e.key === "Enter") {
+                  if (isImeConfirm(e)) return;
+                  e.preventDefault();
+                  saveStationDraft();
+                }
+              }}
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+            />
+            {stationSuggestionsOpen && stationCandidates.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="關卡教案候選"
+                className="mt-1.5 max-h-48 overflow-y-auto rounded-2xl bg-surface-container-high p-1.5 space-y-0.5 ring-1 ring-foreground/[0.06]"
+              >
+                {stationCandidates.map(({ plan, name, scheduled, location, alreadyUsed }) => (
                   <button
-                    key={d}
+                    key={plan.id}
                     type="button"
-                    aria-pressed={dayDraft === d}
-                    onClick={() => setDayDraft(d)}
+                    role="option"
+                    aria-selected={stationDraft.linkedPlanId === plan.id}
+                    onClick={() => applyStationCandidate(plan)}
                     className={cn(
-                      "h-8 rounded-full px-3 text-xs font-medium tabular-nums cursor-pointer transition-colors",
-                      dayDraft === d
-                        ? "bg-tonal-primary text-tonal-on-primary"
-                        : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                      "flex min-h-[44px] md:min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left cursor-pointer transition-[transform,background-color] duration-150 hover:bg-background/80 active:scale-[0.98] motion-reduce:transition-none",
+                      alreadyUsed && "opacity-60",
                     )}
                   >
-                    {d}
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-foreground">{name}</div>
+                      {(scheduled || location) && (
+                        <div className="truncate text-[11px] text-fg-secondary">
+                          {[scheduled, location].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                    {alreadyUsed && (
+                      <span className="shrink-0 rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[11px] font-medium text-fg-secondary">
+                        已在表中
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
-            </div>
+            )}
           </div>
-          <div className="flex items-center justify-between pt-2">
+
+          <label className="block space-y-1">
+            <span className="text-muted-foreground font-medium">{t("LOCATION")}</span>
+            <input
+              type="text"
+              value={stationDraft.location}
+              onChange={(e) => setStationDraft((prev) => ({ ...prev, location: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (isImeConfirm(e)) return;
+                  e.preventDefault();
+                  saveStationDraft();
+                }
+              }}
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+            />
+          </label>
+
+          <div className="space-y-1">
+            <span className="text-muted-foreground font-medium block">{t("LEAD")}</span>
+            <PlanAssigneeInput
+              label={t("LEAD")}
+              value={stationDraft.leadAssignees}
+              nicknames={memberNicknames}
+              realNames={memberRealNames}
+              byName={nicknameIndex}
+              accountHints={accountHints}
+              directoryReady={memberDirectoryReady}
+              disabled={false}
+              inlineSuggestions
+              inputClassName="h-11 md:h-10 rounded-full border-none bg-surface-container-high px-4 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              onUpdate={(assignees) => setStationDraft((prev) => ({ ...prev, leadAssignees: assignees }))}
+              onFocus={() => setStationSuggestionsOpen(false)}
+              onBlur={() => {}}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-muted-foreground font-medium block">{t("ASSISTANT")}</span>
+            <PlanAssigneeInput
+              label={t("ASSISTANT")}
+              value={stationDraft.assistantAssignees}
+              nicknames={memberNicknames}
+              realNames={memberRealNames}
+              byName={nicknameIndex}
+              accountHints={accountHints}
+              directoryReady={memberDirectoryReady}
+              disabled={false}
+              inlineSuggestions
+              inputClassName="h-11 md:h-10 rounded-full border-none bg-surface-container-high px-4 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              onUpdate={(assignees) => setStationDraft((prev) => ({ ...prev, assistantAssignees: assignees }))}
+              onFocus={() => setStationSuggestionsOpen(false)}
+              onBlur={() => {}}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-3">
+          {typeof editingStationIdx === "number" && table.stations.length > 1 ? (
             <TonalPillButton
               variant="ghost"
               size="sm"
-              className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
-              onClick={() => {
-                setSettingsOpen(false);
-                onDelete();
-              }}
+              className="h-10 text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
+              onClick={() =>
+                setPendingDelete({
+                  kind: "station",
+                  idx: editingStationIdx,
+                  name: table.stations[editingStationIdx]?.name || "未命名關卡",
+                })
+              }
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
-              <span>{t("DELETE_TABLE")}</span>
+              <span>移除</span>
             </TonalPillButton>
-            <TonalPillButton
-              variant="primary"
-              size="sm"
-              className="px-5"
+          ) : (
+            <span />
+          )}
+          <TonalPillButton variant="primary" size="sm" className="h-10 px-5" onClick={saveStationDraft}>
+            {isNewStation ? "新增" : "儲存"}
+          </TonalPillButton>
+        </div>
+      </ResponsiveSheetDialog>
+
+      {/* Smart Matchup Cell Editor Sheet / Dialog */}
+      <ResponsiveSheetDialog
+        open={!!cellEditor && !!cellStation}
+        onOpenChange={(open) => !open && setCellEditor(null)}
+        title={`R${(cellEditor?.roundIdx ?? 0) + 1} · ${cellStation?.name || "未命名關卡"}`}
+        description="指派此輪此關卡的對戰小隊"
+      >
+        {cellEditor && (
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2">
+              {table.teamOrders.map((team) => {
+                const selected = teamInCell(cellRaw, team);
+                const otherCol = !selected
+                  ? table.stations.findIndex(
+                      (_, i) =>
+                        i !== cellEditor.colIdx &&
+                        teamInCell(table.rounds[cellEditor.roundIdx]?.cells[i] || "", team),
+                    )
+                  : -1;
+                const visitedRounds = health.teamStationVisits.get(team.id)?.get(cellEditor.colIdx) ?? [];
+                const alreadyVisited = visitedRounds.some((r) => r !== cellEditor.roundIdx);
+                const backToBack =
+                  !selected &&
+                  !!prevRoundPairs &&
+                  cellAssignedTeams.some((opp) => prevRoundPairs.has(pairKey(team.id, opp.id)));
+
+                const badges: Array<{ text: string; tone: "err" | "warn" }> = [];
+                if (alreadyVisited) badges.push({ text: "已玩", tone: "err" });
+                else if (backToBack) badges.push({ text: "連遇", tone: "warn" });
+                const currentStationLabel =
+                  !selected && otherCol >= 0
+                    ? `在${stationShortLabel(table.stations, otherCol)}`
+                    : null;
+
+                return (
+                  <div
+                    key={team.id}
+                    className={cn(
+                      "flex items-stretch overflow-hidden rounded-2xl",
+                      selected
+                        ? "bg-tonal-primary text-tonal-on-primary"
+                        : "bg-surface-container-high text-foreground",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleTeamInEditingCell(team)}
+                      className="flex min-h-[54px] flex-1 min-w-0 flex-col justify-center gap-0.5 px-3.5 text-left cursor-pointer transition-[transform,opacity] duration-150 active:scale-[0.96] motion-reduce:transition-none"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span className="truncate">{shortTeamLabel(team.name)}</span>
+                        {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+                      </div>
+                      {(badges.length > 0 || currentStationLabel) && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {badges.map((badge) => (
+                            <span
+                              key={badge.text}
+                              className={cn(
+                                "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+                                selected
+                                  ? "bg-white/20 text-white"
+                                  : badge.tone === "err"
+                                    ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                    : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+                              )}
+                            >
+                              {badge.text}
+                            </span>
+                          ))}
+                          {currentStationLabel && (
+                            <span className="text-[11px] font-medium leading-none text-fg-secondary">
+                              {currentStationLabel}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                    {otherCol >= 0 && (
+                      <button
+                        type="button"
+                        aria-label={`與${table.stations[otherCol].name || "該關"}互換`}
+                        title={`與「${table.stations[otherCol].name || "該關"}」互換`}
+                        onClick={() => {
+                          onUpdate(
+                            swapStationCells(
+                              table,
+                              { round: cellEditor.roundIdx, column: cellEditor.colIdx },
+                              { round: cellEditor.roundIdx, column: otherCol },
+                            ),
+                          );
+                          notifySwap(`已與「${table.stations[otherCol].name || "該關"}」互換`);
+                          setCellEditor(null);
+                          triggerHaptic(10);
+                        }}
+                        className="flex w-11 shrink-0 items-center justify-center border-l border-foreground/[0.08] text-tonal-primary hover:bg-tonal-primary-soft/60 cursor-pointer transition-[transform,background-color] duration-150 active:scale-[0.92] motion-reduce:transition-none"
+                      >
+                        <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <input
+              type="text"
+              aria-label="自訂格位文字"
+              value={cellManualText}
+              onChange={(e) => setCellManualText(e.target.value)}
+              onBlur={() => {
+                if (cellManualText !== cellRaw) {
+                  onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, cellManualText));
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (isImeConfirm(e)) return;
+                  e.preventDefault();
+                  onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, cellManualText));
+                  setCellEditor(null);
+                }
+              }}
+              placeholder="自訂文字"
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+            />
+
+            <div className="flex items-center justify-between pt-1">
+              <TonalPillButton
+                variant="tonal"
+                size="sm"
+                className="h-11 md:h-9 px-4"
+                onClick={() => {
+                  onUpdate(assignStationCell(table, cellEditor.roundIdx, cellEditor.colIdx, REST));
+                  setCellManualText(REST);
+                  setCellEditor(null);
+                }}
+              >
+                <Coffee className="size-3.5" aria-hidden="true" />
+                <span>休息</span>
+              </TonalPillButton>
+              <TonalPillButton
+                variant="primary"
+                size="sm"
+                className="h-11 md:h-9 px-6"
+                onClick={() => setCellEditor(null)}
+              >
+                完成
+              </TonalPillButton>
+            </div>
+          </div>
+        )}
+      </ResponsiveSheetDialog>
+
+      {/* Team Stop Picker Sheet / Dialog */}
+      <ResponsiveSheetDialog
+        open={!!teamSlotEditor && !!slotTeam}
+        onOpenChange={(open) => !open && setTeamSlotEditor(null)}
+        title={`R${(teamSlotEditor?.roundIdx ?? 0) + 1} · ${slotTeam?.name || ""}`}
+        description="設定此小隊本輪前往的關卡"
+        maxWidthClass="max-w-xs"
+      >
+        {teamSlotEditor && slotTeam && (
+          <div className="space-y-1.5 pt-1">
+            {[
+              { value: "", label: "待安排" },
+              { value: REST, label: "休息" },
+            ].map((opt) => {
+              const active = slotSelected === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => {
+                    onUpdate(assignTeam(table, slotTeam, teamSlotEditor.roundIdx, opt.value));
+                    setTeamSlotEditor(null);
+                    triggerHaptic(6);
+                  }}
+                  className={cn(
+                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.97] active:rounded-[12px] motion-reduce:transition-none",
+                    active
+                      ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
+                      : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                  )}
+                >
+                  <span>{opt.label}</span>
+                  {active && <Check className="size-3.5" aria-hidden="true" />}
+                </button>
+              );
+            })}
+            {table.stations.map((station, i) => {
+              const active = slotSelected === station.id;
+              const duplicate = table.stations.filter((item) => item.name === station.name).length > 1;
+              return (
+                <button
+                  key={station.id}
+                  type="button"
+                  onClick={() => {
+                    onUpdate(assignTeam(table, slotTeam, teamSlotEditor.roundIdx, station.id));
+                    setTeamSlotEditor(null);
+                    triggerHaptic(6);
+                  }}
+                  className={cn(
+                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.97] active:rounded-[12px] motion-reduce:transition-none",
+                    active
+                      ? "bg-tonal-primary text-tonal-on-primary"
+                      : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                  )}
+                >
+                  <span className="truncate">
+                    {station.name || "未命名關卡"}
+                    {duplicate ? `（第 ${i + 1} 關）` : ""}
+                  </span>
+                  {active && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </ResponsiveSheetDialog>
+
+      {/* Team Rename / Delete Sheet / Dialog */}
+      <ResponsiveSheetDialog
+        open={!!editingTeam}
+        onOpenChange={(open) => !open && setEditingTeam(null)}
+        title="編輯小隊"
+        description="修改小隊名稱或刪除小隊"
+        maxWidthClass="max-w-xs"
+      >
+        <input
+          type="text"
+          value={teamNameDraft}
+          onChange={(e) => setTeamNameDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (isImeConfirm(e)) return;
+              e.preventDefault();
+              if (editingTeam && teamNameDraft.trim()) {
+                onUpdate(editTeam(table, editingTeam, teamNameDraft.trim()));
+              }
+              setEditingTeam(null);
+            }
+          }}
+          className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+        />
+        <div className="flex items-center justify-between pt-3">
+          <TonalPillButton
+            variant="ghost"
+            size="sm"
+            className="h-10 text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
+            onClick={() => {
+              if (editingTeam) {
+                setPendingDelete({ kind: "team", team: editingTeam });
+              }
+            }}
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+            <span>刪除</span>
+          </TonalPillButton>
+          <TonalPillButton
+            variant="primary"
+            size="sm"
+            className="h-10 px-5"
+            onClick={() => {
+              if (editingTeam && teamNameDraft.trim()) {
+                onUpdate(editTeam(table, editingTeam, teamNameDraft.trim()));
+              }
+              setEditingTeam(null);
+            }}
+          >
+            儲存
+          </TonalPillButton>
+        </div>
+      </ResponsiveSheetDialog>
+
+      {/* Table Settings / Rename / Day / Delete Sheet / Dialog */}
+      <ResponsiveSheetDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        title="表格設定"
+        description="修改闖關表標題、日期或刪除表格"
+        maxWidthClass="max-w-xs"
+      >
+        <div className="space-y-3 text-xs">
+          <label className="block space-y-1">
+            <span className="text-muted-foreground font-medium">表格標題</span>
+            <input
+              type="text"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (isImeConfirm(e)) return;
+                  e.preventDefault();
+                  onUpdate({ title: titleDraft.trim() || table.title, day: dayDraft });
+                  setSettingsOpen(false);
+                }
+              }}
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+            />
+          </label>
+          <div className="space-y-1.5">
+            <span className="text-muted-foreground font-medium">所屬日期</span>
+            <div className="flex flex-wrap gap-1.5">
+              {DAY_OPTIONS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={dayDraft === d}
+                  onClick={() => setDayDraft(d)}
+                  className={cn(
+                    "h-9 md:h-8 rounded-full px-3 text-xs font-medium tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+                    dayDraft === d
+                      ? "bg-tonal-primary text-tonal-on-primary"
+                      : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                  )}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between pt-3">
+          <TonalPillButton
+            variant="ghost"
+            size="sm"
+            className="h-10 text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
+            onClick={() => {
+              setSettingsOpen(false);
+              setPendingDelete({ kind: "table" });
+            }}
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+            <span>{t("DELETE_TABLE")}</span>
+          </TonalPillButton>
+          <TonalPillButton
+            variant="primary"
+            size="sm"
+            className="h-10 px-5"
+            onClick={() => {
+              onUpdate({ title: titleDraft.trim() || table.title, day: dayDraft });
+              setSettingsOpen(false);
+            }}
+          >
+            儲存
+          </TonalPillButton>
+        </div>
+      </ResponsiveSheetDialog>
+
+      <AlertDialog
+        open={!!pendingDelete && !isReadOnly}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent className="z-[60] rounded-2xl bg-surface-container">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingDelete?.kind === "table" && "刪除這張闖關表？"}
+              {pendingDelete?.kind === "station" && `移除關卡「${pendingDelete.name}」？`}
+              {pendingDelete?.kind === "round" && `刪除第 ${pendingDelete.idx + 1} 輪？`}
+              {pendingDelete?.kind === "team" && `刪除小隊「${pendingDelete.team.name}」？`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete?.kind === "table" &&
+                `確定要永久刪除「${table.title || "未命名闖關表"}」嗎？此操作將清除所有輪次、關卡與小隊配對。`}
+              {pendingDelete?.kind === "station" &&
+                "移除後，所有輪次中此關卡的對戰紀錄與小隊指派將一併清除。"}
+              {pendingDelete?.kind === "round" &&
+                "刪除後，此輪所有關卡的對戰配對與小隊行程將一併移除。"}
+              {pendingDelete?.kind === "team" &&
+                "刪除後，此小隊在各輪次中的對戰紀錄將一併清除。"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full">取消</AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-full bg-rose-600 text-white hover:bg-rose-700"
               onClick={() => {
-                onUpdate({ title: titleDraft.trim() || table.title, day: dayDraft });
-                setSettingsOpen(false);
+                if (!pendingDelete) return;
+                const target = pendingDelete;
+                setPendingDelete(null);
+                if (target.kind === "table") {
+                  onDelete();
+                } else if (target.kind === "station") {
+                  removeStation(target.idx);
+                } else if (target.kind === "round") {
+                  onUpdate({
+                    rounds: table.rounds.filter((_, i) => i !== target.idx),
+                    teamOrders: table.teamOrders.map((team) => ({
+                      ...team,
+                      stations: (team.stations || []).filter((_, i) => i !== target.idx),
+                    })),
+                  });
+                } else if (target.kind === "team") {
+                  onUpdate(editTeam(table, target.team, null));
+                  setEditingTeam(null);
+                }
               }}
             >
-              儲存
-            </TonalPillButton>
-          </div>
-        </DialogContent>
-      </Dialog>
+              確認刪除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

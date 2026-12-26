@@ -213,7 +213,7 @@ export function ImageNodeView({
                       if (next !== alt) updateAttributes({ alt: next });
                       setNoteOpen(false);
                     }}
-                    className="mt-1 block h-9 w-full rounded-lg border border-stone-300 bg-transparent px-2.5 text-base text-foreground outline-none focus:border-orange-500 md:text-sm dark:border-white/20 max-md:h-11"
+                    className="mt-1 block h-9 w-full rounded-lg border border-stone-300 bg-transparent px-2.5 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:border-orange-500 md:text-sm dark:border-white/20 max-md:h-11"
                   />
                 </label>
               )}

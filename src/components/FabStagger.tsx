@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ArrowDownRight } from "lucide-react";
 
 const containerVariants = {
@@ -57,37 +57,45 @@ interface FabStaggerProps {
 
 export function FabStagger({ children, className }: FabStaggerProps) {
   const [isExpanded, setIsExpanded] = useState(true);
+  const prefersReducedMotion = useReducedMotion();
 
   return (
     <div className={className}>
       <AnimatePresence>
         {isExpanded && (
-          <motion.div
-            variants={containerVariants}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
+          <m.div
+            variants={prefersReducedMotion ? undefined : containerVariants}
+            initial={prefersReducedMotion ? { opacity: 0 } : "hidden"}
+            animate={prefersReducedMotion ? { opacity: 1 } : "visible"}
+            exit={prefersReducedMotion ? { opacity: 0 } : "exit"}
+            transition={prefersReducedMotion ? { duration: 0 } : undefined}
             className="flex flex-col items-end gap-3 pointer-events-none"
           >
             {React.Children.map(children, (child) => (
-              <motion.div variants={itemVariants} className="pointer-events-auto">
+              <m.div
+                variants={prefersReducedMotion ? undefined : itemVariants}
+                className="pointer-events-auto"
+              >
                 {child}
-              </motion.div>
+              </m.div>
             ))}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
       <div className="pointer-events-auto">
         <button
+          type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] rounded-lg bg-white/80 dark:bg-white/10 backdrop-blur-md shadow-lg border border-stone-200/80 dark:border-white/10 flex items-center justify-center text-fg-muted hover:text-foreground transition-colors"
+          aria-label={isExpanded ? "收合快捷選單" : "展開快捷選單"}
+          aria-expanded={isExpanded}
+          className="w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] rounded-lg bg-white/80 dark:bg-white/10 backdrop-blur-md shadow-lg border border-stone-200/80 dark:border-white/10 flex items-center justify-center text-fg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <motion.div
+          <m.div
             animate={{ rotate: isExpanded ? 0 : 180 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", stiffness: 300, damping: 20 }}
           >
-            <ArrowDownRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
-          </motion.div>
+            <ArrowDownRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" aria-hidden="true" />
+          </m.div>
         </button>
       </div>
     </div>
