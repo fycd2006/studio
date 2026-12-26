@@ -35,6 +35,7 @@ interface MobileEditorTopBarProps {
   isEditingMode: boolean;
   isMobilePrintView: boolean;
   syncStatus: MobileSyncStatus;
+  otherViewerCount?: number;
   canUndo: boolean;
   canRedo: boolean;
   activeSheet: MobileSheetType;
@@ -50,12 +51,33 @@ interface MobileEditorTopBarProps {
   onExportWord: () => void;
 }
 
+const SYNC_STATUS: Record<MobileSyncStatus, { icon: typeof Cloud; text: string; className: string }> = {
+  saved: { icon: Cloud, text: "已儲存", className: "text-emerald-600 dark:text-emerald-400" },
+  saving: { icon: Loader2, text: "儲存中", className: "animate-spin text-amber-600 dark:text-amber-400" },
+  slow: { icon: CloudOff, text: "連線不穩", className: "text-amber-700 dark:text-amber-400" },
+  offline: { icon: CloudOff, text: "離線中", className: "text-amber-700 dark:text-amber-400" },
+  error: { icon: CloudOff, text: "儲存失敗", className: "text-rose-700 dark:text-rose-400" },
+};
+
+/** 平常只有圖示；需要留意的狀態才把字也寫出來。 */
+function SyncIndicator({ status }: { status: MobileSyncStatus }) {
+  const { icon: Icon, text, className } = SYNC_STATUS[status];
+  const quiet = status === "saved" || status === "saving";
+  return (
+    <div role="status" data-testid="mobile-editor-save-status" title={text} className="flex shrink-0 items-center gap-1 pl-1">
+      <Icon className={cn("h-3.5 w-3.5", className)} aria-hidden="true" />
+      <span className={quiet ? "sr-only" : cn("whitespace-nowrap text-xs font-medium", className)}>{text}</span>
+    </div>
+  );
+}
+
 export function MobileEditorTopBar({
   title,
   groupDotClass,
   isEditingMode,
   isMobilePrintView,
   syncStatus,
+  otherViewerCount = 0,
   canUndo,
   canRedo,
   activeSheet,
@@ -89,7 +111,7 @@ export function MobileEditorTopBar({
           size="icon"
           data-testid="mobile-editor-more"
           aria-label="更多選項"
-          className="h-10 w-10 shrink-0 rounded-full text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10"
+          className="h-11 w-11 shrink-0 rounded-full text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10"
         >
           <MoreVertical className="h-5 w-5" />
         </Button>
@@ -153,10 +175,23 @@ export function MobileEditorTopBar({
           data-testid="mobile-editor-done"
           onClick={onDoneEditing}
           aria-label="完成編輯"
-          className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-orange-600 px-4 text-white shadow-xs transition-transform active:scale-95 dark:bg-amber-400 dark:text-[#0B1012]"
+          className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-orange-600 px-4 text-white shadow-xs transition-transform active:scale-95 dark:bg-amber-400 dark:text-[#0B1012]"
         >
           <Check className="h-5 w-5" strokeWidth={2.5} />
         </button>
+
+        <div className="mr-auto flex items-center gap-1.5">
+          <SyncIndicator status={syncStatus} />
+          {otherViewerCount > 0 && (
+            <span
+              data-testid="mobile-editor-viewers"
+              className="whitespace-nowrap rounded-full bg-stone-200/80 px-2 py-0.5 text-xs font-medium text-stone-700 dark:bg-white/10 dark:text-stone-200"
+              aria-label={`另有 ${otherViewerCount} 人正在檢視`}
+            >
+              +{otherViewerCount}
+            </span>
+          )}
+        </div>
 
         <div className="flex items-center gap-0.5">
           <Button
@@ -168,7 +203,7 @@ export function MobileEditorTopBar({
             onClick={onUndo}
             disabled={!canUndo}
             aria-label="復原"
-            className="h-10 w-10 rounded-full text-stone-700 hover:bg-stone-200/70 disabled:opacity-35 dark:text-stone-200 dark:hover:bg-white/10"
+            className="h-11 w-11 rounded-full text-stone-700 hover:bg-stone-200/70 disabled:opacity-35 dark:text-stone-200 dark:hover:bg-white/10"
           >
             <Undo2 className="h-5 w-5" />
           </Button>
@@ -181,7 +216,7 @@ export function MobileEditorTopBar({
             onClick={onRedo}
             disabled={!canRedo}
             aria-label="重做"
-            className="h-10 w-10 rounded-full text-stone-700 hover:bg-stone-200/70 disabled:opacity-35 dark:text-stone-200 dark:hover:bg-white/10"
+            className="h-11 w-11 rounded-full text-stone-700 hover:bg-stone-200/70 disabled:opacity-35 dark:text-stone-200 dark:hover:bg-white/10"
           >
             <Redo2 className="h-5 w-5" />
           </Button>
@@ -194,7 +229,7 @@ export function MobileEditorTopBar({
             aria-label="插入內容"
             aria-pressed={activeSheet === "insert"}
             className={cn(
-              "h-10 w-10 rounded-full transition-colors",
+              "h-11 w-11 rounded-full transition-colors",
               activeSheet === "insert"
                 ? "bg-orange-600 text-white hover:bg-orange-600/90 dark:bg-amber-400 dark:text-[#0B1012] dark:hover:bg-amber-400/90"
                 : "text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10",
@@ -218,7 +253,7 @@ export function MobileEditorTopBar({
           data-testid="mobile-editor-back"
           onClick={onBack}
           aria-label="返回上一頁"
-          className="h-10 w-10 shrink-0 rounded-full text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10"
+          className="h-11 w-11 shrink-0 rounded-full text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10"
         >
           <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-amber-400" />
         </Button>
@@ -228,17 +263,16 @@ export function MobileEditorTopBar({
           {title || "未命名教案"}
         </p>
 
-        <div className="flex shrink-0 items-center pl-1" aria-label="同步狀態">
-          {syncStatus === "saving" ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
-          ) : syncStatus === "offline" || syncStatus === "slow" ? (
-            <CloudOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-          ) : syncStatus === "error" ? (
-            <CloudOff className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-          ) : (
-            <Cloud className="h-3.5 w-3.5 text-emerald-500/80" />
-          )}
-        </div>
+        <SyncIndicator status={syncStatus} />
+        {otherViewerCount > 0 && (
+          <span
+            data-testid="mobile-editor-viewers"
+            className="shrink-0 whitespace-nowrap rounded-full bg-stone-200/80 px-2 py-0.5 text-xs font-medium text-stone-700 dark:bg-white/10 dark:text-stone-200"
+            aria-label={`另有 ${otherViewerCount} 人正在檢視`}
+          >
+            +{otherViewerCount}
+          </span>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
@@ -250,7 +284,7 @@ export function MobileEditorTopBar({
           onClick={onOpenOutline}
           aria-label="章節大綱"
           className={cn(
-            "h-10 w-10 rounded-full transition-colors",
+            "h-11 w-11 rounded-full transition-colors",
             activeSheet === "outline"
               ? "bg-orange-500/15 text-orange-700 dark:bg-amber-400/20 dark:text-amber-300"
               : "text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10",

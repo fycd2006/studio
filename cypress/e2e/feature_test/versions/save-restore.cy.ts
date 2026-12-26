@@ -172,6 +172,8 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     cy.getByTestId('editor-history-banner').should('be.visible');
     cy.getByTestId('version-sidebar').should('be.visible');
     cy.getByTestId('editor-version-restore').click();
+    // PE-10：還原會覆寫雲端資料，改由應用內 AlertDialog 二次確認。
+    cy.getByTestId('version-restore-confirm').click();
   };
 
   /** 從面板刪掉一筆版本（面板操作完會回到即時編輯狀態） */
@@ -182,8 +184,9 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     // 而且同樣是 opacity-0 group-hover
     cy.getByTestId(`version-row-${versionId}`).click();
     cy.getByTestId(`version-row-${versionId}`).realHover();
-    // window.confirm 由 Cypress 自動按確定
+    // PE-10：刪除改由應用內 AlertDialog 確認（取代原生 window.confirm）。
     cy.getByTestId(`version-delete-${versionId}`).click();
+    cy.getByTestId('version-delete-confirm').click();
     cy.toastText().should('include', '已刪除版本');
     cy.getByTestId(`version-row-${versionId}`).should('not.exist');
     // ⚠️ 刪掉的是「正在預覽的那一筆」，而 handleDeleteVersion 只清掉 selectedVersion、
@@ -257,6 +260,8 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     cy.getByTestId('version-row-page-01').scrollIntoView().click();
     cy.getByTestId('version-row-page-00').should('exist');
     cy.getByTestId('editor-version-restore').should('be.enabled').click();
+    // PE-10：還原改由應用內 AlertDialog 二次確認。
+    cy.getByTestId('version-restore-confirm').click();
     cy.toastText().should('include', '已還原版本');
     cy.editorField('purpose').should('contain.text', V2);
     waitPurposeInDb(V2, '跨頁重建的內容應已寫入');

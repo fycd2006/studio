@@ -64,7 +64,7 @@ describe('教案編輯器：手繪藍圖 (admin)', () => {
     const [first] = points;
     const last = points[points.length - 1];
     // fabric 在 mousedown 之後才把 mousemove / mouseup 掛到 document，事件會冒泡上去
-    const canvas = () => cy.get('[aria-label="手繪畫布"] canvas.upper-canvas');
+    const canvas = () => cy.get('[aria-label="手繪藍圖畫布"] canvas.upper-canvas');
     canvas().scrollIntoView();
     canvas().trigger('mousedown', first[0], first[1], options);
     points.slice(1).forEach(([x, y]) => canvas().trigger('mousemove', x, y, options));
@@ -95,7 +95,7 @@ describe('教案編輯器：手繪藍圖 (admin)', () => {
     waitObjects(1, '重做後線條應該回來');
 
     show('文字描述');
-    cy.get('[aria-label="手繪畫布"]').should('not.exist');
+    cy.get('[aria-label="手繪藍圖畫布"]').should('not.exist');
     show('手繪藍圖');
     undo().should('be.enabled').click();
     waitObjects(0, '切走再回來，復原紀錄不能消失');
@@ -104,7 +104,7 @@ describe('教案編輯器：手繪藍圖 (admin)', () => {
 
     cy.reload();
     // 有藍圖的教案會直接開在手繪藍圖；畫布上真的要有顏色，不能只有外框
-    cy.get('[aria-label="手繪畫布"] canvas.lower-canvas', { timeout: 20000 }).should(($canvas) => {
+    cy.get('[aria-label="手繪藍圖畫布"] canvas.lower-canvas', { timeout: 20000 }).should(($canvas) => {
       const canvas = $canvas[0] as HTMLCanvasElement;
       const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
       expect(data.some((value, i) => i % 4 === 3 && value > 0), '線條應該畫在畫布上').to.eq(true);

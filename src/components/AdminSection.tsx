@@ -1,6 +1,8 @@
 "use client"
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 import { RotationTableData, LessonPlan, PropItem, Camp, Group } from "@/types/plan";
 import { campItemBlocks, type CampItemEdit } from "@/lib/camp-items";
 import type { AddTable, StationEdit } from "@/hooks/use-table-history";
@@ -11,11 +13,11 @@ import { stationAssignees } from "@/lib/rotation-personnel";
 import { TeamRotationView } from "@/components/TeamRotationView";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
-import { TonalCard, TonalPillButton, LockTogglePill } from "@/components/ui/studio-primitives";
-import { Clock, Table as TableIcon, Plus, Lock, Unlock, Undo2, Redo2, Package2, ZoomIn, ZoomOut, Maximize, MoreHorizontal, FileDown, Zap, Calendar, Users, Flag } from "lucide-react";
+import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
+import { Table as TableIcon, Plus, Undo2, Redo2, MoreHorizontal, FileDown, Zap, Calendar } from "lucide-react";
 import dynamic from "next/dynamic";
 import { GeneratedSchedule } from "@/lib/rotation-scheduler";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { PropsConfirmList, PropsPurchaseList } from "@/components/PropsBoard";
 
 const SmartRotationWizardModal = dynamic(
@@ -26,29 +28,20 @@ const PlanPreviewDialog = dynamic(
   () => import("@/components/PlanPreviewDialog").then(mod => ({ default: mod.PlanPreviewDialog })),
   { ssr: false }
 );
-import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn, stripHtml } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import { ActionBar } from "@/components/ActionBar";
-import { actionBarTheme } from "@/lib/actionbar-theme";
 import { usePathname, useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import { useActionBarStore } from "@/store/action-bar-store";
+import { useAdminLockStore } from "@/store/admin-lock-store";
 import { resolveAssigneeWithNickname, splitPersonnel, withPersonnelNames } from "@/lib/plan-personnel";
 
 const rotationViews = [
@@ -69,7 +62,7 @@ interface AdminSectionProps {
   canRedoTable?: boolean;
   plans: LessonPlan[];
   groups: Group[];
-  onUpdatePlan: (id: string, updates: Partial<LessonPlan>) => void;
+  onUpdatePlan: (id: string, updates: Partial<LessonPlan>) => void | Promise<boolean>;
   camps: Camp[];
   activeCampId: string | null;
   /** ⚠️ `CampUpdate` 刻意不含 `campItems` —— 營期物品只能走 `onUpdateCampItems`。 */
@@ -96,7 +89,7 @@ type PropsTab = (typeof PROPS_TABS)[number]['id'];
 function PropsTabs({ value, onChange }: { value: PropsTab; onChange: (tab: PropsTab) => void }) {
   const index = PROPS_TABS.findIndex(({ id }) => id === value);
   return (
-    <div className="relative grid h-12 min-w-0 flex-1 grid-cols-3 font-headline md:h-14 md:max-w-sm">
+    <div role="group" aria-label="道具分類" className="relative grid h-12 min-w-0 flex-1 grid-cols-3 font-headline md:h-14 md:max-w-sm">
       {PROPS_TABS.map(({ id, label }) => (
         <button
           key={id}
@@ -145,6 +138,7 @@ export function AdminSection({
   }, []);
 
   const { t } = useTranslation();
+  const prefersReducedMotion = useReducedMotion();
   const { role, member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
   const resolvePersonnel = (plan: LessonPlan) =>
     withPersonnelNames(plan, memberNicknames, nicknameIndex, memberDirectoryReady);
@@ -152,8 +146,33 @@ export function AdminSection({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const shouldAutoEnterSaver = searchParams.get('saver') === '1';
-  const [isLocked, setIsLocked] = useState(true);
   const [selectedDay, setSelectedDay] = useState<string>("Day 1");
+  const dayOptions = useMemo(() => ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5"], []);
+
+  useEffect(() => {
+    if (!activeCampId) return;
+    try {
+      const saved = window.localStorage.getItem(`admin-selected-day:${activeCampId}`);
+      if (saved && dayOptions.includes(saved)) {
+        setSelectedDay(saved);
+      } else {
+        setSelectedDay("Day 1");
+      }
+    } catch {
+      setSelectedDay("Day 1");
+    }
+  }, [activeCampId, dayOptions]);
+
+  const handleSelectDay = useCallback((day: string) => {
+    setSelectedDay(day);
+    setSelectedTableId(null);
+    if (!activeCampId) return;
+    try {
+      window.localStorage.setItem(`admin-selected-day:${activeCampId}`, day);
+    } catch {
+      // Ignore storage quota/privacy mode failures
+    }
+  }, [activeCampId]);
   const [activeMainTab, setActiveMainTab] = useState<MainTab>(() => {
     const tabFromQuery = (searchParams.get('tab') || '').toLowerCase();
     if (tabFromQuery === 'timer' || tabFromQuery === 'tables' || tabFromQuery === 'props') {
@@ -164,6 +183,8 @@ export function AdminSection({
     }
     return 'timer';
   });
+  // 刻意三個後台分頁共用同一個鎖定狀態，方便管理員在計時／輪站／道具間切換操作（危險動作由各元件內確認對話框防護）
+  const [isLocked, setIsLocked] = useState(true);
   const teamPreferenceKey = JSON.stringify(["rotation-team", member?.uid, activeCampId]);
   const viewScope = JSON.stringify([teamPreferenceKey, role]);
   const [rotationView, setRotationView] = useState<{ scope: string; view: RotationView } | null>(null);
@@ -177,6 +198,36 @@ export function AdminSection({
   const [editingItemsCampId, setEditingItemsCampId] = useState<string | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+
+  const handleToggleLock = useCallback(() => {
+    if (isLocked) {
+      if (role === 'admin') setIsLocked(false);
+      else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
+    } else {
+      commitActiveField();
+      setIsLocked(true);
+      setEditingItemsCampId(null);
+    }
+  }, [isLocked, role, toast]);
+
+  const setLockControl = useAdminLockStore((s) => s.setLockControl);
+  const resetLockControl = useAdminLockStore((s) => s.reset);
+  const showLockInNavbar =
+    activeMainTab === "timer"
+      ? role === "admin"
+      : activeMainTab === "tables"
+        ? !compactTable || role === "admin"
+        : true;
+
+  useEffect(() => {
+    setLockControl({
+      visible: showLockInNavbar,
+      isLocked,
+      onToggle: handleToggleLock,
+    });
+  }, [setLockControl, showLockInNavbar, isLocked, handleToggleLock]);
+
+  useEffect(() => () => resetLockControl(), [resetLockControl]);
 
   const handleWizardGenerate = useCallback(async (
     schedule: GeneratedSchedule,
@@ -199,7 +250,11 @@ export function AdminSection({
     for (const p of updatedPlans) {
       const original = plansById.get(p.id);
       if (!original) {
-        toast({ title: "操作失敗", variant: "destructive" });
+        toast({
+          title: "同步教案失敗",
+          description: `找不到要同步的教案（ID: ${p.id}），請重新整理後再試。`,
+          variant: "destructive",
+        });
         return false;
       }
       const displayed = withPersonnelNames(original, memberNicknames, nicknameIndex);
@@ -220,28 +275,12 @@ export function AdminSection({
 
     toast({
       title: "⚡ 智能闖關表已生成",
-      description: `已成功生成「${schedule.title}」，主副關主與地點已全域同步至教案庫。`,
+      description: updatedPlans.length > 0
+        ? `已成功生成「${schedule.title}」，主副關主與地點已全域同步至教案庫。`
+        : `已成功生成「${schedule.title}」。`,
     });
     return true;
   }, [onAddTable, toast, plans, memberNicknames, nicknameIndex]);
-
-  // Zoom state for tables and props list
-  const [zoom, setZoom] = useState(1);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartZoomRef = useRef<number>(1);
-
-  const handleZoomIn = useCallback(() => {
-    setZoom(z => Math.min(z + 0.1, 2));
-  }, []);
-
-  const handleZoomOut = useCallback(() => {
-    setZoom(z => Math.max(z - 0.1, 0.3));
-  }, []);
-
-  const handleFitAll = useCallback(() => {
-    setZoom(1);
-  }, []);
 
   const handlePrint = () => window.print();
 
@@ -257,49 +296,10 @@ export function AdminSection({
       toast({ title: "匯出成功", description: "Excel 檔案已開始下載。" });
     } catch (e) {
       console.error("Export excel failed", e);
-      toast({ title: "匯出失敗", description: "無法產生 Excel 檔案。", variant: "destructive" });
+      const detail = e instanceof Error && e.message ? e.message : "無法產生 Excel 檔案，請稍後再試。";
+      toast({ title: "匯出 Excel 失敗", description: detail, variant: "destructive" });
     }
   }, [activeCampId, camps, plans, tables, toast, memberNicknames, nicknameIndex]);
-
-  // Pinch-to-zoom gesture handlers
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchStartDistRef.current = Math.hypot(dx, dy);
-      pinchStartZoomRef.current = zoom;
-    }
-  }, [zoom]);
-
-  const handleTouchMove = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 2 && pinchStartDistRef.current !== null) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const currentDist = Math.hypot(dx, dy);
-      const scale = currentDist / pinchStartDistRef.current;
-      const newZoom = Math.min(2, Math.max(0.3, pinchStartZoomRef.current * scale));
-      setZoom(newZoom);
-    }
-  }, []);
-
-  const handleTouchEnd = useCallback(() => {
-    pinchStartDistRef.current = null;
-  }, []);
-
-  // Ctrl+Wheel zoom
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const delta = e.deltaY > 0 ? -0.05 : 0.05;
-        setZoom(z => Math.min(2, Math.max(0.3, z + delta)));
-      }
-    };
-    container.addEventListener('wheel', handleWheel, { passive: false });
-    return () => container.removeEventListener('wheel', handleWheel);
-  }, []);
 
   // Keep main admin tab synced with URL query/hash and custom event for navbar navigation.
   useEffect(() => {
@@ -312,6 +312,19 @@ export function AdminSection({
     const tabFromHash = resolveMainTabFromHash(window.location.hash);
     setActiveMainTab(prev => (prev === tabFromHash ? prev : tabFromHash));
   }, [searchParams, resolveMainTabFromHash]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const normalized = window.location.hash.replace('#', '').toLowerCase();
+      if (normalized !== 'timer' && normalized !== 'tables' && normalized !== 'rotation' && normalized !== 'props') {
+        return;
+      }
+      const next = resolveMainTabFromHash(window.location.hash);
+      setActiveMainTab(prev => (prev === next ? prev : next));
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [resolveMainTabFromHash]);
 
   useEffect(() => {
     const handleTabSync = (e: Event) => {
@@ -331,7 +344,15 @@ export function AdminSection({
 
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', nextTab);
-    const nextUrl = `${pathname}?${params.toString()}`;
+    const rawHash = window.location.hash;
+    const normalizedHash = rawHash.replace('#', '').toLowerCase();
+    const isTabHash =
+      normalizedHash === 'timer' ||
+      normalizedHash === 'tables' ||
+      normalizedHash === 'rotation' ||
+      normalizedHash === 'props';
+    const nextHash = isTabHash ? '' : rawHash;
+    const nextUrl = `${pathname}?${params.toString()}${nextHash}`;
     window.history.replaceState(null, '', nextUrl);
     window.dispatchEvent(new CustomEvent('admin-tab-change', { detail: nextTab }));
   }, [pathname, searchParams]);
@@ -348,8 +369,6 @@ export function AdminSection({
   const filteredTables = useMemo(() => {
     return tables.filter(t => (t.day || "Day 1") === selectedDay);
   }, [tables, selectedDay]);
-
-  const dayOptions = ["Day 1", "Day 2", "Day 3", "Day 4", "Day 5"];
 
   const normalizeKey = (value?: string | null) => (value || "").trim().toLowerCase();
 
@@ -431,19 +450,37 @@ export function AdminSection({
    * 道具是一份教案裡的一個陣列，每次都整包寫回去。打完名稱馬上勾選時，兩次寫入
    * 之間 `plans` 還沒更新；第二次要接著第一次的結果改，才不會把名稱蓋回舊的。
    */
-  const pendingProps = useRef(new Map<string, PropItem[]>());
-  useEffect(() => { pendingProps.current.clear(); }, [plans]);
+  const pendingProps = useRef(new Map<string, { props: PropItem[]; version: number }>());
+  const propWriteVersion = useRef(0);
+  useEffect(() => {
+    const plansById = new Map(plans.map((p) => [p.id, p]));
+    for (const [planId, pending] of pendingProps.current.entries()) {
+      const incoming = plansById.get(planId);
+      if (!incoming || JSON.stringify(incoming.props ?? []) === JSON.stringify(pending.props)) {
+        pendingProps.current.delete(planId);
+      }
+    }
+  }, [plans]);
   const editProps = (planId: string, edit: (current: PropItem[]) => PropItem[]) => {
     if (isLocked) return;
     const plan = plans.find(p => p.id === planId);
     if (!plan) return;
-    const next = edit(pendingProps.current.get(planId) ?? plan.props ?? []);
-    pendingProps.current.set(planId, next);
-    onUpdatePlan(planId, { props: next });
+    const next = edit(pendingProps.current.get(planId)?.props ?? plan.props ?? []);
+    const version = ++propWriteVersion.current;
+    pendingProps.current.set(planId, { props: next, version });
+    const result = onUpdatePlan(planId, { props: next });
+    if (result && typeof result.then === "function") {
+      void result.then((ok) => {
+        if (ok === false && pendingProps.current.get(planId)?.version === version) {
+          pendingProps.current.delete(planId);
+        }
+      });
+    }
+    return result;
   };
 
   const handleUpdatePropItem = (planId: string, propId: string, updates: Partial<PropItem>) => {
-    editProps(planId, (current) => current.map(p => p.id === propId ? { ...p, ...updates } : p));
+    return editProps(planId, (current) => current.map(p => p.id === propId ? { ...p, ...updates } : p));
   };
 
   const handleAddPropToPlan = (planId: string) => {
@@ -491,6 +528,7 @@ export function AdminSection({
       group={group}
       groups={planGroups}
       locked={isLocked}
+      canUnlock={role === 'admin'}
       resolveMembers={resolveMembers}
       renderPlanName={renderPlanName}
       onUpdatePlan={onUpdatePlan}
@@ -514,6 +552,7 @@ export function AdminSection({
         // 具名群組在前，還沒分類的每一筆自己一塊、一律排在最後（issue #11 ①，規則在 camp-items.ts）
         blocks={campItemBlocks(campItems)}
         locked={isLocked}
+        canUnlock={role === 'admin'}
         editingItems={editingItems}
         onToggleEditingItems={() => {
           commitActiveField();
@@ -539,34 +578,8 @@ export function AdminSection({
             <ActionBar position="top" tone="plain" className="scrollbar-hide">
                 <div data-testid="admin-action-bar" className="flex w-full items-center justify-between gap-1.5 sm:gap-3 flex-nowrap min-w-0">
                   
-                  {/* Left Cluster: Lock & Contextual Controls */}
+                  {/* Left Cluster: Contextual Props Tabs */}
                   <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
-                    <Button
-                      data-testid="admin-lock-toggle"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        if (isLocked) {
-                          if (role === 'admin') setIsLocked(false);
-                          else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
-                        } else {
-                          commitActiveField();
-                          setIsLocked(true);
-                          setEditingItemsCampId(null);
-                        }
-                      }}
-                      className={cn(
-                        "size-9 shrink-0 rounded-full px-0 font-headline sm:h-9 sm:w-auto sm:px-3.5 sm:text-[0.8125rem] gap-1.5 transition-colors cursor-pointer",
-                        isLocked
-                          ? "bg-surface-container-high text-foreground hover:bg-surface-container-hover"
-                          : "bg-tonal-primary-soft text-tonal-on-primary-soft hover:opacity-90"
-                      )}
-                      title={isLocked ? "點擊解鎖編輯" : "點擊鎖定"}
-                    >
-                      {isLocked ? <Lock className="h-3.5 w-3.5 shrink-0" /> : <Unlock className="h-3.5 w-3.5 shrink-0" />}
-                      <span className="hidden sm:inline font-medium">{isLocked ? "已鎖定" : "可編輯"}</span>
-                    </Button>
-
                     <PropsTabs
                       value={activePropsTab}
                       onChange={(tab) => {
@@ -612,21 +625,12 @@ export function AdminSection({
               <TabsContent value="timer" className="m-0 h-full w-full route-enter">
                 <AdminTimer
                   isLocked={tableReadOnly}
-                  canToggleLock={role === 'admin'}
-                  onToggleLock={() => {
-                    if (isLocked) {
-                      if (role === 'admin') setIsLocked(false);
-                      else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
-                    } else {
-                      commitActiveField();
-                      setIsLocked(true);
-                      setEditingItemsCampId(null);
-                    }
-                  }}
                   autoEnterSaverMode={shouldAutoEnterSaver}
                   tables={tables}
                   plans={plans}
                   selectedDay={selectedDay}
+                  dayOptions={dayOptions}
+                  onSelectDay={handleSelectDay}
                   camps={camps}
                   activeCampId={activeCampId}
                   onUpdateCamp={onUpdateCamp}
@@ -644,7 +648,7 @@ export function AdminSection({
                           <button
                             type="button"
                             aria-label="闖關日期"
-                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3.5 text-xs font-medium text-foreground hover:bg-surface-container-high transition-colors cursor-pointer"
+                            className="print-keep inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3.5 text-xs font-medium text-foreground hover:bg-surface-container-high transition-colors cursor-pointer"
                           >
                             <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
                             <span className="tabular-nums">{selectedDay}</span>
@@ -661,8 +665,7 @@ export function AdminSection({
                               <DropdownMenuItem
                                 key={d}
                                 onSelect={() => {
-                                  setSelectedDay(d);
-                                  setSelectedTableId(null);
+                                  handleSelectDay(d);
                                 }}
                                 className={cn(
                                   "flex items-center justify-between rounded-xl px-3 py-2 text-xs cursor-pointer tabular-nums",
@@ -684,7 +687,7 @@ export function AdminSection({
                     </div>
 
                     {/* Signature Underline Tabs */}
-                    <div role="group" aria-label="闖關表視圖" className="inline-flex items-center gap-6 shrink-0">
+                    <div role="group" aria-label="闖關表視圖" className="no-print inline-flex items-center gap-6 shrink-0">
                       {rotationViews.map(option => {
                         const active = view === option.id;
                         return (
@@ -700,7 +703,9 @@ export function AdminSection({
                           >
                             <span>{option.label}</span>
                             {active && (
-                              <span
+                              <m.span
+                                layoutId="rotation-view-tab-desktop"
+                                transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
                                 aria-hidden="true"
                                 className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-tonal-primary"
                               />
@@ -710,22 +715,7 @@ export function AdminSection({
                       })}
                     </div>
 
-                    <div className="flex items-center justify-end gap-2 min-w-[200px]">
-                      {(!compactTable || role === 'admin') && (
-                        <LockTogglePill
-                          isLocked={isLocked}
-                          testId="admin-lock-toggle"
-                          onToggle={() => {
-                            if (isLocked) {
-                              if (role === 'admin') setIsLocked(false);
-                              else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
-                            } else {
-                              setIsLocked(true);
-                            }
-                          }}
-                        />
-                      )}
-
+                    <div className="no-print flex items-center justify-end gap-2 min-w-[200px]">
                       {role === 'admin' && !tableReadOnly && (
                         <TonalPillButton
                           data-testid="rotation-open-wizard"
@@ -785,12 +775,12 @@ export function AdminSection({
                   <div className="md:hidden space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
                               aria-label="闖關日期"
-                              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground tabular-nums cursor-pointer"
+                              className="print-keep inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground tabular-nums cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.95] active:rounded-[12px] motion-reduce:transition-none"
                             >
                               <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
                               <span>{selectedDay}</span>
@@ -807,11 +797,10 @@ export function AdminSection({
                                 <DropdownMenuItem
                                   key={d}
                                   onSelect={() => {
-                                    setSelectedDay(d);
-                                    setSelectedTableId(null);
+                                    handleSelectDay(d);
                                   }}
                                   className={cn(
-                                    "flex items-center justify-between rounded-xl px-3 py-2 text-xs cursor-pointer tabular-nums",
+                                    "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-2 text-xs cursor-pointer tabular-nums",
                                     active && "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold focus:bg-tonal-primary-soft focus:text-tonal-on-primary-soft",
                                   )}
                                 >
@@ -829,42 +818,25 @@ export function AdminSection({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {(!compactTable || role === 'admin') && (
-                          <TonalPillButton
-                            data-testid="admin-lock-toggle-mobile"
-                            variant={isLocked ? "tonal" : "soft"}
-                            size="icon"
-                            onClick={() => {
-                              if (isLocked) {
-                                if (role === 'admin') setIsLocked(false);
-                                else toast({ title: "權限不足", description: "僅管理員能解鎖", variant: "destructive" });
-                              } else {
-                                setIsLocked(true);
-                              }
-                            }}
-                            aria-label={isLocked ? "點擊解鎖編輯" : "點擊鎖定"}
-                          >
-                            {isLocked ? <Lock className="size-3.5" aria-hidden="true" /> : <Unlock className="size-3.5" aria-hidden="true" />}
-                          </TonalPillButton>
-                        )}
+                      <div className="no-print flex items-center gap-1.5 shrink-0">
                         {role === 'admin' && !tableReadOnly && (
                           <TonalPillButton
                             variant="primary"
                             size="sm"
                             onClick={() => setIsWizardOpen(true)}
-                            className="px-3"
+                            className="h-10 px-3.5"
                           >
                             <Zap className="size-3.5 fill-current" aria-hidden="true" />
                             <span>排關</span>
                           </TonalPillButton>
                         )}
                         {(!compactTable || role === 'admin') && (
-                          <DropdownMenu>
+                          <DropdownMenu modal={false}>
                             <DropdownMenuTrigger asChild>
                               <TonalPillButton
                                 variant="tonal"
                                 size="icon"
+                                className="h-10 w-10"
                                 aria-label="更多與匯出"
                               >
                                 <MoreHorizontal className="size-4" aria-hidden="true" />
@@ -873,22 +845,22 @@ export function AdminSection({
                             <DropdownMenuContent align="end" sideOffset={6} className="w-44 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
                               {role === 'admin' && !tableReadOnly && (
                                 <>
-                                  <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                                  <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                     <Plus className="size-3.5" aria-hidden="true" /> 新增空白表
                                   </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                                  <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                     <Undo2 className="size-3.5" aria-hidden="true" /> 復原 (Undo)
                                   </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                                  <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                     <Redo2 className="size-3.5" aria-hidden="true" /> 重做 (Redo)
                                   </DropdownMenuItem>
                                   <div className="my-1 mx-2 h-px bg-foreground/[0.08]" />
                                 </>
                               )}
-                              <DropdownMenuItem onSelect={handleExportExcel} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                              <DropdownMenuItem onSelect={handleExportExcel} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                 <FileDown className="size-3.5" aria-hidden="true" /> 匯出 Excel (.xlsx)
                               </DropdownMenuItem>
-                              <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                              <DropdownMenuItem onSelect={handlePrint} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                 <TableIcon className="size-3.5" aria-hidden="true" /> 列印 / Print
                               </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -897,7 +869,7 @@ export function AdminSection({
                       </div>
                     </div>
 
-                    <div role="group" aria-label="闖關表視圖" className="grid grid-cols-3 border-b border-foreground/[0.08]">
+                    <div role="group" aria-label="闖關表視圖" className="no-print grid grid-cols-3 border-b border-foreground/[0.08]">
                       {rotationViews.map(option => {
                         const active = view === option.id;
                         return (
@@ -907,13 +879,15 @@ export function AdminSection({
                             aria-pressed={active}
                             onClick={() => setRotationView({ scope: viewScope, view: option.id })}
                             className={cn(
-                              "relative py-2 text-center text-sm whitespace-nowrap transition-colors cursor-pointer",
+                              "relative min-h-[44px] py-2 text-center text-sm whitespace-nowrap transition-[color,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none cursor-pointer",
                               active ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
                             )}
                           >
                             <span>{option.label}</span>
                             {active && (
-                              <span
+                              <m.span
+                                layoutId="rotation-view-tab-mobile"
+                                transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
                                 aria-hidden="true"
                                 className="absolute bottom-0 inset-x-5 h-[2.5px] rounded-full bg-tonal-primary"
                               />
@@ -927,7 +901,7 @@ export function AdminSection({
 
                 {/* Multi-Table Switcher Strip (only shown when day has > 1 table) */}
                 {filteredTables.length > 1 && (
-                  <div className="mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+                  <div className="no-print mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
                     {filteredTables.map(item => {
                       const active = activeTable?.id === item.id;
                       return (
@@ -969,9 +943,11 @@ export function AdminSection({
                   <AdminRotationTable
                     key={activeTable.id}
                     table={activeTable}
+                    plans={plans}
                     isReadOnly={tableReadOnly}
                     initialRoundIndex={initialRoundIndex}
                     onUpdate={(updates) => onUpdateTable(activeTable.id, updates)}
+                    onUndo={onUndoTable}
                     onDelete={() => onDeleteTable(activeTable.id)}
                   />
                 ) : (
@@ -1007,23 +983,10 @@ export function AdminSection({
               </TabsContent>
 
               <TabsContent value="props" className="m-0 data-[state=active]:flex flex-col flex-1 min-h-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] route-enter">
-                <div
-                  className="w-full flex-1 flex flex-col"
-                  style={{ touchAction: 'pan-x pan-y' }}
-                  onTouchStart={handleTouchStart}
-                  onTouchMove={handleTouchMove}
-                  onTouchEnd={handleTouchEnd}
-                >
-                  <div
-                    className="w-full flex-1 flex flex-col origin-top-left"
-                    style={{ zoom }}
-                  >
-                    <div className="flex-1 flex flex-col">
-                      {activePropsTab === 'activity' && renderPurchaseList("activity", activityGroups)}
-                      {activePropsTab === 'teaching' && renderPurchaseList("teaching", teachingGroups)}
-                      {activePropsTab === 'all-props' && renderConfirmList()}
-                    </div>
-                  </div>
+                <div className="w-full flex-1 flex flex-col">
+                  {activePropsTab === 'activity' && renderPurchaseList("activity", activityGroups)}
+                  {activePropsTab === 'teaching' && renderPurchaseList("teaching", teachingGroups)}
+                  {activePropsTab === 'all-props' && renderConfirmList()}
                 </div>
               </TabsContent>
             </div>

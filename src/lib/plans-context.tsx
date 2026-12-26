@@ -13,7 +13,7 @@ import {
   updateDocumentNonBlocking,
   deleteDocumentNonBlocking,
 } from '@/firebase';
-import { collection, query, doc, orderBy, where, updateDoc, runTransaction } from 'firebase/firestore';
+import { collection, query, doc, orderBy, where, updateDoc, runTransaction, setDoc, deleteDoc } from 'firebase/firestore';
 import { useTableHistory } from '@/hooks/use-table-history';
 import { useAuth } from '@/lib/auth-context';
 import { isAssigneeEdit, mergePlanUpdate } from '@/lib/plan-personnel';
@@ -252,8 +252,10 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     deleteDocumentNonBlocking(doc(db, 'camps', id));
   }, [db]);
 
-  const addPlan = useCallback((categoryOrSlug: PlanCategory | string) => {
-    if (!db || !user || !activeCampId) return;
+  // 新增和刪除都等雲端確認才回報成功。離線時 Firestore 會一直等到連上線，
+  // 所以一開始就擋下來，不送出一筆使用者以為失敗、之後卻自己生效的寫入。
+  const addPlan = useCallback(async (categoryOrSlug: PlanCategory | string): Promise<boolean> => {
+    if (!db || !user || !activeCampId || !navigator.onLine) return false;
 
     const normalizedInput = String(categoryOrSlug);
     const targetGroup = groups.find(g => g.slug === normalizedInput)
@@ -263,16 +265,22 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       || DEFAULT_GROUPS[0];
 
     const category: PlanCategory = targetGroup.slug === 'teaching' ? 'teaching' : 'activity';
-    const planId = Math.random().toString(36).substr(2, 9);
+    const planRef = doc(collection(db, 'lessonPlans'));
+    const planId = planRef.id;
     const newPlan: LessonPlan = {
       id: planId, campId: activeCampId, ownerId: user.uid, category, scheduledName: '', activityName: '新教案',
       groupId: targetGroup.id,
       members: '', time: '', location: '', purpose: '', process: '', content: '', divisionOfLabor: '', props: [],
       openingClosingRemarks: '', remarks: '', googleDocUrl: '', order: 0, updatedAt: Date.now(),
     };
-    setDocumentNonBlocking(doc(db, 'lessonPlans', planId), newPlan, { merge: true });
+    try {
+      await setDoc(planRef, newPlan);
+    } catch (error) {
+      console.error('Create plan failed', error);
+      return false;
+    }
     setActivePlanId(planId);
-    return planId;
+    return true;
   }, [db, user, activeCampId, groups]);
 
   const pendingAssigneeWrites = useRef(new Map<string, Promise<boolean>>());
@@ -293,8 +301,24 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     }) : updateDoc(ref, changes);
     // Typing still writes immediately. A later update must not overtake an assignee transaction.
     const pending = writes.get(id);
-    const result = (pending ? pending.then(write) : write()).then(() => true, () => {
-      toast({ title: personnel ? '無法儲存關主人員，請重新編輯' : '操作失敗', variant: 'destructive' });
+    const result = (pending ? pending.then(write) : write()).then(() => true, (error) => {
+      console.error('Update plan failed', error);
+      const code = (error as { code?: string } | undefined)?.code;
+      const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+      const description = isOffline
+        ? '目前處於離線狀態，請確認網路連線後再繼續編輯以重試儲存。'
+        : code === 'permission-denied'
+          ? '權限不足，無法儲存變更，請確認帳號權限或重新登入。'
+          : code === 'unavailable'
+            ? '雲端連線不穩，變更尚未寫入，請稍後再試一次。'
+            : error instanceof Error && error.message === '教案已移除'
+              ? '這份教案已被移除，無法儲存變更。'
+              : '變更尚未儲存至雲端，請確認網路後再試一次。';
+      toast({
+        title: personnel ? '無法儲存關主人員，請重新編輯' : '儲存失敗',
+        description,
+        variant: 'destructive',
+      });
       return false;
     });
     if (personnel || pending) {
@@ -304,9 +328,15 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     return result;
   }, [db]);
 
-  const deletePlan = useCallback((id: string) => {
-    if (!db) return;
-    deleteDocumentNonBlocking(doc(db, 'lessonPlans', id));
+  const deletePlan = useCallback(async (id: string): Promise<boolean> => {
+    if (!db || !navigator.onLine) return false;
+    try {
+      await deleteDoc(doc(db, 'lessonPlans', id));
+      return true;
+    } catch (error) {
+      console.error('Delete plan failed', error);
+      return false;
+    }
   }, [db]);
 
   const reorderPlans = useCallback((category: PlanCategory, startIndex: number, endIndex: number) => {
@@ -493,8 +523,8 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   // unmount the navigation, filters or camp picker while changing camps.
   const isLoading = pathname === '/plans' ? isUserLoading || campsData === null : value.isLoading;
   const navigation = useMemo(() => ({
-    isLoading, camps, activeCampId, activePlanId, groups, addPlan,
-  }), [isLoading, camps, activeCampId, activePlanId, groups, addPlan]);
+    isLoading, camps, defaultCampId, activeCampId, setActiveCampId, activePlanId, groups, addPlan,
+  }), [isLoading, camps, defaultCampId, activeCampId, setActiveCampId, activePlanId, groups, addPlan]);
 
   return (
     <PlansContext.Provider value={value}>

@@ -1,22 +1,25 @@
-# **App Name**: Camp Plan Studio
+# NTUT CD Camp — Volunteer Studio Blueprint
 
-## Core Features:
+> 已於 2026-12-26 同步至實際線上架構（v2.4+）。早期 LocalStorage 與藍綠色草稿僅屬歷史設計階段。
 
-- Lesson Plan Management: Organize lesson plans into 'Activity Group' and 'Teaching Group' via a left sidebar. Includes functionality to add, delete (with 'admin' password confirmation), and drag-and-drop to reorder lesson plans. All data is automatically saved to LocalStorage.
-- Detailed Lesson Plan Editor: Input fields for lesson details: 'Scheduled Name' (dropdown), 'Activity Name', 'Lesson Plan Members', 'Lesson Plan Time', 'Location', and 'Purpose'. Text areas like 'Process', 'Opening/Closing Remarks', and 'Remarks' support Markdown rendering.
-- Google Document Integration: A dedicated field for 'Google Doc Link' that automatically displays a live preview within an 800px tall iframe when a valid URL is entered.
-- Interactive Drawing Canvas: Integrates a Fabric.js powered canvas in the 'Lesson Plan Content' section, offering drawing tools like multi-color pens (adjustable thickness), multi-size erasers, text insertion (double-click to edit), image insertion, and geometric shapes (rectangle, circle, triangle, line).
-- Canvas Object Manipulation: Supports object selection on the canvas, allowing free movement, rotation, scaling, and layering controls ('Bring to Front/Back') for all drawn and inserted elements.
-- Real-time Canvas Persistence: Automatically saves all changes made on the interactive canvas in real-time, ensuring the visual content is retained within the respective lesson plan data in LocalStorage.
-- AI Content Assistant: A generative AI tool that can suggest initial drafts or enhance descriptions for lesson plan objectives, activity names, or introductory/concluding remarks based on user input or keywords.
+## 核心架構
 
-## Style Guidelines:
+- **前端框架**：Next.js 15 (App Router) + React 19 + TypeScript
+- **樣式與設計系統**：Tailwind CSS v3 + Radix UI + Lucide Icons + Fluid Glass / M3E Warm Tonal（詳見 `design-system/chong-de-camp/MASTER.md` 與 `design-system/ntut-admin/MASTER.md`）
+- **資料與驗證**：Firebase 11（Firestore、Firebase Authentication、Storage）＋伺服器端 Admin SDK API Routes（`src/app/api/`）
+- **教案編輯與繪圖**：Tiptap 富文本 `src/components/O2RichEditor.tsx` + `src/components/FabricCanvas.tsx`
+- **匯出工具**：`docx`（前端 `src/lib/export-utils.ts` 與伺服器端 `src/app/api/export/route.ts`）、`xlsx`、PDF 與 ZIP 批次匯出
 
-- Primary color: A mid-tone, composed blue (#336699), chosen to convey clarity, organization, and a connection to the serene aspects of nature and learning for camp planning.
-- Background color: A very light, almost white shade with a subtle hint of the primary blue (#F7F9FC), providing a clean and calm canvas for content.
-- Accent color: A vibrant, energetic aqua (#39BDDD), used sparingly for interactive elements, highlights, and calls to action to create engaging contrast.
-- Headline font: 'Space Grotesk' (sans-serif) for its modern, slightly technical feel, suitable for titles and emphasized text.
-- Body font: 'Inter' (sans-serif) for its high readability, neutral design, and versatility, ideal for detailed lesson plan content and editor fields.
-- Use clear, concise, and modern line icons that subtly convey the function, maintaining a streamlined and professional appearance aligned with the Shadcn UI framework.
-- Implement a two-column layout with a fixed-width left sidebar for navigation and a main content area for the lesson plan editor and canvas. Utilize responsive design principles for adaptability across device sizes.
-- Apply subtle, non-intrusive animations for state changes, such as item reordering, dialogue box transitions, and interactive canvas element manipulations, ensuring a smooth user experience.
+## 核心功能模組
+
+1. **首頁與導覽**：`src/app/page.tsx`、`src/components/TransparentNavbar.tsx`、`src/components/MobileFloatingDock.tsx`、`src/components/HeroCarousel.tsx`
+2. **登入與權限**：`src/app/login/page.tsx`、`src/components/AccountLogin.tsx`、`src/components/InAppBrowserBanner.tsx`、`src/app/settings/page.tsx`、`src/components/MemberSettings.tsx`
+3. **教案總覽與協作編輯**：`src/app/plans/page.tsx`、`src/components/PlanEditor.tsx`、`src/components/VersionHistorySidebar.tsx`、`src/lib/plans-context.tsx`、`src/hooks/use-presence.ts`
+4. **營隊行政與現場調度**：`src/components/AdminSection.tsx`、`src/components/AdminTimer.tsx`、`src/components/PropsBoard.tsx`、`src/components/PropsTable.tsx`、`src/components/AdminRotationTable.tsx`、`src/components/SmartRotationWizardModal.tsx`、`src/lib/rotation-scheduler.ts`
+5. **異動紀錄與問題回報**：`src/app/history/page.tsx`、`src/app/feedback/page.tsx`、`src/components/FeedbackSettings.tsx`
+
+## 視覺與無障礙原則
+
+- **色彩**：淺色暖米白底（`#F7F4F0`）＋深橘主色（`#C03F0C`，白字對比 `5.31:1`）；深色黑曜底（`#0B1113`）＋暖橘主色（`#FFB58A`，深字對比 `8.99:1`）
+- **字型**：`Space Grotesk`（標題／數字）＋ `Inter`（內文）＋系統繁中字型
+- **行動場域**：手機觸控目標 `>= 44px`、輸入框 `>= 16px` 防 iOS 放大、尊重 `prefers-reduced-motion`

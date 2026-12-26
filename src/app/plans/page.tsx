@@ -49,7 +49,15 @@ import {
   BottomSheet,
 } from "@/components/ui/studio-primitives";
 import { cn, getUnifiedGroupBadgeParams, getCampYear } from "@/lib/utils";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL, M3_SPRING_FAST_SPATIAL } from "@/lib/m3-motion";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "@/lib/i18n-context";
 import {
@@ -118,7 +126,7 @@ function PlanActionsMenu({ id, children }: { id: string; children: () => React.R
             data-testid={`plan-actions-${id}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8"
             aria-label="教案操作"
           >
             <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -132,6 +140,7 @@ function PlanActionsMenu({ id, children }: { id: string; children: () => React.R
 
 export default function PlansOverview() {
   const desktopList = useDesktopList();
+  const prefersReducedMotion = useReducedMotion();
   const { role, member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
   const {
     plans,
@@ -199,6 +208,8 @@ export default function PlansOverview() {
     updatePreferences({ searchQuery: nextQuery });
 
   const [isAdding, setIsAdding] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleteInput, setDeleteInput] = useState("");
   const [isBatchDownloading, setIsBatchDownloading] = useState(false);
@@ -209,17 +220,7 @@ export default function PlansOverview() {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   const prefetchedPlansRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (!deleteTarget) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setDeleteTarget(null);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [deleteTarget]);
+  const deleteInputRef = useRef<HTMLInputElement>(null);
 
   const prefetchPlan = useCallback(
     (id: string) => {
@@ -416,15 +417,20 @@ export default function PlansOverview() {
     }
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
-      result = result.filter(
-        (p) =>
+      result = result.filter((p) => {
+        const group = getPlanGroup(p);
+        return (
           toPlainText(p.activityName).toLowerCase().includes(q) ||
           toPlainText(p.scheduledName).toLowerCase().includes(q) ||
+          toPlainText(p.location).toLowerCase().includes(q) ||
+          (group?.nameZh || "").toLowerCase().includes(q) ||
+          (group?.nameEn || "").toLowerCase().includes(q) ||
           (personnelByPlan.get(p.id) ?? "").toLowerCase().includes(q) ||
           toPlainText(p.members).toLowerCase().includes(q) ||
           toPlainText(p.leadMember).toLowerCase().includes(q) ||
-          toPlainText(p.assistantMember).toLowerCase().includes(q),
-      );
+          toPlainText(p.assistantMember).toLowerCase().includes(q)
+        );
+      });
     }
     if (sortBy === "smart") {
       const rank = (planId: string) => smartRanks.get(planId) ?? otherPlanPriority;
@@ -481,16 +487,19 @@ export default function PlansOverview() {
     setIsAdding(true);
   };
 
-  const handleCreatePlan = (groupSlug: string) => {
+  const handleCreatePlan = async (groupSlug: string) => {
     if (!isAdmin) {
       crewToast();
       return;
     }
-    const newId = addPlan(groupSlug);
-    if (!newId) {
+    if (isCreating) return;
+    setIsCreating(true);
+    const created = await addPlan(groupSlug);
+    setIsCreating(false);
+    if (!created) {
       toast({
         title: "建立失敗",
-        description: "目前無法建立教案，請稍後再試。",
+        description: "教案沒有建立。請確認網路連線後再試一次。",
         variant: "destructive",
       });
       return;
@@ -579,16 +588,27 @@ export default function PlansOverview() {
     [isAdmin, crewToast, groups, language, toast, updatePlan],
   );
 
-  const confirmDelete = () => {
-    if (deleteTarget && deleteInput === "delete") {
-      deletePlan(deleteTarget.id);
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleteInput !== "delete" || isDeleting) return;
+    const target = deleteTarget;
+    setIsDeleting(true);
+    const deleted = await deletePlan(target.id);
+    setIsDeleting(false);
+    if (!deleted) {
       toast({
-        title: "已刪除",
-        description: `教案「${deleteTarget.name}」已刪除。`,
+        title: "刪除失敗",
+        description: `教案「${target.name}」還在。請確認網路連線後再試一次。`,
+        variant: "destructive",
       });
-      setDeleteTarget(null);
-      setDeleteInput("");
+      return;
     }
+    toast({
+      title: "已刪除",
+      description: `教案「${target.name}」已刪除。`,
+    });
+    // 等待時可能已經關掉、改開另一份教案的視窗，只關自己的
+    setDeleteInput("");
+    setDeleteTarget((current) => (current?.id === target.id ? null : current));
   };
 
   const handleDownloadPlan = useCallback(
@@ -600,7 +620,14 @@ export default function PlansOverview() {
           toast({ title: "匯出成功", description: "已下載 Word 教案。" });
           return;
         }
-        await exportToPdf(exportPersonnel(plan));
+        const result = await exportToPdf(exportPersonnel(plan));
+        if (result.usedFallback) {
+          const detail = result.droppedRichContent.length
+            ? `伺服器匯出暫時無法使用，已改用本機產生簡化版 PDF（可能遺失：${result.droppedRichContent.join("、")}）。`
+            : "伺服器匯出暫時無法使用，已改用本機產生 PDF，排版可能與預期略有差異。";
+          toast({ title: "已下載簡化版 PDF", description: detail });
+          return;
+        }
         toast({ title: "匯出成功", description: "已下載 PDF 教案。" });
       } catch {
         toast({
@@ -665,8 +692,11 @@ export default function PlansOverview() {
     }
 
     toast({
-      title: "批次下載完成（部分失敗）",
-      description: `成功 ${successCount} 份，失敗 ${failCount} 份。請再試一次。`,
+      title: successCount === 0 ? "匯出失敗" : "批次下載完成（部分失敗）",
+      description:
+        successCount === 0
+          ? `${failCount} 份教案下載失敗，請確認網路連線後再試一次。`
+          : `成功 ${successCount} 份，失敗 ${failCount} 份。請再試一次。`,
       variant: "destructive",
     });
   };
@@ -791,6 +821,29 @@ export default function PlansOverview() {
     { id: "grid", label: language === "zh" ? "卡片" : "Grid", title: "畫廊視圖 (Grid)", icon: <LayoutGrid className="h-4 w-4" aria-hidden="true" /> },
     { id: "board", label: language === "zh" ? "看板" : "Board", title: "看板視圖 (Board)", icon: <Kanban className="h-4 w-4" aria-hidden="true" /> },
   ];
+
+  const isFiltered = filterGroup !== "all" || searchQuery.trim().length > 0;
+  const clearFilters = () => {
+    setSearchQuery("");
+    setFilterGroup("all");
+  };
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (groupOrder.length <= 1) return;
+    const currentIndex = Math.max(0, groupOrder.indexOf(filterGroup));
+    let nextIndex = -1;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % groupOrder.length;
+    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + groupOrder.length) % groupOrder.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = groupOrder.length - 1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const nextGroup = groupOrder[nextIndex];
+    hasSwitchedViewRef.current = true;
+    setSwipeDirection(nextIndex >= currentIndex ? 1 : -1);
+    setFilterGroup(nextGroup);
+    tabRefs.current[nextGroup]?.focus();
+  };
 
   return (
     <div
@@ -948,6 +1001,7 @@ export default function PlansOverview() {
                       data-testid="plans-add-trigger"
                       variant="primary"
                       size="md"
+                      disabled={isCreating}
                       className={cn(!isAdmin && "cursor-not-allowed opacity-50")}
                     >
                       {!isAdmin ? (
@@ -955,7 +1009,7 @@ export default function PlansOverview() {
                       ) : (
                         <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                       )}
-                      <span>新增檔案</span>
+                      <span>{isCreating ? "建立中…" : "新增檔案"}</span>
                     </TonalPillButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className={cn("w-48", MENU_CONTENT_CLASS)}>
@@ -965,7 +1019,7 @@ export default function PlansOverview() {
                         <DropdownMenuItem
                           key={group.id}
                           data-testid={`plans-add-group-${group.slug}`}
-                          onSelect={() => handleCreatePlan(group.slug)}
+                          onSelect={() => void handleCreatePlan(group.slug)}
                           className={MENU_ITEM_CLASS}
                         >
                           <span
@@ -995,7 +1049,7 @@ export default function PlansOverview() {
                     size="sm"
                     onClick={() => setMobileSheet("camp")}
                     aria-label={t("SELECT_YEAR")}
-                    className="h-8 max-w-[136px] bg-surface-container px-2.5 text-xs text-muted-foreground hover:bg-surface-container-high"
+                    className="h-11 max-w-[144px] bg-surface-container px-2.5 text-xs text-muted-foreground hover:bg-surface-container-high"
                   >
                     <span className="truncate tabular-nums">
                       {activeCamp?.name
@@ -1016,7 +1070,7 @@ export default function PlansOverview() {
                     onClick={() => setMobileSheet("options")}
                     aria-label="版型與排序"
                     title="版型與排序"
-                    className="bg-surface-container hover:bg-surface-container-high"
+                    className="h-11 w-11 bg-surface-container hover:bg-surface-container-high"
                   >
                     <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                   </TonalPillButton>
@@ -1027,7 +1081,7 @@ export default function PlansOverview() {
                     onClick={() => setMobileSheet("export")}
                     aria-label="批次匯出"
                     title="批次匯出"
-                    className="bg-surface-container hover:bg-surface-container-high"
+                    className="h-11 w-11 bg-surface-container hover:bg-surface-container-high"
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                   </TonalPillButton>
@@ -1036,11 +1090,18 @@ export default function PlansOverview() {
             />
           </div>
 
-          <div className="group-tabs-scroll no-scrollbar flex items-center gap-6 overflow-x-auto sm:gap-7">
+          <div
+            role="tablist"
+            aria-label={language === "zh" ? "組別篩選" : "Group filter"}
+            onKeyDown={handleTabKeyDown}
+            className="group-tabs-scroll no-scrollbar flex items-center gap-6 overflow-x-auto sm:gap-7"
+          >
             <button
               type="button"
+              role="tab"
               data-testid="plans-group-tab-all"
-              aria-pressed={filterGroup === "all"}
+              aria-selected={filterGroup === "all"}
+              tabIndex={filterGroup === "all" ? 0 : -1}
               ref={(el) => {
                 tabRefs.current.all = el;
               }}
@@ -1051,7 +1112,7 @@ export default function PlansOverview() {
                 setFilterGroup("all");
               }}
               className={cn(
-                "relative flex shrink-0 cursor-pointer select-none items-center gap-1 whitespace-nowrap pb-2.5 pt-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                "relative flex min-h-11 shrink-0 cursor-pointer select-none items-center gap-1 whitespace-nowrap pb-2 pt-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-0 md:pb-2.5 md:pt-1",
                 filterGroup === "all"
                   ? "font-semibold text-foreground"
                   : "font-normal text-muted-foreground hover:text-foreground",
@@ -1062,10 +1123,10 @@ export default function PlansOverview() {
                 ({isLoading ? "…" : plans.length})
               </span>
               {filterGroup === "all" && (
-                <motion.div
+                <m.div
                   layoutId="group-tab-underline"
                   className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-tonal-primary"
-                  transition={{ type: "spring", stiffness: 500, damping: 35 }}
+                  transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
                 />
               )}
             </button>
@@ -1078,8 +1139,10 @@ export default function PlansOverview() {
                 <button
                   key={group.id}
                   type="button"
+                  role="tab"
                   data-testid={`plans-group-tab-${group.slug}`}
-                  aria-pressed={isActive}
+                  aria-selected={isActive}
+                  tabIndex={isActive ? 0 : -1}
                   ref={(el) => {
                     tabRefs.current[group.slug] = el;
                   }}
@@ -1091,7 +1154,7 @@ export default function PlansOverview() {
                     setFilterGroup(group.slug);
                   }}
                   className={cn(
-                    "relative flex shrink-0 cursor-pointer select-none items-center gap-1 whitespace-nowrap pb-2.5 pt-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                    "relative flex min-h-11 shrink-0 cursor-pointer select-none items-center gap-1 whitespace-nowrap pb-2 pt-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-0 md:pb-2.5 md:pt-1",
                     isActive
                       ? "font-semibold text-foreground"
                       : "font-normal text-muted-foreground hover:text-foreground",
@@ -1102,10 +1165,10 @@ export default function PlansOverview() {
                     ({isLoading ? "…" : count})
                   </span>
                   {isActive && (
-                    <motion.div
+                    <m.div
                       layoutId="group-tab-underline"
                       className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-tonal-primary"
-                      transition={{ type: "spring", stiffness: 500, damping: 35 }}
+                      transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
                     />
                   )}
                 </button>
@@ -1116,7 +1179,7 @@ export default function PlansOverview() {
 
         {/* ── TOOLBAR (SEARCH + DESKTOP SORT & VIEW PILLS) ── */}
         <div className="mb-5 flex flex-col justify-between gap-3 md:flex-row md:items-center">
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1 md:min-w-[280px]">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
@@ -1127,15 +1190,15 @@ export default function PlansOverview() {
               aria-label={language === "zh" ? "搜尋教案" : "Search plans"}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜尋教案名稱、類別或負責人"
-              className="h-10 w-full rounded-full bg-surface-container pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground transition-shadow duration-150 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-tonal-primary sm:h-11"
+              placeholder="搜尋教案名稱、類別、場地或負責人"
+              className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-base text-foreground placeholder:text-muted-foreground transition-shadow duration-150 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-tonal-primary md:pr-10 md:text-sm"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="清除搜尋"
-                className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:right-2 md:h-7 md:w-7"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -1158,21 +1221,31 @@ export default function PlansOverview() {
                     onClick={() => handleSortClick(option.id)}
                     aria-pressed={isActive}
                     className={cn(
-                      "inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      "relative inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                       isActive
-                        ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                        ? "font-semibold text-tonal-on-primary-soft"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {option.icon}
-                    <span>{option.label}</span>
-                    {isActive && option.id !== "smart" && (
-                      sortDirection === "asc" ? (
-                        <ArrowUp className="h-3 w-3" aria-hidden="true" />
-                      ) : (
-                        <ArrowDown className="h-3 w-3" aria-hidden="true" />
-                      )
+                    {isActive && (
+                      <m.span
+                        layoutId="plans-sort-pill"
+                        aria-hidden="true"
+                        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                        className="absolute inset-0 rounded-full bg-tonal-primary-soft"
+                      />
                     )}
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      {option.icon}
+                      <span>{option.label}</span>
+                      {isActive && option.id !== "smart" && (
+                        sortDirection === "asc" ? (
+                          <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                        )
+                      )}
+                    </span>
                   </button>
                 );
               })}
@@ -1195,13 +1268,23 @@ export default function PlansOverview() {
                     aria-label={option.title}
                     aria-pressed={isActive}
                     className={cn(
-                      "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      "relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                       isActive
-                        ? "bg-tonal-primary text-tonal-on-primary"
+                        ? "text-tonal-on-primary"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {option.icon}
+                    {isActive && (
+                      <m.span
+                        layoutId="plans-view-pill"
+                        aria-hidden="true"
+                        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                        className="absolute inset-0 rounded-full bg-tonal-primary"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center justify-center">
+                      {option.icon}
+                    </span>
                   </button>
                 );
               })}
@@ -1211,11 +1294,11 @@ export default function PlansOverview() {
 
         {/* ── CONTENT ── */}
         <div className="relative w-full flex-1 overflow-hidden overflow-y-auto pr-0 touch-pan-y sm:min-h-[50vh] sm:flex-none sm:overflow-y-visible">
-          <motion.div
+          <m.div
             key={`${filterGroup}-${viewType}`}
-            initial={hasSwitchedViewRef.current ? { opacity: 0, x: swipeDirection * 18 } : false}
+            initial={hasSwitchedViewRef.current && !prefersReducedMotion ? { opacity: 0, x: swipeDirection * 18 } : false}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="w-full"
           >
             {isLoading ? (
@@ -1226,63 +1309,84 @@ export default function PlansOverview() {
                 className="flex min-h-[360px] flex-col items-center justify-center px-6 py-14 text-center sm:px-10 sm:py-20"
               >
                 <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-container-high text-muted-foreground">
-                  <FileText className="h-6 w-6" aria-hidden="true" />
+                  {isFiltered && plans.length > 0 ? (
+                    <Search className="h-6 w-6" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-6 w-6" aria-hidden="true" />
+                  )}
                 </div>
                 <h3 className="mb-1.5 text-lg font-medium text-foreground">
-                  目前沒有任何教案
+                  {isFiltered && plans.length > 0 ? "找不到符合條件的教案" : "目前沒有任何教案"}
                 </h3>
                 <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-                  可以調整組別或搜尋關鍵字，或是建立一份新的教案內容。
+                  {isFiltered && plans.length > 0
+                    ? "請調整組別或搜尋關鍵字，或清除篩選條件查看全部教案。"
+                    : "這個營隊還沒有任何教案，可以建立第一份教案內容。"}
                 </p>
-                {isAdmin && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <TonalPillButton
-                        data-testid="plans-empty-add-trigger"
-                        variant="primary"
-                        size="md"
-                        className="mt-6 h-11 px-6"
-                        onClick={(e) => {
-                          if (groups.length === 0) {
-                            e.preventDefault();
-                            toast({
-                              title: "無法新增",
-                              description: "目前沒有可用組別，請先到設定新增組別。",
-                              variant: "destructive",
-                            });
-                          }
-                        }}
-                      >
-                        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>立即新增教案</span>
-                      </TonalPillButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="center"
-                      side="bottom"
-                      sideOffset={8}
-                      className={cn("w-52", MENU_CONTENT_CLASS)}
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  {isFiltered && plans.length > 0 && (
+                    <TonalPillButton
+                      data-testid="plans-empty-clear-filters"
+                      variant="primary"
+                      size="md"
+                      className="h-11 px-6"
+                      onClick={clearFilters}
                     >
-                      {groups.map((group) => {
-                        const params = getUnifiedGroupBadgeParams(group.slug, group.nameZh);
-                        return (
-                          <DropdownMenuItem
-                            key={group.id}
-                            data-testid={`plans-empty-add-group-${group.slug}`}
-                            onSelect={() => handleCreatePlan(group.slug)}
-                            className={MENU_ITEM_CLASS}
-                          >
-                            <span
-                              className={cn("h-2 w-2 shrink-0 rounded-full", params.colorDot)}
-                              aria-hidden="true"
-                            />
-                            <span>{language === "zh" ? group.nameZh : group.nameEn}</span>
-                          </DropdownMenuItem>
-                        );
-                      })}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+                      <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>清除篩選條件</span>
+                    </TonalPillButton>
+                  )}
+                  {isAdmin && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <TonalPillButton
+                          data-testid="plans-empty-add-trigger"
+                          variant={isFiltered && plans.length > 0 ? "tonal" : "primary"}
+                          size="md"
+                          disabled={isCreating}
+                          className="h-11 px-6"
+                          onClick={(e) => {
+                            if (groups.length === 0) {
+                              e.preventDefault();
+                              toast({
+                                title: "無法新增",
+                                description: "目前沒有可用組別，請先到設定新增組別。",
+                                variant: "destructive",
+                              });
+                            }
+                          }}
+                        >
+                          <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{isCreating ? "建立中…" : "立即新增教案"}</span>
+                        </TonalPillButton>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="center"
+                        side="bottom"
+                        sideOffset={8}
+                        className={cn("w-52", MENU_CONTENT_CLASS)}
+                      >
+                        {groups.map((group) => {
+                          const params = getUnifiedGroupBadgeParams(group.slug, group.nameZh);
+                          return (
+                            <DropdownMenuItem
+                              key={group.id}
+                              data-testid={`plans-empty-add-group-${group.slug}`}
+                              onSelect={() => void handleCreatePlan(group.slug)}
+                              className={MENU_ITEM_CLASS}
+                            >
+                              <span
+                                className={cn("h-2 w-2 shrink-0 rounded-full", params.colorDot)}
+                                aria-hidden="true"
+                              />
+                              <span>{language === "zh" ? group.nameZh : group.nameEn}</span>
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
               </TonalCard>
             ) : viewType === "grid" ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1300,15 +1404,19 @@ export default function PlansOverview() {
                     : "未分類";
 
                   return (
-                    <motion.div
+                    <m.div
                       key={plan.id}
-                      initial={{ opacity: 0, y: 6 }}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{
-                        delay: Math.min(i, 6) * 0.018,
-                        duration: 0.16,
-                        ease: [0.22, 1, 0.36, 1],
-                      }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : {
+                              delay: Math.min(i, 6) * 0.018,
+                              duration: 0.16,
+                              ease: [0.22, 1, 0.36, 1],
+                            }
+                      }
                       className="h-full"
                     >
                       <TonalCard
@@ -1350,7 +1458,7 @@ export default function PlansOverview() {
                           </span>
                         </div>
                       </TonalCard>
-                    </motion.div>
+                    </m.div>
                   );
                 })}
               </div>
@@ -1382,15 +1490,19 @@ export default function PlansOverview() {
                         {items.map((plan, i) => {
                           const members = getPlanDisplayMembers(plan);
                           return (
-                            <motion.div
+                            <m.div
                               key={plan.id}
-                              initial={{ opacity: 0, y: 6 }}
+                              initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                               animate={{ opacity: 1, y: 0 }}
-                              transition={{
-                                delay: Math.min(i, 6) * 0.018,
-                                duration: 0.16,
-                                ease: [0.22, 1, 0.36, 1],
-                              }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : {
+                                      delay: Math.min(i, 6) * 0.018,
+                                      duration: 0.16,
+                                      ease: [0.22, 1, 0.36, 1],
+                                    }
+                              }
                             >
                               <div
                                 onClick={() => handleOpenPlan(plan.id)}
@@ -1408,7 +1520,7 @@ export default function PlansOverview() {
                                     {renderPlanLink(plan, "line-clamp-2")}
                                   </h4>
                                   <div
-                                    className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                                    className="opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     {renderPlanActions(plan)}
@@ -1424,7 +1536,7 @@ export default function PlansOverview() {
                                   </span>
                                 </div>
                               </div>
-                            </motion.div>
+                            </m.div>
                           );
                         })}
                         {items.length === 0 && (
@@ -1465,6 +1577,7 @@ export default function PlansOverview() {
                       index={index}
                       language={language}
                       desktop={desktopList}
+                      animateLayout={!prefersReducedMotion && filteredPlans.length <= 25}
                       handleOpenPlan={handleOpenPlan}
                       prefetchPlan={prefetchPlan}
                       renderPlanLink={renderPlanLink}
@@ -1474,7 +1587,7 @@ export default function PlansOverview() {
                 </div>
               </div>
             )}
-          </motion.div>
+          </m.div>
         </div>
       </div>
 
@@ -1555,7 +1668,7 @@ export default function PlansOverview() {
 
         {mobileSheet === "add" && (
           <div className="space-y-3 pb-4">
-            <h3 className="text-base font-semibold text-foreground">選擇組別新增教案</h3>
+            <h3 role="status" className="text-base font-semibold text-foreground">{isCreating ? "建立中…" : "選擇組別新增教案"}</h3>
             <div className="space-y-1.5">
               {groups.map((group) => {
                 const params = getUnifiedGroupBadgeParams(group.slug, group.nameZh);
@@ -1564,8 +1677,9 @@ export default function PlansOverview() {
                     key={group.id}
                     type="button"
                     data-testid={`plans-add-group-mobile-${group.slug}`}
-                    onClick={() => handleCreatePlan(group.slug)}
-                    className="flex h-12 w-full cursor-pointer items-center gap-3 rounded-2xl bg-surface-container-high px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-container-hover"
+                    disabled={isCreating}
+                    onClick={() => void handleCreatePlan(group.slug)}
+                    className="flex h-12 w-full cursor-pointer items-center gap-3 rounded-2xl bg-surface-container-high px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-container-hover disabled:cursor-wait disabled:opacity-50"
                   >
                     <span
                       className={cn("h-2.5 w-2.5 shrink-0 rounded-full", params.colorDot)}
@@ -1684,61 +1798,76 @@ export default function PlansOverview() {
       </BottomSheet>
 
       {/* ── DELETE CONFIRMATION ── */}
-      <AnimatePresence>
-        {deleteTarget && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-6 backdrop-blur-sm dark:bg-black/70">
-            <motion.div
-              initial={{ scale: 0.96, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.96, opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              data-testid="plan-delete-dialog"
-              className="w-full max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl sm:p-7"
-            >
-              <div className="space-y-2">
-                <h4 className="text-lg font-medium text-foreground">刪除教案檔案</h4>
-                <p className="text-[13px] leading-relaxed text-muted-foreground">
-                  請輸入{" "}
-                  <span className="rounded-md bg-rose-500/12 px-1.5 py-0.5 font-semibold text-rose-600 dark:text-rose-400">
-                    delete
-                  </span>{" "}
-                  以確認永久刪除「{deleteTarget.name}」。此動作不可撤銷。
-                </p>
-              </div>
-              <input
-                data-testid="plan-delete-input"
-                type="text"
-                value={deleteInput}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  setDeleteInput(e.target.value)
-                }
-                placeholder="delete"
-                className="h-11 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
-              <div className="flex justify-end gap-2 pt-1">
-                <TonalPillButton
-                  data-testid="plan-delete-cancel"
-                  variant="ghost"
-                  size="md"
-                  onClick={() => setDeleteTarget(null)}
-                >
-                  取消
-                </TonalPillButton>
-                <TonalPillButton
-                  data-testid="plan-delete-confirm"
-                  variant="primary"
-                  size="md"
-                  onClick={confirmDelete}
-                  disabled={deleteInput !== "delete"}
-                  className="bg-rose-600 text-white hover:bg-rose-700"
-                >
-                  確認刪除
-                </TonalPillButton>
-              </div>
-            </motion.div>
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteInput("");
+          }
+        }}
+      >
+        <DialogContent
+          data-testid="plan-delete-dialog"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            deleteInputRef.current?.focus();
+          }}
+          className="w-[calc(100%-2rem)] max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl sm:p-7"
+        >
+          <DialogHeader className="space-y-2 text-left">
+            <DialogTitle className="text-lg font-medium text-foreground">刪除教案檔案</DialogTitle>
+            <DialogDescription className="text-[13px] leading-relaxed text-muted-foreground">
+              請輸入{" "}
+              <span className="rounded-md bg-rose-500/[0.12] px-1.5 py-0.5 font-semibold text-rose-600 dark:text-rose-400">
+                delete
+              </span>{" "}
+              以確認永久刪除「{deleteTarget?.name}」。此動作不可撤銷。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <label htmlFor="plan-delete-input" className="text-xs font-medium text-muted-foreground">
+              輸入 delete 以確認刪除
+            </label>
+            <input
+              id="plan-delete-input"
+              ref={deleteInputRef}
+              data-testid="plan-delete-input"
+              type="text"
+              value={deleteInput}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setDeleteInput(e.target.value)
+              }
+              placeholder="delete"
+              className="h-11 w-full rounded-full bg-surface-container-high px-4 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500 md:text-sm"
+            />
           </div>
-        )}
-      </AnimatePresence>
+          <div className="flex justify-end gap-2 pt-1">
+            <TonalPillButton
+              data-testid="plan-delete-cancel"
+              variant="ghost"
+              size="md"
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteInput("");
+              }}
+            >
+              {/* 已經送出就不能取消了，這時只是關掉視窗 */}
+              {isDeleting ? "關閉" : "取消"}
+            </TonalPillButton>
+            <TonalPillButton
+              data-testid="plan-delete-confirm"
+              variant="primary"
+              size="md"
+              onClick={() => void confirmDelete()}
+              disabled={deleteInput !== "delete" || isDeleting}
+              className="bg-rose-600 text-white hover:bg-rose-700"
+            >
+              {isDeleting ? "刪除中…" : "確認刪除"}
+            </TonalPillButton>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { lightFormat as format } from "date-fns/lightFormat";
+import { m } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import type { LessonPlan, Group } from "@/types/plan";
 
@@ -27,6 +29,7 @@ interface RowProps {
   index: number;
   language: string;
   desktop: boolean;
+  animateLayout?: boolean;
   handleOpenPlan: (id: string) => void;
   prefetchPlan: (id: string) => void;
   renderPlanLink: (plan: LessonPlan, className?: string) => ReactNode;
@@ -41,6 +44,7 @@ export const PlanListRow = memo(function PlanListRow({
   index,
   language,
   desktop,
+  animateLayout = false,
   handleOpenPlan,
   prefetchPlan,
   renderPlanLink,
@@ -52,9 +56,12 @@ export const PlanListRow = memo(function PlanListRow({
   const indexStr = String(index + 1).padStart(2, "0");
   const isUncategorized = !category || category === "無分類";
   const groupLabel = group ? (language === "zh" ? group.nameZh : group.nameEn) : "未分類";
+  const layoutTransition = animateLayout ? { layout: M3_SPRING_DEFAULT_SPATIAL } : undefined;
 
   return desktop ? (
-    <div
+    <m.div
+      layout={animateLayout ? "position" : false}
+      transition={layoutTransition}
       data-testid={`plan-row-${plan.id}`}
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}
@@ -119,16 +126,18 @@ export const PlanListRow = memo(function PlanListRow({
       <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
         {actions}
       </div>
-    </div>
+    </m.div>
   ) : (
-    <div
+    <m.div
+      layout={animateLayout ? "position" : false}
+      transition={layoutTransition}
       data-testid={`plan-card-mobile-${plan.id}`}
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}
       onTouchStart={() => prefetchPlan(plan.id)}
       className="cursor-pointer px-1 py-3.5 transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-container/60 dark:px-4 dark:hover:bg-tonal-primary/[0.06] first:dark:rounded-t-[24px] last:dark:rounded-b-[24px]"
     >
-      {/* Row 1: Colored index + Plan name + assignee beside it + Group label */}
+      {/* Row 1: Colored index + Plan name (full width) + Group dot & label */}
       <div className="flex items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <span
@@ -139,28 +148,31 @@ export const PlanListRow = memo(function PlanListRow({
           >
             {indexStr}
           </span>
-          <h3 className="min-w-0 truncate text-[15px] font-medium text-foreground">
+          <h3 className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
             {renderPlanLink(plan, "block truncate")}
           </h3>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className={cn("h-2 w-2 shrink-0 rounded-full", groupBadge.colorDot)} aria-hidden="true" />
+          <span>{groupLabel}</span>
+        </span>
+      </div>
+
+      {/* Row 2: Category & assignee + Date & actions */}
+      <div className="mt-1 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-6 text-xs text-muted-foreground">
+          {!isUncategorized && category && (
+            <span className="shrink-0 truncate max-w-[42%]">{category}</span>
+          )}
+          {!isUncategorized && category && members && (
+            <span aria-hidden="true" className="shrink-0 opacity-50">·</span>
+          )}
           {members && (
-            <span
-              title={members}
-              className="max-w-[34%] shrink-0 truncate text-xs text-muted-foreground"
-            >
+            <span title={members} className="min-w-0 truncate">
               {members}
             </span>
           )}
         </div>
-        <span className="shrink-0 text-xs text-muted-foreground">{groupLabel}</span>
-      </div>
-
-      {/* Row 2: Category alone + Date & actions */}
-      <div className="mt-1 flex items-center justify-between gap-2">
-        {!isUncategorized && category ? (
-          <span className="min-w-0 truncate pl-6 text-xs text-muted-foreground">{category}</span>
-        ) : (
-          <span />
-        )}
         <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <span className="text-xs tabular-nums text-muted-foreground">
             {plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}
@@ -168,6 +180,6 @@ export const PlanListRow = memo(function PlanListRow({
           {actions}
         </div>
       </div>
-    </div>
+    </m.div>
   );
 });

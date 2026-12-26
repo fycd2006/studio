@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, CircleCheck, MessageSquareWarning } from "lucide-react";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { ArrowLeft, Check, Copy, MessageSquareWarning } from "lucide-react";
+import { M3_SPRING_FAST_SPATIAL } from "@/lib/m3-motion";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import { FeedbackTrace } from "@/components/FeedbackTrace";
 import {
@@ -14,6 +17,7 @@ import { feedbackContext, hasPreviousFeedbackTrace, newFeedbackId, sendFeedback 
 type Category = (typeof feedbackCategories)[number];
 
 export default function FeedbackPage() {
+  const prefersReducedMotion = useReducedMotion();
   const [category, setCategory] = useState<Category>("interrupted");
   const [description, setDescription] = useState("");
   const [includeTrace, setIncludeTrace] = useState(true);
@@ -23,8 +27,20 @@ export default function FeedbackPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
+  const [copiedReceipt, setCopiedReceipt] = useState(false);
   const attempt = useRef<FeedbackReport>(null);
   const sending = useRef(false);
+
+  async function copyReceipt() {
+    if (!receipt) return;
+    try {
+      await navigator.clipboard.writeText(receipt);
+      setCopiedReceipt(true);
+      window.setTimeout(() => setCopiedReceipt(false), 2000);
+    } catch {
+      setCopiedReceipt(false);
+    }
+  }
 
   useEffect(() => {
     if (new URLSearchParams(location.search).get("issue") === "home-flicker") setCategory("home-flicker");
@@ -75,23 +91,131 @@ export default function FeedbackPage() {
             <h1 className="text-2xl font-medium tracking-tight">回報網站問題</h1>
           </div>
           {receipt ? (
-            <div role="status" className="mt-5 space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4">
-              <p className="flex items-center gap-2 font-medium"><CircleCheck aria-hidden size={18} /> 已收到回報</p>
+            <m.div
+              role="status"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+              }
+              className="mt-5 space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4"
+            >
+              <p className="flex items-center gap-2 font-medium">
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0 text-emerald-600 dark:text-emerald-400"
+                >
+                  <m.circle
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                    }
+                  />
+                  <m.path
+                    d="m9 12 2 2 4-4"
+                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.32, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
+                    }
+                  />
+                </svg>
+                已收到回報
+              </p>
               <p className="text-sm text-muted-foreground">如需追蹤，請將回報編號提供給管理員。</p>
-              <p className="break-all font-mono text-sm">{receipt}</p>
-            </div>
+              <div className="flex flex-wrap items-center gap-2 rounded-md bg-background/80 px-3 py-2">
+                <p className="min-w-0 flex-1 break-all font-mono text-sm">{receipt}</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => void copyReceipt()} className="min-h-11 shrink-0 sm:min-h-9">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {copiedReceipt ? (
+                      <m.span
+                        key="copied"
+                        initial={prefersReducedMotion ? false : { scale: 0.6, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={prefersReducedMotion ? undefined : { scale: 0.6, opacity: 0 }}
+                        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                        className="inline-flex items-center"
+                      >
+                        <Check aria-hidden size={15} />
+                      </m.span>
+                    ) : (
+                      <m.span
+                        key="copy"
+                        initial={prefersReducedMotion ? false : { scale: 0.6, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={prefersReducedMotion ? undefined : { scale: 0.6, opacity: 0 }}
+                        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                        className="inline-flex items-center"
+                      >
+                        <Copy aria-hidden size={15} />
+                      </m.span>
+                    )}
+                  </AnimatePresence>
+                  {copiedReceipt ? "已複製" : "複製編號"}
+                </Button>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-11 sm:min-h-9"
+                onClick={() => {
+                  attempt.current = null;
+                  setDescription("");
+                  setReceipt("");
+                  setCopiedReceipt(false);
+                  setError("");
+                }}
+              >
+                再回報一筆
+              </Button>
+            </m.div>
           ) : (
             <form onSubmit={submit} className="mt-5 space-y-4">
               <fieldset disabled={busy} className="space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor="feedback-category" className="text-sm font-medium">問題類型</label>
-                  <select id="feedback-category" value={category} onChange={event => {
-                    attempt.current = null;
-                    setPreferPrior(undefined);
-                    setCategory(event.target.value as Category);
-                  }} className="min-h-11 w-full rounded-2xl border-0 bg-surface-container-high px-3.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary">
-                    {feedbackCategories.map(value => <option key={value} value={value}>{feedbackCategoryLabels[value]}</option>)}
-                  </select>
+                  <Select
+                    value={category}
+                    onValueChange={(value) => {
+                      attempt.current = null;
+                      setPreferPrior(undefined);
+                      setCategory(value as Category);
+                    }}
+                    disabled={busy}
+                  >
+                    <SelectTrigger
+                      id="feedback-category"
+                      className="h-11 w-full rounded-xl border-input bg-background/70 px-3.5 text-base text-foreground transition-colors hover:border-foreground/30 focus:ring-tonal-primary focus:ring-offset-0 dark:bg-surface-container-high/70 md:text-sm"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl border border-foreground/10 shadow-xl">
+                      {feedbackCategories.map(value => (
+                        <SelectItem key={value} value={value} className="min-h-10 cursor-pointer rounded-lg text-sm">
+                          {feedbackCategoryLabels[value]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="feedback-description" className="text-sm font-medium">發生了什麼事？</label>
@@ -99,13 +223,13 @@ export default function FeedbackPage() {
                     attempt.current = null;
                     setDescription(event.target.value);
                   }} required maxLength={FEEDBACK_DESCRIPTION_LIMIT} rows={5}
-                    placeholder="例如在 LINE 內快速切換首頁和教案，畫面顯示「重複發生問題」"
+                    placeholder={"例如：在 LINE 切換首頁和教案時\n畫面顯示「重複發生問題」"}
                     aria-describedby="feedback-help"
-                    className="w-full rounded-2xl border-0 bg-surface-container-high p-3.5 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary" />
+                    className="w-full rounded-xl border border-input bg-background/70 p-3.5 text-base text-foreground placeholder:text-muted-foreground/80 transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high/70 md:text-sm" />
                   <p id="feedback-help" className="text-xs text-muted-foreground">請描述開啟網站的 App、操作順序和錯誤文字。如果知道裝置與 iOS 版本，也可以一起填寫。請勿填入密碼或營隊通行碼。</p>
                 </div>
-                <div className="rounded-2xl bg-surface-container-high/60 px-3.5 py-2.5">
-                  <label className="flex min-h-9 items-center gap-2 text-sm">
+                <div className="rounded-xl border border-foreground/[0.08] bg-surface-container/60 px-3.5 py-2.5">
+                  <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
                     <input type="checkbox" checked={includeTrace} onChange={event => {
                       attempt.current = null;
                       setIncludeTrace(event.target.checked);
@@ -114,7 +238,7 @@ export default function FeedbackPage() {
                   </label>
                   {includeTrace && trace && (
                     <details className="text-sm">
-                      <summary className="cursor-pointer py-1 text-muted-foreground">查看附上的操作</summary>
+                      <summary className="min-h-11 cursor-pointer py-2.5 leading-6 text-muted-foreground sm:min-h-9 sm:py-1.5">查看附上的操作</summary>
                       {hasPrior && <div role="group" aria-label="操作紀錄來源" className="my-1 flex flex-wrap gap-2">
                         <Button type="button" size="sm" variant={preferPrior === true ? "secondary" : "outline"} onClick={() => {
                           attempt.current = null;

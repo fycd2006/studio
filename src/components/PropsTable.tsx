@@ -4,6 +4,7 @@ import { PropItem } from "@/types/plan";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2 } from "lucide-react";
 import { useRef, useEffect, useState, useCallback } from "react";
+import { m, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
 
@@ -14,12 +15,14 @@ function CellTextarea({
   value,
   onChange,
   placeholder,
+  ariaLabel,
   className,
   readOnly = false,
 }: {
   value: string;
   onChange: (val: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   className?: string;
   readOnly?: boolean;
 }) {
@@ -52,10 +55,11 @@ function CellTextarea({
       readOnly={readOnly}
       disabled={readOnly}
       placeholder={placeholder}
+      aria-label={ariaLabel}
       className={cn(
         "w-full resize-none bg-transparent py-2.5 px-3 text-[13px] text-foreground leading-relaxed",
         "placeholder:text-fg-muted/40",
-        "focus:outline-none focus:bg-amber-500/5",
+        "focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary focus:bg-amber-500/5",
         "min-h-[40px] overflow-hidden transition-colors",
         className,
       )}
@@ -70,12 +74,14 @@ function CellInput({
   value,
   onChange,
   placeholder,
+  ariaLabel,
   className,
   readOnly = false,
 }: {
   value: string;
   onChange: (val: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   className?: string;
   readOnly?: boolean;
 }) {
@@ -96,10 +102,11 @@ function CellInput({
       readOnly={readOnly}
       disabled={readOnly}
       placeholder={placeholder}
+      aria-label={ariaLabel}
       className={cn(
         "w-full h-[40px] bg-transparent text-center text-[13px] text-foreground",
         "placeholder:text-fg-muted/40",
-        "focus:outline-none focus:bg-amber-500/5",
+        "focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary focus:bg-amber-500/5",
         "transition-colors",
         className,
       )}
@@ -121,6 +128,29 @@ interface PropsTableProps {
 
 export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readOnly = false }: PropsTableProps) {
   const { t, language } = useTranslation();
+  const prefersReducedMotion = useReducedMotion();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const hasMountedRef = useRef(false);
+
+  useEffect(() => {
+    hasMountedRef.current = true;
+    return () => {
+      hasMountedRef.current = false;
+    };
+  }, []);
+
+  const updateScrollCue = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanScrollRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollCue();
+    window.addEventListener("resize", updateScrollCue);
+    return () => window.removeEventListener("resize", updateScrollCue);
+  }, [updateScrollCue, value.length]);
 
   const handleAddRow = () => {
     if (readOnly) return;
@@ -168,8 +198,9 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
         }}
       >
         {/* ── Horizontal scroll wrapper ── */}
-        <div className="w-full overflow-x-auto">
-          <table className="w-full border-collapse" style={{ minWidth: 460, touchAction: 'manipulation' }}>
+        <div className="relative">
+          <div ref={scrollRef} onScroll={updateScrollCue} className="w-full overflow-x-auto">
+            <table className="w-full border-collapse" style={{ minWidth: 460, touchAction: 'manipulation' }}>
             {/* ──────── COLGROUP — controls column proportions ──────── */}
             <colgroup>
               <col style={{ width: "36%" }} />
@@ -186,10 +217,10 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                   {t("PROP_NAME")}
                 </th>
                 <th className={cn("text-center px-1 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
-                  Qty
+                  {t("QUANTITY")}
                 </th>
                 <th className={cn("text-center px-1 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
-                  Unit
+                  {t("UNIT")}
                 </th>
                 <th className={cn("text-left px-3 py-2.5 text-xs font-semibold text-muted-foreground", borderCell)}>
                   {t("OP_REMARKS")}
@@ -202,8 +233,11 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
             <tbody>
               {value && value.length > 0 ? (
                 value.map((row, idx) => (
-                  <tr
+                  <m.tr
                     key={row.id}
+                    initial={hasMountedRef.current && !prefersReducedMotion ? { opacity: 0 } : false}
+                    animate={{ opacity: 1 }}
+                    transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
                     className={cn(
                       "group transition-colors",
                       "hover:bg-black/[0.02] dark:hover:bg-white/[0.03]",
@@ -216,6 +250,7 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                         value={row.name}
                         onChange={(v) => handleUpdateRow(row.id, "name", v)}
                         placeholder={t("PROP_NAME")}
+                        ariaLabel={`第 ${idx + 1} 列${t("PROP_NAME")}`}
                         readOnly={readOnly}
                       />
                     </td>
@@ -225,6 +260,7 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                         value={row.quantity}
                         onChange={(v) => handleUpdateRow(row.id, "quantity", v)}
                         placeholder="—"
+                        ariaLabel={row.name?.trim() ? `${row.name.trim()} ${t("QUANTITY")}` : `第 ${idx + 1} 列${t("QUANTITY")}`}
                         readOnly={readOnly}
                       />
                     </td>
@@ -234,6 +270,7 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                         value={row.unit}
                         onChange={(v) => handleUpdateRow(row.id, "unit", v)}
                         placeholder="—"
+                        ariaLabel={row.name?.trim() ? `${row.name.trim()} ${t("UNIT")}` : `第 ${idx + 1} 列${t("UNIT")}`}
                         readOnly={readOnly}
                       />
                     </td>
@@ -243,22 +280,26 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                         value={row.remarks || ""}
                         onChange={(v) => handleUpdateRow(row.id, "remarks", v)}
                         placeholder={t("OP_REMARKS")}
+                        ariaLabel={row.name?.trim() ? `${row.name.trim()} ${t("OP_REMARKS")}` : `第 ${idx + 1} 列${t("OP_REMARKS")}`}
                         readOnly={readOnly}
                       />
                     </td>
                     {/* Delete */}
                     <td className={cn("align-middle p-0 text-center no-print", borderLast)}>
                       <Button
+                        type="button"
                         variant="ghost"
                         size="icon"
                         disabled={readOnly}
-                        className="h-8 w-8 text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-500 dark:hover:text-rose-400 transition-[opacity,color]"
+                        aria-label={row.name?.trim() ? `刪除 ${row.name.trim()}` : "刪除此列"}
+                        title={row.name?.trim() ? `刪除 ${row.name.trim()}` : "刪除此列"}
+                        className="h-9 w-9 text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-rose-500 dark:hover:text-rose-400 transition-[opacity,color]"
                         onClick={() => handleRemoveRow(row.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </Button>
                     </td>
-                  </tr>
+                  </m.tr>
                 ))
               ) : (
                 <tr>
@@ -292,8 +333,20 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                 </tr>
               </tfoot>
             )}
-          </table>
+            </table>
+          </div>
+          {canScrollRight && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface-container to-transparent md:hidden print:hidden"
+            />
+          )}
         </div>
+        {canScrollRight && (
+          <p className="md:hidden print:hidden px-3 pb-2 text-right text-[11px] text-muted-foreground">
+            可左右滑動檢視完整欄位 →
+          </p>
+        )}
       </div>
     </div>
   );

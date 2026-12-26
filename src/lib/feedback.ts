@@ -14,7 +14,7 @@ export const feedbackCategories = ["interrupted", "home-flicker", "navigation", 
 
 export const feedbackLabels: Record<(typeof feedbackPages)[number] | (typeof feedbackActions)[number], string> = {
   home: "首頁", login: "登入", plans: "教案總覽", "plan-editor": "教案編輯",
-  admin: "營務工具", settings: "設定", history: "版本紀錄", other: "其他頁面",
+  admin: "營務工具", settings: "設定", history: "異動紀錄", other: "其他頁面",
   open: "進入頁面", tap: "點擊", scroll: "捲動", swipe: "滑動",
   "nav-home": "點選首頁", "nav-plans": "點選教案", "nav-admin": "點選營務工具", "nav-settings": "點選設定",
   "nav-timer": "點選計時", "nav-tables": "點選闖關", "nav-props": "點選道具",

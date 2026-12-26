@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
+import { m, useReducedMotion } from 'framer-motion';
 import { Image as ImageIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -11,11 +12,13 @@ let cachedHeroImages: string[] | null = null;
 let cachedHeroImagesAt = 0;
 
 export function HeroCarousel() {
+  const prefersReducedMotion = useReducedMotion();
   const hasFreshCache = cachedHeroImages !== null && Date.now() - cachedHeroImagesAt < HERO_CACHE_TTL_MS;
   const [images, setImages] = useState<string[]>(() => (hasFreshCache && cachedHeroImages ? cachedHeroImages : []));
   const [activeIndex, setActiveIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(() => !hasFreshCache);
   const [error, setError] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(true);
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
@@ -53,13 +56,21 @@ export function HeroCarousel() {
   }, []);
 
   useEffect(() => {
-    if (images.length <= 1) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
+    const onVisibilityChange = () => {
+      setIsTabVisible(document.visibilityState !== 'hidden');
+    };
+    onVisibilityChange();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  useEffect(() => {
+    if (images.length <= 1 || !isTabVisible) return;
+    const timer = window.setTimeout(() => {
       setActiveIndex((prev) => (prev + 1) % images.length);
     }, AUTOPLAY_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [images.length]);
+    return () => window.clearTimeout(timer);
+  }, [images.length, activeIndex, isTabVisible]);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -76,6 +87,10 @@ export function HeroCarousel() {
         );
       }
     }
+    touchStartX.current = null;
+  };
+
+  const handleTouchCancel = () => {
     touchStartX.current = null;
   };
 
@@ -100,6 +115,7 @@ export function HeroCarousel() {
       className="w-full h-full relative group overflow-hidden touch-pan-y"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
       {images.map((url, idx) => {
         const isActive = idx === currentIndex;
@@ -117,13 +133,27 @@ export function HeroCarousel() {
               alt={`Camp Highlights ${idx + 1}`}
               loading={idx === 0 ? "eager" : "lazy"}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover select-none transition-transform [transition-duration:10000ms] ease-linear hover:scale-110"
+              className="w-full h-full object-cover select-none transition-transform [transition-duration:10000ms] ease-linear hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100"
             />
           </div>
         );
       })}
       {/* Decorative Overlay for contrast */}
       <div className="absolute inset-0 bg-gradient-to-t from-stone-900/30 via-transparent to-stone-900/10 dark:from-slate-900/50 dark:via-slate-900/10 dark:to-slate-900/30 pointer-events-none z-10" />
+      {images.length > 1 && !prefersReducedMotion && isTabVisible && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2px] overflow-hidden"
+        >
+          <m.div
+            key={currentIndex}
+            className="h-full w-full origin-left bg-tonal-primary"
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: AUTOPLAY_INTERVAL_MS / 1000, ease: 'linear' }}
+          />
+        </div>
+      )}
     </div>
   );
 }

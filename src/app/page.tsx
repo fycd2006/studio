@@ -1,8 +1,10 @@
 "use client";
 
 import { usePlans } from "@/hooks/use-plans";
+import { useAuth } from "@/lib/auth-context";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { animate, m, useMotionValue, useReducedMotion } from "framer-motion";
 import {
   Clock,
   MapPin,
@@ -20,35 +22,92 @@ import { RotatingText } from "@/components/RotatingText";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import { useTranslation } from "@/lib/i18n-context";
 
-function parseStartTime(dateStr?: string): number | null {
+function parseLocalDate(dateStr?: string): Date | null {
   if (!dateStr) return null;
-  const time = new Date(dateStr).getTime();
-  return Number.isNaN(time) ? null : time;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    const date = new Date(Number(y), Number(m) - 1, Number(d));
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const fallback = new Date(dateStr);
+  return Number.isNaN(fallback.getTime()) ? null : fallback;
+}
+
+function parseStartTime(dateStr?: string): number | null {
+  const date = parseLocalDate(dateStr);
+  return date ? date.getTime() : null;
+}
+
+function parseEndOfDayTime(dateStr?: string): number | null {
+  const date = parseLocalDate(dateStr);
+  if (!date) return null;
+  date.setHours(23, 59, 59, 999);
+  return date.getTime();
 }
 
 function getDaysRemaining(targetDate: string | undefined, nowMs: number): number | null {
-  const target = parseStartTime(targetDate);
-  if (target === null) return null;
-  return Math.ceil((target - nowMs) / (1000 * 60 * 60 * 24));
+  const target = parseLocalDate(targetDate);
+  if (!target) return null;
+  const now = new Date(nowMs);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.round((target.getTime() - todayStart) / (1000 * 60 * 60 * 24));
 }
 
 function formatStageDate(start?: string, end?: string, compact = false): string {
   if (!start) return compact ? "TBD" : "時程待定 (TBD)";
-  const startDate = new Date(start);
-  if (Number.isNaN(startDate.getTime())) return compact ? "TBD" : "時程待定 (TBD)";
+  const startDate = parseLocalDate(start);
+  if (!startDate) return compact ? "TBD" : "時程待定 (TBD)";
   if (compact) return format(startDate, "MM/dd");
   const startStr = format(startDate, "yyyy/MM/dd");
   if (end && end !== start) {
-    const endDate = new Date(end);
-    if (!Number.isNaN(endDate.getTime())) {
+    const endDate = parseLocalDate(end);
+    if (endDate) {
       return `${startStr} ~ ${format(endDate, "MM/dd")}`;
     }
   }
   return startStr;
 }
 
+function AnimatedNumber({
+  value,
+  className,
+}: {
+  value: number;
+  className?: string;
+}) {
+  const prefersReducedMotion = useReducedMotion();
+  const motionValue = useMotionValue(value);
+  const [display, setDisplay] = useState(value);
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    if (prefersReducedMotion) {
+      motionValue.set(value);
+      setDisplay(Math.round(value));
+      initializedRef.current = true;
+      return;
+    }
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      motionValue.set(0);
+    }
+    const controls = animate(motionValue, value, {
+      duration: 0.32,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (latest) => setDisplay(Math.round(latest)),
+    });
+    return () => controls.stop();
+  }, [value, prefersReducedMotion, motionValue]);
+
+  return <span className={cn("tabular-nums", className)}>{display}</span>;
+}
+
 export default function Home() {
+  const prefersReducedMotion = useReducedMotion();
   const router = useRouter();
+  const { role } = useAuth();
+  const isAdmin = role === "admin";
   const { camps, activeCampId, plans, groups, isLoading } = usePlans();
   const { t, language } = useTranslation();
   const activeCamp = camps?.find((c) => c.id === activeCampId);
@@ -71,10 +130,10 @@ export default function Home() {
 
   useEffect(() => {
     if (isLoading) return;
-    if ((camps?.length || 0) === 0) {
+    if ((camps?.length || 0) === 0 && isAdmin) {
       router.replace("/settings?createProject=1");
     }
-  }, [isLoading, camps, router]);
+  }, [isLoading, camps, isAdmin, router]);
 
   const heroQuotes = useMemo(
     () =>
@@ -198,6 +257,14 @@ export default function Home() {
     [activeCamp?.campStartDate, nowMs],
   );
 
+  const campStatus = useMemo(() => {
+    if (daysToCamp === null) return { state: "unset" as const, dayNumber: 0 };
+    if (daysToCamp > 0) return { state: "upcoming" as const, dayNumber: 0 };
+    const endMs = parseEndOfDayTime(activeCamp?.campEndDate || activeCamp?.campStartDate);
+    if (endMs !== null && nowMs > endMs) return { state: "ended" as const, dayNumber: 0 };
+    return { state: "live" as const, dayNumber: Math.max(1, Math.abs(daysToCamp) + 1) };
+  }, [daysToCamp, activeCamp?.campEndDate, activeCamp?.campStartDate, nowMs]);
+
   const safeGroups = useMemo(() => {
     if (!groups || groups.length === 0) {
       return [
@@ -242,18 +309,54 @@ export default function Home() {
         : "upcoming";
   const ActiveIcon = activeNode.icon;
 
+  if (!isLoading && (camps?.length || 0) === 0 && !isAdmin) {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-background px-5 py-24 text-foreground">
+        <TonalCard className="mx-auto flex w-full max-w-md flex-col items-center space-y-4 p-8 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-tonal-primary-soft text-tonal-on-primary-soft">
+            <Tent className="h-7 w-7" aria-hidden="true" />
+          </div>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">
+            {language === "zh" ? "目前尚無可用的營隊專案" : "No camp project available yet"}
+          </h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {language === "zh"
+              ? "請等待管理員建立營隊專案後再開始協作。建立完成後重新整理頁面即可進入。"
+              : "Please wait for an admin to create a camp project. Refresh the page once it is ready."}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <TonalPillButton
+              variant="primary"
+              size="md"
+              className="min-h-11"
+              onClick={() => window.location.reload()}
+            >
+              {language === "zh" ? "重新整理" : "Refresh"}
+            </TonalPillButton>
+            <Link
+              href="/settings"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-surface-container-high px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-container-hover"
+            >
+              {t("SETTINGS")}
+            </Link>
+          </div>
+        </TonalCard>
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex min-h-screen w-full flex-col overflow-x-clip bg-background font-sans text-foreground transition-colors selection:bg-tonal-primary/20">
       {/* ── 1. HERO (bleeds to y = 0 behind borderless header) ── */}
       <section className="relative flex min-h-[58svh] w-full flex-col justify-end overflow-hidden px-5 pb-8 pt-20 sm:min-h-[68svh] sm:px-10 sm:pb-12 sm:pt-28 md:px-14 xl:px-20">
         <div
           data-feedback-home-photos
-          className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+          className="absolute inset-0 z-0 overflow-hidden"
         >
           <HeroCarousel />
-          <div className="absolute inset-0 z-10 w-full bg-gradient-to-r from-background via-background/95 to-transparent sm:w-[82%] md:w-[74%]" />
-          <div className="absolute inset-x-0 bottom-0 z-10 h-48 bg-gradient-to-t from-background via-background/90 to-transparent" />
-          <div className="absolute inset-x-0 top-0 z-10 h-24 bg-gradient-to-b from-background/70 to-transparent" />
+          <div className="pointer-events-none absolute inset-0 z-10 w-full bg-gradient-to-r from-background via-background/95 to-transparent sm:w-[82%] md:w-[74%]" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-48 bg-gradient-to-t from-background via-background/90 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-24 bg-gradient-to-b from-background/70 to-transparent" />
         </div>
 
         <div className="relative z-20 mx-auto flex w-full max-w-[1440px] flex-col gap-8 md:flex-row md:items-end md:justify-between">
@@ -285,18 +388,35 @@ export default function Home() {
 
           {/* Right editorial countdown anchor (no boxed card, no 4-col HUD) */}
           <div className="flex items-baseline gap-2.5 md:block md:shrink-0 md:text-right">
-            <div className="flex items-baseline gap-2 leading-none md:justify-end">
-              <span className="text-[44px] font-light tracking-[-0.04em] tabular-nums text-foreground md:text-[88px]">
-                {daysToCamp !== null ? (daysToCamp > 0 ? daysToCamp : 0) : "--"}
-              </span>
-              <span className="text-sm font-medium text-muted-foreground md:text-lg">
-                {daysToCamp !== null && daysToCamp <= 0
-                  ? language === "zh"
-                    ? "進行中"
-                    : "Live"
-                  : t("DAYS_REMAINING")}
-              </span>
-            </div>
+            {campStatus.state === "live" ? (
+              <div className="flex items-baseline gap-2.5 leading-none md:justify-end">
+                <span className="text-[36px] font-semibold tracking-[-0.03em] text-tonal-primary md:text-[64px]">
+                  {language === "zh" ? "進行中" : "LIVE"}
+                </span>
+                <span className="text-sm font-medium tabular-nums text-muted-foreground md:text-lg">
+                  {language === "zh" ? (
+                    <>第 <AnimatedNumber value={campStatus.dayNumber} /> 天</>
+                  ) : (
+                    <>Day <AnimatedNumber value={campStatus.dayNumber} /></>
+                  )}
+                </span>
+              </div>
+            ) : campStatus.state === "ended" ? (
+              <div className="flex items-baseline gap-2 leading-none md:justify-end">
+                <span className="text-[36px] font-medium tracking-[-0.03em] text-muted-foreground md:text-[64px]">
+                  {language === "zh" ? "已結束" : "Ended"}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-baseline gap-2 leading-none md:justify-end">
+                <span className="text-[44px] font-light tracking-[-0.04em] tabular-nums text-foreground md:text-[88px]">
+                  {daysToCamp !== null ? <AnimatedNumber value={daysToCamp} /> : "--"}
+                </span>
+                <span className="text-sm font-medium text-muted-foreground md:text-lg">
+                  {t("DAYS_REMAINING")}
+                </span>
+              </div>
+            )}
             <div className="text-[13px] font-medium text-tonal-primary md:mt-2">
               {timeline[currentFocusedIdx]?.label}
             </div>
@@ -317,7 +437,7 @@ export default function Home() {
                 variant="soft"
                 size="sm"
                 onClick={() => setSelectedStage(currentFocusedIdx)}
-                className="h-8 px-3 text-xs"
+                className="min-h-11 px-3 text-xs sm:h-8 sm:min-h-0"
               >
                 回到{timeline[currentFocusedIdx]?.label}
               </TonalPillButton>
@@ -337,9 +457,15 @@ export default function Home() {
 
         {/* Continuous horizontal progress rail */}
         <div className="mb-4 h-[3px] w-full overflow-hidden rounded-full bg-surface-container-high">
-          <div
-            className="h-full rounded-full bg-tonal-primary transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-            style={{ width: `${railWidthPct}%` }}
+          <m.div
+            className="h-full w-full origin-left rounded-full bg-tonal-primary"
+            initial={prefersReducedMotion ? false : { scaleX: 0 }}
+            animate={{ scaleX: railWidthPct / 100 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }
+            }
           />
         </div>
 
@@ -360,16 +486,23 @@ export default function Home() {
             const Icon = node.icon;
 
             return (
-              <button
+              <m.button
                 key={node.code}
                 type="button"
                 role="tab"
                 aria-selected={isExpanded}
                 data-feedback-action="home-timeline-select"
                 onClick={() => setSelectedStage(i)}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { delay: i * 0.04, duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                }
                 className={cn(
                   "relative min-w-[74px] overflow-hidden rounded-[26px] text-left",
-                  "transition-[flex-grow,background-color,box-shadow,color,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                  "transition-[flex-grow,background-color,box-shadow,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                   isExpanded ? "flex-[4.3] cursor-default" : "flex-1 cursor-pointer hover:flex-[1.35]",
                   st === "current"
@@ -458,7 +591,7 @@ export default function Home() {
                         aria-hidden="true"
                       />
                     )}
-                    <span className="whitespace-nowrap text-[17px] font-medium tracking-tight">
+                    <span className="max-w-full break-words px-1 text-center text-[15px] font-medium leading-tight tracking-tight lg:text-[17px]">
                       {node.label}
                     </span>
                   </div>
@@ -466,28 +599,44 @@ export default function Home() {
                     {formatStageDate(node.start, node.end, true)}
                   </span>
                 </div>
-              </button>
+              </m.button>
             );
           })}
         </div>
 
-        {/* Mobile: zero-scroll 6-stop grid + elevated tonal focus card */}
+        {/* Mobile: zero-scroll 6-stop grid (3x2 in English) + elevated tonal focus card */}
         <div className="space-y-3.5 md:hidden">
-          <div className="grid grid-cols-6 gap-1" role="tablist" aria-label={t("MILESTONES")}>
+          <div
+            className={cn(
+              "grid",
+              language === "zh" ? "grid-cols-6 gap-1" : "grid-cols-3 gap-1.5",
+            )}
+            role="tablist"
+            aria-label={t("MILESTONES")}
+          >
             {timeline.map((node, i) => {
               const isSelected = i === selectedStage;
               const isCurrent = i === currentFocusedIdx;
               const isPast = i < currentFocusedIdx;
               return (
-                <button
+                <m.button
                   key={node.code}
+                  id={`mobile-milestone-tab-${node.code}`}
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
+                  aria-controls="mobile-milestone-panel"
                   data-feedback-action="home-timeline-select"
                   onClick={() => setSelectedStage(i)}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { delay: i * 0.04, duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                  }
                   className={cn(
-                    "inline-flex h-9 cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-1 text-xs font-medium transition-colors duration-150 motion-reduce:transition-none",
+                    "inline-flex min-h-11 cursor-pointer items-center justify-center break-words rounded-full px-1.5 py-1 text-center text-[11px] font-medium leading-tight transition-colors duration-150 motion-reduce:transition-none sm:text-xs md:h-9 md:min-h-0",
                     isSelected
                       ? "bg-tonal-primary font-semibold text-tonal-on-primary"
                       : isCurrent
@@ -498,12 +647,15 @@ export default function Home() {
                   )}
                 >
                   {node.label}
-                </button>
+                </m.button>
               );
             })}
           </div>
 
           <div
+            id="mobile-milestone-panel"
+            role="tabpanel"
+            aria-labelledby={`mobile-milestone-tab-${activeNode.code}`}
             className={cn(
               "relative flex min-h-[178px] flex-col justify-between overflow-hidden rounded-[28px] p-6 transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none",
               activeNodeState === "current"
@@ -548,7 +700,7 @@ export default function Home() {
               </span>
             </div>
 
-            <h3 className="relative z-10 my-4 text-[38px] font-medium leading-none tracking-[-0.03em]">
+            <h3 className="relative z-10 my-4 break-words text-[34px] font-medium leading-tight tracking-[-0.03em] sm:text-[38px]">
               {activeNode.label}
             </h3>
 
@@ -608,7 +760,7 @@ export default function Home() {
                       />
                     </span>
                     <span className="w-8 text-right text-[13px] tabular-nums text-muted-foreground">
-                      {count}
+                      <AnimatedNumber value={count} />
                     </span>
                     <ArrowRight
                       className="h-4 w-4 text-muted-foreground transition-[transform,color] duration-150 group-hover:translate-x-1 group-hover:text-tonal-primary motion-reduce:transition-none"
@@ -674,8 +826,8 @@ export default function Home() {
             <Link href="/settings" className="transition-colors hover:text-foreground">
               {t("SETTINGS")}
             </Link>
-            <Link href="/feedback?issue=home-flicker" className="transition-colors hover:text-foreground">
-              回報首頁問題
+            <Link href="/feedback" className="transition-colors hover:text-foreground">
+              {language === "zh" ? "回報網站問題" : "Feedback"}
             </Link>
           </div>
         </div>

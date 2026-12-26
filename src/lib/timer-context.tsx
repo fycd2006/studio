@@ -23,17 +23,17 @@ export interface TimerContextType {
   targetEndTime: number | undefined;
   /** `phase === 'running'` 的方便寫法。 */
   isRunning: boolean;
-  setDuration: (d: number) => void;
+  setDuration: (d: number) => Promise<boolean>;
   /** 開始或續跑。剩餘 0（上一輪剛跑完）時自動從設定時長重新起算。 */
-  start: () => void;
+  start: () => Promise<boolean>;
   /** 暫停：把剩餘量停在 `timeLeft`，並清掉截止時刻。 */
-  stop: () => void;
+  stop: () => Promise<boolean>;
   /** 回到「閒置且等於設定時長」。 */
-  reset: () => void;
+  reset: () => Promise<boolean>;
   /** 僅管理員可用：加秒數（計時中直接順延截止時刻，不中斷回合）。 */
-  addSeconds: (deltaSeconds: number) => void;
+  addSeconds: (deltaSeconds: number) => Promise<boolean>;
   /** 僅管理員可用：設定新時長並立刻開始倒數（單次寫入避免與 snapshot 競態）。 */
-  startWithDuration: (d: number) => void;
+  startWithDuration: (d: number) => Promise<boolean>;
 }
 
 const TimerContext = createContext<TimerContextType | undefined>(undefined);
@@ -160,91 +160,100 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     : 0;
   const snapshot = useMemo(() => deriveSnapshot(settings, localTimeLeft), [settings, localTimeLeft]);
 
+  const commit = async (write: Promise<void>): Promise<boolean> => {
+    try {
+      await write;
+      return true;
+    } catch (err) {
+      console.error('[TimerContext] write failed:', err);
+      return false;
+    }
+  };
+
   const value = useMemo(() => ({
     duration: snapshot.duration,
     remaining: snapshot.remaining,
     phase: snapshot.phase,
     targetEndTime: snapshot.targetEndTime,
     isRunning: snapshot.phase === 'running',
-    start: () => {
-      if (!db) return;
+    start: (): Promise<boolean> => {
+      if (!db) return Promise.resolve(false);
       // 起算值來自 snapshot，不是 localTimeLeft —— 上一輪跑完時後者是 0，
       // 於是算出來的截止時刻等於「現在」，按下去當場結束（issue #10 現象 2）。
       const seconds = snapshot.nextSeedSeconds;
-      if (seconds <= 0) return;
+      if (seconds <= 0) return Promise.resolve(false);
       const nowTime = getCorrectedNow();
-      updateDoc(doc(db, 'userSettings', 'global'), {
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: true,
         timeLeft: seconds,
         targetEndTime: nowTime + seconds * 1000,
         updatedAt: nowTime
-      }).catch(console.error);
+      }));
     },
-    stop: () => {
-      if (!db) return;
+    stop: (): Promise<boolean> => {
+      if (!db) return Promise.resolve(false);
       const nowTime = getCorrectedNow();
-      updateDoc(doc(db, 'userSettings', 'global'), {
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: false,
         timeLeft: snapshot.remaining,
         targetEndTime: 0,
         updatedAt: nowTime
-      }).catch(console.error);
+      }));
     },
-    setDuration: (d: number) => {
-      if (!db) return;
-      updateDoc(doc(db, 'userSettings', 'global'), {
+    setDuration: (d: number): Promise<boolean> => {
+      if (!db) return Promise.resolve(false);
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         duration: d,
         timeLeft: d,
         targetEndTime: 0,
         isRunning: false,
         updatedAt: getCorrectedNow()
-      }).catch(console.error);
+      }));
     },
-    reset: () => {
-      if (!db) return;
+    reset: (): Promise<boolean> => {
+      if (!db) return Promise.resolve(false);
       const d = settings?.duration || DEFAULT_DURATION_SECONDS;
-      updateDoc(doc(db, 'userSettings', 'global'), {
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: false,
         timeLeft: d,
         targetEndTime: 0,
         updatedAt: getCorrectedNow()
-      }).catch(console.error);
+      }));
     },
-    addSeconds: (deltaSeconds: number) => {
-      if (!db || role !== 'admin' || deltaSeconds <= 0) return;
+    addSeconds: (deltaSeconds: number): Promise<boolean> => {
+      if (!db || role !== 'admin' || deltaSeconds <= 0) return Promise.resolve(false);
       const nowTime = getCorrectedNow();
       if (snapshot.phase === 'running' && snapshot.targetEndTime) {
         const nextRemaining = snapshot.remaining + deltaSeconds;
         const nextDuration = Math.max(snapshot.duration, nextRemaining);
-        updateDoc(doc(db, 'userSettings', 'global'), {
+        return commit(updateDoc(doc(db, 'userSettings', 'global'), {
           duration: nextDuration,
           timeLeft: nextRemaining,
           targetEndTime: snapshot.targetEndTime + deltaSeconds * 1000,
           updatedAt: nowTime
-        }).catch(console.error);
-        return;
+        }));
       }
       const base = snapshot.phase === 'finished' ? 0 : snapshot.remaining;
       const nextSeconds = base + deltaSeconds;
       const nextDuration = Math.max(snapshot.duration, nextSeconds);
-      updateDoc(doc(db, 'userSettings', 'global'), {
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         duration: nextDuration,
         timeLeft: nextSeconds,
         targetEndTime: 0,
         isRunning: false,
         updatedAt: nowTime
-      }).catch(console.error);
+      }));
     },
-    startWithDuration: (d: number) => {
-      if (!db || role !== 'admin' || d <= 0) return;
+    startWithDuration: (d: number): Promise<boolean> => {
+      if (!db || role !== 'admin' || d <= 0) return Promise.resolve(false);
       const nowTime = getCorrectedNow();
-      updateDoc(doc(db, 'userSettings', 'global'), {
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         duration: d,
         timeLeft: d,
         targetEndTime: nowTime + d * 1000,
         isRunning: true,
         updatedAt: nowTime
-      }).catch(console.error);
+      }));
     }
   }), [snapshot, settings, db, role]);
 

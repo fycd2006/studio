@@ -67,12 +67,24 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { utf8Length } from "@/lib/editor-image";
 import { usePresence } from "@/hooks/use-presence";
 import { useAuth } from "@/lib/auth-context";
 import { LogoLoader } from "@/components/LogoLoader";
 import { LEGACY_VERSION_AUTHOR, resolveMemberNickname } from "@/lib/member";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 
 
 const FabricCanvas = dynamic(
@@ -128,6 +140,17 @@ const MobileEditorTopBar = dynamic(
   { ssr: false }
 );
 
+const LOCK_BADGE_COLORS = [
+  "#b91c1c", // red-700
+  "#c2410c", // orange-700
+  "#0f766e", // teal-700
+  "#0369a1", // sky-700
+  "#1d4ed8", // blue-700
+  "#6d28d9", // violet-700
+  "#a21caf", // fuchsia-700
+  "#be123c", // rose-700
+] as const;
+
 const FieldContainer = ({
   children,
   field,
@@ -139,13 +162,13 @@ const FieldContainer = ({
   field: string,
   isLockedByOther: (f: string) => boolean,
   getLockInfo: (f: string) => any,
-  onTakeover?: (f: string) => void
+  onTakeover?: (f: string, name: string) => void
 }) => {
   const locked = isLockedByOther(field);
   const info = getLockInfo(field);
   return (
     <div className="relative group" data-editor-field={field} data-testid={`editor-field-${field}`}>
-      <div className={cn("transition-opacity", locked && "opacity-50 pointer-events-none")}>
+      <div inert={locked || undefined} className={cn("transition-opacity", locked && "opacity-50 pointer-events-none")}>
         {children}
       </div>
       {locked && info && (() => {
@@ -154,11 +177,11 @@ const FieldContainer = ({
         for (let i = 0; i < uid.length; i++) {
           hash = uid.charCodeAt(i) + ((hash << 5) - hash);
         }
-        const hue = Math.abs(hash) % 360;
+        const badgeColor = LOCK_BADGE_COLORS[Math.abs(hash) % LOCK_BADGE_COLORS.length];
         return (
           <div 
-            style={{ backgroundColor: `hsl(${hue}, 72%, 42%)` }}
-            className="absolute -top-3 right-2 z-10 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm shadow-md flex items-center gap-1.5 animate-in fade-in-30 zoom-in-95 duration-200 pointer-events-auto"
+            style={{ backgroundColor: badgeColor }}
+            className="absolute -top-3 right-2 z-10 text-white text-xs font-bold px-2 py-0.5 rounded-sm shadow-md flex items-center gap-1.5 animate-in fade-in-30 zoom-in-95 duration-200 pointer-events-auto"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-white" />
             <span>{info.name} 編輯中</span>
@@ -167,9 +190,9 @@ const FieldContainer = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onTakeover(field);
+                  onTakeover(field, info.name || "營隊成員");
                 }}
-                className="ml-1 px-1.5 py-0.5 bg-black/30 hover:bg-black/50 active:scale-95 text-[11px] font-medium rounded transition-[background-color,transform] cursor-pointer underline hover:no-underline"
+                className="ml-1 min-h-8 px-1.5 py-0.5 bg-black/30 hover:bg-black/50 active:scale-95 text-xs font-medium rounded transition-[background-color,transform] cursor-pointer underline hover:no-underline md:min-h-0"
                 title="若對方意外斷線或未釋放，可點擊強制接管編輯"
               >
                 強制接管
@@ -242,11 +265,48 @@ const saveStatuses = {
 } as const;
 
 function SaveStatus({ status }: { status: keyof typeof saveStatuses }) {
+  const prefersReducedMotion = useReducedMotion();
   const { icon: Icon, text, className, iconClass } = saveStatuses[status];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-xs", className)} title={text}>
-      <Icon className={cn("size-4", iconClass)} aria-hidden="true" />
-      <span className="max-lg:sr-only">{text}</span>
+    <span className={cn("inline-flex items-center text-xs", className)} title={text}>
+      <AnimatePresence mode="wait" initial={false}>
+        <m.span
+          key={status}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -2 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0, y: 2 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+          className="inline-flex items-center gap-1.5"
+        >
+          {status === "saved" ? (
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={cn("size-4 shrink-0", iconClass)}
+              aria-hidden="true"
+            >
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+              <m.path
+                d="M8.5 13.2 10.7 15.4 14.8 11.2"
+                initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: 0.26, ease: [0.22, 1, 0.36, 1], delay: 0.04 }
+                }
+              />
+            </svg>
+          ) : (
+            <Icon className={cn("size-4 shrink-0", iconClass)} aria-hidden="true" />
+          )}
+          <span className="max-lg:sr-only">{text}</span>
+        </m.span>
+      </AnimatePresence>
     </span>
   );
 }
@@ -265,22 +325,48 @@ function PlanEditorInner({
 }: PlanEditorProps) {
   const {
     versions, onSaveVersion, onRestoreVersion, onDeleteVersion, onAutoSave, getFullVersionState,
-    onUpdateVersionName, loadMoreVersions, versionsLoading, versionsFailed,
+    isUnchangedFromLatest, onUpdateVersionName, loadMoreVersions, versionsLoading, versionsFailed,
   } = usePlanVersions(plan);
   const { t, language } = useTranslation();
-  const { memberNicknames, memberRealNames, nicknameIndex, accountHints, memberDirectoryReady } = useAuth();
-  const { activeEditor, setActiveEditor, getEditorByField, canUndo, canRedo, canUndoDrawing, canRedoDrawing, undo, redo, recordPlanChange, clearHistory, setPatchHandler } = useActiveEditor();
+  const prefersReducedMotion = useReducedMotion();
+  const { member, memberNicknames, memberRealNames, nicknameIndex, accountHints, memberDirectoryReady } = useAuth();
+  const { activeEditor, setActiveEditor, canUndo, canRedo, canUndoDrawing, canRedoDrawing, undo, redo, recordPlanChange, clearHistory, setPatchHandler } = useActiveEditor();
   const router = useRouter();
   const { toast } = useToast();
-  const { lockField, unlockField, forceTakeoverField, isLockedByOther, getLockInfo } = usePresence(plan.id);
+  const flushPendingUpdatesRef = useRef<() => void>(() => {});
+  const handleLockDisplaced = useCallback((_field: string, displacedByName: string) => {
+    flushPendingUpdatesRef.current();
+    toast({
+      title: "編輯權已被接管",
+      description: `「${displacedByName}」已接管此欄位的編輯權，欄位已暫時鎖定以避免內容衝突。`,
+      variant: "destructive",
+    });
+  }, [toast]);
+  const { lockField, unlockField, forceTakeoverField, isLockedByOther, getLockInfo, activeViewers } = usePresence(plan.id, {
+    onLockDisplaced: handleLockDisplaced,
+  });
+  const otherViewers = useMemo(
+    () => activeViewers.filter((viewer) => viewer.uid !== member?.uid),
+    [activeViewers, member?.uid]
+  );
 
-  const handleTakeover = useCallback((field: string) => {
-    forceTakeoverField(field);
+  const [takeoverTarget, setTakeoverTarget] = useState<{ field: string; name: string } | null>(null);
+  const [restoreConfirmVersionId, setRestoreConfirmVersionId] = useState<string | null>(null);
+  const [deleteConfirmVersionId, setDeleteConfirmVersionId] = useState<string | null>(null);
+
+  const handleTakeover = useCallback((field: string, name: string) => {
+    setTakeoverTarget({ field, name });
+  }, []);
+
+  const confirmTakeover = useCallback(() => {
+    if (!takeoverTarget) return;
+    forceTakeoverField(takeoverTarget.field);
+    setTakeoverTarget(null);
     toast({
       title: "已接管欄位編輯權",
       description: "您已成功接管該欄位，可直接開始編輯。",
     });
-  }, [forceTakeoverField, toast]);
+  }, [takeoverTarget, forceTakeoverField, toast]);
 
   // History Mode State
   const [blueprintMode, setBlueprintMode] = useState<'text' | 'canvas'>(plan.canvasData ? 'canvas' : 'text');
@@ -338,7 +424,9 @@ function PlanEditorInner({
   // Global Editor Zoom
   const [pageZoom, setPageZoom] = useState(1);
   const [windowWidth, setWindowWidth] = useState(0);
-  const PRINT_PAGE_WIDTH = 816;
+  const zoomContentRef = useRef<HTMLDivElement>(null);
+  const [scaledHeight, setScaledHeight] = useState<number | null>(null);
+  const PRINT_PAGE_WIDTH = 794;
   const MOBILE_PRINT_SIDE_PADDING = 24;
   const SCROLL_DELTA_THRESHOLD = 6;
 
@@ -350,11 +438,27 @@ function PlanEditorInner({
   }, []);
 
   const isMobile = windowWidth > 0 && windowWidth < 768;
+  const handleBack = useCallback(() => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      const ref = document.referrer;
+      if (ref) {
+        try {
+          if (new URL(ref).origin === window.location.origin) {
+            router.back();
+            return;
+          }
+        } catch {
+          // Malformed referrer — fall through to /plans
+        }
+      }
+    }
+    router.push("/plans");
+  }, [router]);
+
   const [isMobilePrintView, setIsMobilePrintView] = useState(false);
   const [isEditingMode, setIsEditingMode] = useState(false);
   const [activeMobileSheet, setActiveMobileSheet] = useState<MobileSheetType>(null);
   const [formatSheetInitialView, setFormatSheetInitialView] = useState<FormatSheetSubView>("main");
-  const lastTapRef = useRef<{ field: string; time: number } | null>(null);
 
   useEffect(() => {
     if (!isEditingMode) openDrawingRef.current = false;
@@ -409,26 +513,6 @@ function PlanEditorInner({
     dismissKeyboard();
     setActiveMobileSheet("table");
   }, [dismissKeyboard]);
-
-  const handleReadModeTap = useCallback(
-    (field: string) => {
-      if (!isMobile || isEditingMode || showHistoryBar) return;
-      const now = Date.now();
-      const prev = lastTapRef.current;
-      if (prev && prev.field === field && now - prev.time < 320) {
-        lastTapRef.current = null;
-        setIsEditingMode(true);
-        window.requestAnimationFrame(() => {
-          window.requestAnimationFrame(() => {
-            getEditorByField(field)?.commands.focus("end");
-          });
-        });
-        return;
-      }
-      lastTapRef.current = { field, time: now };
-    },
-    [isMobile, isEditingMode, showHistoryBar, getEditorByField],
-  );
 
   // Google Docs style top bar collapse state (persisted)
   const [isTopBarCollapsed, setIsTopBarCollapsed] = useState<boolean>(() => {
@@ -523,7 +607,14 @@ function PlanEditorInner({
     try {
       toast({ title: "匯出中", description: "正在產生 PDF 檔案..." });
       const { exportToPdf } = await import("@/lib/export-utils");
-      await exportToPdf(withPersonnelNames(getLiveDraft(), memberNicknames, nicknameIndex), { useSaveDialog: false });
+      const result = await exportToPdf(withPersonnelNames(getLiveDraft(), memberNicknames, nicknameIndex), { useSaveDialog: false });
+      if (result.usedFallback) {
+        const detail = result.droppedRichContent.length
+          ? `伺服器匯出暫時無法使用，已改用本機產生簡化版 PDF（可能遺失：${result.droppedRichContent.join("、")}）。`
+          : "伺服器匯出暫時無法使用，已改用本機產生 PDF，排版可能與預期略有差異。";
+        toast({ title: "已下載簡化版 PDF", description: detail });
+        return;
+      }
       toast({ title: "匯出成功", description: "已下載 PDF 檔案" });
     } catch (err) {
       console.error("PDF export failed", err);
@@ -568,9 +659,16 @@ function PlanEditorInner({
     const writes = outstanding.current;
     writes.add(write);
     setSyncStatus(status => status === "slow" ? status : "saving");
-    void write.then(() => writes.delete(write));
-    void Promise.all(writes).then(results => {
-      if (sequence === saveSequenceRef.current) setSyncStatus(results.every(Boolean) ? "saved" : "error");
+    void write.finally(() => {
+      writes.delete(write);
+      if (writes.size === 0 && Object.keys(pendingUpdatesRef.current).length === 0) {
+        setSyncStatus((status) => (status === "slow" ? "saved" : status));
+      }
+    });
+    void Promise.all(Array.from(writes)).then(results => {
+      if (sequence === saveSequenceRef.current || writes.size === 0) {
+        setSyncStatus(results.every(Boolean) ? "saved" : "error");
+      }
     });
   }, []);
 
@@ -587,7 +685,13 @@ function PlanEditorInner({
 
   useEffect(() => {
     if (syncStatus !== "saving") return;
-    const timer = setTimeout(() => setSyncStatus("slow"), 10_000);
+    const timer = setTimeout(() => {
+      if (outstanding.current.size === 0 && Object.keys(pendingUpdatesRef.current).length === 0) {
+        setSyncStatus("saved");
+        return;
+      }
+      setSyncStatus("slow");
+    }, 10_000);
     return () => clearTimeout(timer);
   }, [syncStatus]);
 
@@ -624,18 +728,11 @@ function PlanEditorInner({
     setLocalPlan(mergePlanUpdate(plan, { ...sentUpdatesRef.current?.fields, ...pendingUpdatesRef.current }));
   }, [plan]);
 
-  // Ensure any pending typing updates are flushed to Firestore before unmount or tab close
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      flushPendingUpdates();
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      flushPendingUpdates();
-    };
-  }, [flushPendingUpdates]);
+  // Ensure any pending typing updates are flushed to Firestore before unmount (tab close: handleBeforeUnload below)
+  useEffect(() => () => flushPendingUpdates(), [flushPendingUpdates]);
+  flushPendingUpdatesRef.current = flushPendingUpdates;
+  const syncStatusRef = useRef(syncStatus);
+  syncStatusRef.current = syncStatus;
 
   /** 內文欄位的復原由編輯器負責，走 handleRichUpdate；其他欄位在這裡記下前後的值。 */
   const handlePlanUpdate = (updates: Partial<LessonPlan>) => {
@@ -745,8 +842,9 @@ function PlanEditorInner({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isInteractionLocked, undo, redo]);
 
-  const getLiveDraft = () => {
-    const current = unsavedDraft();
+  /** 編輯器裡剛打、還沒等到停手送出來的內文。 */
+  const readUnsentEditorText = () => {
+    const unsent: Partial<LessonPlan> = {};
     for (const element of planEditorRef.current?.querySelectorAll<HTMLElement>("[data-editor-field]") ?? []) {
       const field = element.dataset.editorField as keyof LessonPlan;
       const richText = element.querySelector<HTMLElement>("[data-rich-text-editor]");
@@ -755,10 +853,14 @@ function PlanEditorInner({
       // 只給畫面用的東西，存進版本再還原，就會寫回教案。
       const detail: PendingHtml = {};
       richText.dispatchEvent(new CustomEvent(READ_PENDING_HTML, { detail }));
-      if (detail.html !== undefined) Object.assign(current, { [field]: detail.html });
+      if (detail.html !== undefined) Object.assign(unsent, { [field]: detail.html });
     }
-    return current;
+    return unsent;
   };
+  const readUnsentEditorTextRef = useRef(readUnsentEditorText);
+  readUnsentEditorTextRef.current = readUnsentEditorText;
+
+  const getLiveDraft = (): LessonPlan => ({ ...unsavedDraft(), ...readUnsentEditorText() });
 
   // Leave room for Firestore's document overhead and edits after pasting.
   const getLiveDraftRef = useRef(getLiveDraft);
@@ -771,6 +873,20 @@ function PlanEditorInner({
   const remainingDrawingBytes = () => remainingPasteBytes() - Math.max(0, 160_000 - (localPlan.canvasImage?.length ?? 0));
 
   const currentPlan = isHistoryMode ? (previewPlan || plan) : localPlan;
+
+  useEffect(() => {
+    const el = zoomContentRef.current;
+    if (!el || pageZoom === 1) {
+      setScaledHeight(null);
+      return;
+    }
+    const measure = () => setScaledHeight(Math.ceil(el.offsetHeight * pageZoom));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pageZoom, isPrintMode, currentPlan.id]);
   const isScriptMode = currentPlan.scheduledName === '劇本';
 
   const personnel = readPlanPersonnel(currentPlan);
@@ -820,14 +936,16 @@ function PlanEditorInner({
     isUnmountingRef.current = false;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      // 關分頁時來不及等 debounce：連編輯器裡還沒送出的字一起，現在就寫出去
+      pendingUpdatesRef.current = { ...pendingUpdatesRef.current, ...readUnsentEditorTextRef.current() };
       const draft = unsavedDraft();
-      // Flush pending updates before unload
-      if (Object.keys(pendingUpdatesRef.current).length > 0) {
-        onUpdateRef.current(planIdRef.current, pendingUpdatesRef.current);
-        pendingUpdatesRef.current = {};
-      }
+      flushPendingUpdatesRef.current();
       autoSaveRef.current?.(draft);
-      delete e['returnValue'];
+      // 寫入還沒確認、離線或失敗時，請瀏覽器先問一聲，不要讓內容默默不見
+      if (outstanding.current.size > 0 || !navigator.onLine || syncStatusRef.current === "error") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -911,10 +1029,8 @@ function PlanEditorInner({
       toast({ title: "請輸入版本名稱", variant: "destructive" });
       return;
     }
-    // ⚠️ 要等它存完才知道存不存得成。存檔會在「內容跟最後一筆版本一樣」時
-    //    什麼都不做（plans-context 的 saveNewVersion），而那在這個產品裡是常態 ——
-    //    離開編輯器會自動存一筆，所以進來看一看就按儲存的話，現況往往等於最後一筆。
-    //    原本這裡不 await 也不看結果就跳「版本已儲存」，使用者會以為書籤存好了。
+    const unchanged = isUnchangedFromLatest(draft);
+    // 手動存檔即使內容與最新版相同，仍建立具名快照作為書籤（見 save-restore.cy.ts）。
     let saved = false;
     try {
       if ((await Promise.all(outstanding.current)).every(Boolean)) {
@@ -934,34 +1050,40 @@ function PlanEditorInner({
       throw new Error("Version was not saved");
     }
 
-    toast({ title: "版本已儲存" });
+    toast({
+      title: "版本已儲存",
+      description: unchanged ? "內容與最新版本相同，已為目前內容建立具名書籤。" : undefined,
+    });
   };
 
   /**
    * 還原到某一個版本。
-   *
-   * 原本這裡是「呼叫 → 不 await → 無條件跳『已還原版本』」，造成兩個後果：
-   *
-   *   1. 重建失敗（例如基準快照被刪掉了）時畫面照樣說成功，而資料一個字都沒變。
-   *      使用者以為救回來了，然後在舊內容上繼續編輯。
-   *   2. 還原成功了，但 localPlan 還停在還原前的草稿。退出歷史模式時那些欄位編輯器
-   *      會重新掛上，並在 350ms 後把草稿寫回 Firestore，把剛還原的內容蓋掉。
-   *      實測 2026-10-16：資料庫先變成舊版內容，接著又被改回還原前的草稿。
-   *
-   * 所以：等它結束 → 用它回傳的狀態把本地草稿換掉 → 才退出歷史模式並報成功。
-   * 失敗就留在歷史模式並說實話，不要讓使用者在「以為已還原」的狀態下繼續打字。
+   * 等它結束 → 用回傳狀態換掉本地草稿並清除復原堆疊 → 退出歷史模式並報成功。
    */
   const handleRestoreVersion = async (versionId: string) => {
     if (isRestoring) return;
     flushPendingUpdates();
     setIsRestoring(true);
     let restored: LessonPlan | null | undefined;
+    let failureReason = "這個版本重建不出來（基準快照可能已被刪除），目前的內容沒有被改動。";
     try {
       if ((await Promise.all(outstanding.current)).every(Boolean)) {
         restored = await onRestoreVersion(versionId);
+      } else {
+        failureReason = "目前有尚未儲存完成的變更，請確認網路連線後再試。";
       }
     } catch (err) {
       console.error('[PlanEditor] 還原版本失敗:', err);
+      const code = err instanceof Error ? err.message : "";
+      if (code === "PLAN_CHANGED") {
+        failureReason = "這份教案已在其他地方被更新，請重新整理後再還原。";
+      } else if (code === "VERSION_CHANGED") {
+        failureReason = "版本紀錄已變更，請重新選擇版本後再試。";
+      } else if (code === "PLAN_MISSING") {
+        failureReason = "找不到這份教案，可能已被刪除。";
+      } else if (code === "MISSING_BASE_SNAPSHOT") {
+        failureReason = "缺少基準快照，無法完整重建這個版本，目前的內容沒有被改動。";
+      }
       restored = null;
     } finally {
       setIsRestoring(false);
@@ -970,39 +1092,28 @@ function PlanEditorInner({
     if (!restored) {
       toast({
         title: "還原失敗",
-        description: "這個版本重建不出來（基準快照可能已被刪除），目前的內容沒有被改動。",
+        description: failureReason,
         variant: "destructive",
       });
       return;
     }
 
-    // 丟掉還沒送出的草稿 —— 「還原」的語意就是「不要現在這一份」
+    // 丟掉還沒送出的草稿與舊復原紀錄 —— 「還原」的語意就是「不要現在這一份」
     pendingUpdatesRef.current = {};
     sentUpdatesRef.current = null;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    clearHistory();
     setLocalPlan(restored);
+    setSyncStatus("saved");
 
     returnToEditor();
     toast({ title: "已還原版本" });
   };
 
   /**
-   * 刪一筆版本紀錄。
-   *
-   * ⚠️ 兩件事都不能省：
-   *
-   * 1. **要等結果再提示。** usePlanVersions 的 onDeleteVersion 在「刪了會讓後面的
-   *    歷史救不回來」時會取消刪除並回傳 false。原本這裡不 await、無條件跳
-   *    「已刪除版本」—— 使用者看到成功提示、那一列還在，只會以為畫面壞了。
-   *
-   * 2. **刪掉的是正在預覽的那一筆時，要一起離開歷史模式。** 只清 selectedVersion
-   *    的話，isHistoryMode 還是 true → 欄位全部停在唯讀的 DiffHighlighter、
-   *    而橫幅上的「取消」鈕掛在 `selectedVersion &&` 底下、此時不存在
-   *    → 畫面卡在空白的歷史檢視，只能從面板的「目前狀態」那一列繞回來。
+   * 刪一筆版本紀錄（經由 AlertDialog 確認後執行）。
    */
   const handleDeleteVersion = async (versionId: string) => {
-    if (!confirm("確定要刪除此版本嗎？")) return;
-
     let deleted = false;
     try {
       deleted = (await onDeleteVersion?.(versionId)) ?? false;
@@ -1102,8 +1213,17 @@ function PlanEditorInner({
       .filter((el): el is HTMLElement => Boolean(el));
     if (!elements.length) return;
 
+    const isAtBottom = () => {
+      const docHeight = document.documentElement.scrollHeight;
+      return docHeight > window.innerHeight && window.scrollY + window.innerHeight >= docHeight - 24;
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
+        if (isAtBottom()) {
+          setActiveSectionId(elements[elements.length - 1].id);
+          return;
+        }
         const visible = entries
           .filter((entry) => entry.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
@@ -1114,7 +1234,17 @@ function PlanEditorInner({
       { rootMargin: "-20% 0px -65% 0px", threshold: 0 },
     );
     elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+
+    const handleScroll = () => {
+      if (isAtBottom()) {
+        setActiveSectionId(elements[elements.length - 1].id);
+      }
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", handleScroll);
+    };
   }, [outlineItems, isHistoryMode]);
 
   const scrollToSection = (sectionId: string) => {
@@ -1122,17 +1252,56 @@ function PlanEditorInner({
     document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const handleDoneMobileEditing = useCallback(() => {
+  const handleDoneMobileEditing = useCallback(async () => {
     setActiveMobileSheet(null);
-    setIsEditingMode(false);
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    const unsent = readUnsentEditorTextRef.current();
+    if (Object.keys(unsent).length > 0) {
+      pendingUpdatesRef.current = { ...pendingUpdatesRef.current, ...unsent };
+    }
     flushPendingUpdates();
-  }, [flushPendingUpdates]);
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setIsEditingMode(false);
+      toast({
+        title: "離線中",
+        description: "變更已暫存，將於恢復連線後自動儲存。",
+      });
+      return;
+    }
+
+    if (outstanding.current.size > 0) {
+      const pending = Promise.all(Array.from(outstanding.current)).then((results) => ({
+        done: true as const,
+        ok: results.every(Boolean),
+      }));
+      const timeout = new Promise<{ done: false }>((resolve) =>
+        window.setTimeout(() => resolve({ done: false }), 3000)
+      );
+      const outcome = await Promise.race([pending, timeout]);
+      if (outcome.done && !outcome.ok) {
+        toast({
+          title: "儲存未完成",
+          description: "部分變更尚未儲存成功，請確認網路後再試一次。",
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!outcome.done) {
+        toast({
+          title: "仍在同步中",
+          description: "變更正在上傳至雲端，請留意上方儲存狀態。",
+        });
+      }
+    }
+
+    setIsEditingMode(false);
+  }, [flushPendingUpdates, toast]);
 
   const effectiveSaving = isSaving && syncStatus === "saved";
-  const resolvedSyncStatus = isOffline && syncStatus !== "saved" ? "offline" : effectiveSaving ? "saving" : syncStatus;
+  const resolvedSyncStatus = isOffline ? "offline" : effectiveSaving ? "saving" : syncStatus;
 
   return (
     <div ref={planEditorRef} className={cn(
@@ -1141,8 +1310,9 @@ function PlanEditorInner({
       <div className="flex-1 min-w-0 relative flex flex-col">
         {showHistoryBar ? (
           <header data-testid={isHistoryMode ? "editor-history-banner" : undefined}
-            className="sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b bg-card px-3 py-2 sm:px-5">
+            className="no-print sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b bg-card px-3 py-2 sm:px-5">
             <Button type="button" variant="ghost" size="icon" aria-label="返回教案編輯"
+              className="h-11 w-11 md:h-9 md:w-9"
               data-testid="editor-version-cancel" onClick={returnToEditor} disabled={isRestoring}>
               <ArrowLeft className="h-4 w-4" />
             </Button>
@@ -1159,28 +1329,30 @@ function PlanEditorInner({
             {selectedVersion && (
               <div className="flex items-center gap-0.5" aria-label="變更位置">
                 <Button type="button" variant="ghost" size="icon" aria-label="上一個變更"
-                  disabled={!changeCount} onClick={() => jumpToChange(-1)} className="h-8 w-8">
+                  disabled={!changeCount} onClick={() => jumpToChange(-1)} className="h-11 w-11 md:h-8 md:w-8">
                   <ChevronUp className="h-4 w-4" />
                 </Button>
                 <span className="min-w-9 text-center text-xs text-muted-foreground tabular-nums" aria-live="polite">
                   {changePosition + 1}/{changeCount}
                 </span>
                 <Button type="button" variant="ghost" size="icon" aria-label="下一個變更"
-                  disabled={!changeCount} onClick={() => jumpToChange(1)} className="h-8 w-8">
+                  disabled={!changeCount} onClick={() => jumpToChange(1)} className="h-11 w-11 md:h-8 md:w-8">
                   <ChevronDown className="h-4 w-4" />
                 </Button>
               </div>
             )}
             {!isSidebarOpen && (
               <Button type="button" variant="outline" size="sm" onClick={() => setIsSidebarOpen(true)}
+                className="min-h-11 md:min-h-0"
                 aria-label="展開版本紀錄" data-testid="editor-history-trigger" disabled={isRestoring}>
                 <History className="h-4 w-4" /> <span className="hidden sm:inline">版本紀錄</span>
               </Button>
             )}
             {selectedVersion && (
               <Button type="button" size="sm" data-testid="editor-version-restore"
+                className="min-h-11 md:min-h-0"
                 disabled={isLoadingPreview || !previewPlan || isRestoring}
-                onClick={() => void handleRestoreVersion(selectedVersion.id)}>
+                onClick={() => setRestoreConfirmVersionId(selectedVersion.id)}>
                 {isRestoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
                 還原此版本
               </Button>
@@ -1188,7 +1360,7 @@ function PlanEditorInner({
           </header>
         ) : (
         <TooltipProvider delayDuration={200}>
-          <div className="sticky top-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 shadow-2xs select-none">
+          <div className="no-print sticky top-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 shadow-2xs select-none">
             {/* Mobile Top Bar (Google Docs M3 Expressive) */}
             {isMobile && (
               <MobileEditorTopBar
@@ -1197,16 +1369,11 @@ function PlanEditorInner({
                 isEditingMode={isEditingMode}
                 isMobilePrintView={isMobilePrintView}
                 syncStatus={resolvedSyncStatus}
+                otherViewerCount={otherViewers.length}
                 canUndo={canUndo && !isInteractionLocked}
                 canRedo={canRedo && !isInteractionLocked}
                 activeSheet={activeMobileSheet}
-                onBack={() => {
-                  if (typeof window !== "undefined" && window.history.length > 1) {
-                    router.back();
-                  } else {
-                    router.push("/plans");
-                  }
-                }}
+                onBack={handleBack}
                 onDoneEditing={handleDoneMobileEditing}
                 onUndo={undo}
                 onRedo={redo}
@@ -1238,13 +1405,7 @@ function PlanEditorInner({
                 <button
                   type="button"
                   data-testid="editor-back"
-                  onClick={() => {
-                    if (typeof window !== "undefined" && window.history.length > 1) {
-                      router.back();
-                    } else {
-                      router.push('/plans');
-                    }
-                  }}
+                  onClick={handleBack}
                   className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer group shrink-0"
                   title="返回上一頁"
                   aria-label="返回上一頁"
@@ -1260,7 +1421,7 @@ function PlanEditorInner({
                   const params = getUnifiedGroupBadgeParams(currentGroup?.slug || currentPlan.category, currentGroup?.nameZh || '');
                   return (
                     <span className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border shrink-0",
+                      "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border shrink-0",
                       params.softBg,
                       params.softText,
                       params.softBorder
@@ -1276,7 +1437,7 @@ function PlanEditorInner({
                   data-testid="editor-title-input"
                   value={toInputText(currentPlan.activityName)}
                   onChange={(e) => handlePlanUpdate({ activityName: e.target.value })}
-                  className="text-sm sm:text-base font-bold font-headline tracking-tight bg-transparent hover:bg-stone-200/50 dark:hover:bg-white/5 focus:bg-white dark:focus:bg-stone-900 border border-transparent hover:border-stone-300/70 dark:hover:border-white/15 focus:border-orange-500/50 rounded-lg px-2 py-0.5 transition-colors text-foreground truncate max-w-[140px] sm:max-w-[240px] md:max-w-[380px] lg:max-w-[500px] focus:outline-none placeholder:text-muted-foreground/40"
+                  className="text-sm sm:text-base font-bold font-headline tracking-tight bg-transparent hover:bg-stone-200/50 dark:hover:bg-white/5 focus:bg-white dark:focus:bg-stone-900 border border-transparent hover:border-stone-300/70 dark:hover:border-white/15 focus:border-orange-500/50 rounded-lg px-2 py-0.5 transition-colors text-foreground truncate max-w-[140px] sm:max-w-[240px] md:max-w-[380px] lg:max-w-[500px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/40"
                   placeholder={t('ENTER_TITLE')}
                   readOnly={isInteractionLocked}
                   title="教案名稱 (點擊修改)"
@@ -1288,8 +1449,38 @@ function PlanEditorInner({
                 </div>
               </div>
 
-              {/* Right: Outline, History, Export, and Collapse Chevron */}
+              {/* Right: Active Viewers, Outline, History, Export */}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+                {otherViewers.length > 0 && (
+                  <div
+                    data-testid="editor-active-viewers"
+                    className="hidden sm:flex items-center gap-1.5 pr-1"
+                    title={otherViewers.map((v) => v.name).join("、")}
+                    aria-label={`另有 ${otherViewers.length} 人正在檢視：${otherViewers.map((v) => v.name).join("、")}`}
+                  >
+                    <div className="flex -space-x-1.5">
+                      {otherViewers.slice(0, 3).map((viewer) => {
+                        let hash = 0;
+                        for (let i = 0; i < viewer.uid.length; i++) {
+                          hash = viewer.uid.charCodeAt(i) + ((hash << 5) - hash);
+                        }
+                        const hue = Math.abs(hash) % 360;
+                        return (
+                          <span
+                            key={viewer.uid}
+                            style={{ backgroundColor: `hsl(${hue}, 68%, 42%)` }}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#FAF8F5] text-xs font-semibold text-white dark:border-[#0B1012]"
+                          >
+                            {viewer.name.slice(0, 1)}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <span className="hidden lg:inline text-xs text-muted-foreground tabular-nums">
+                      {otherViewers.length} 人檢視中
+                    </span>
+                  </div>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -1421,6 +1612,12 @@ function PlanEditorInner({
 
               {/* Right actions: Expand/Collapse Toggle */}
               <div className="flex items-center gap-1 shrink-0 pl-2">
+                {/* 第一列收起來時，儲存狀態改顯示在這裡 */}
+                {isTopBarCollapsed && (
+                  <div className="flex shrink-0 items-center pr-1" data-testid="editor-save-status-compact" role="status">
+                    <SaveStatus status={resolvedSyncStatus} />
+                  </div>
+                )}
                 {/* Google Docs-style Collapse / Expand Chevron on the right of toolbar */}
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -1469,7 +1666,7 @@ function PlanEditorInner({
                   <span className="text-xs font-medium text-muted-foreground">
                     章節大綱
                   </span>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                  <span className="text-xs tabular-nums text-muted-foreground">
                     {outlineItems.filter((item) => item.done).length}/{outlineItems.length}
                   </span>
                 </div>
@@ -1482,12 +1679,20 @@ function PlanEditorInner({
                         type="button"
                         onClick={() => scrollToSection(item.id)}
                         className={cn(
-                          "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
+                          "relative flex w-full items-center gap-2 rounded-lg py-1.5 pl-3 pr-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                           active
                             ? "bg-orange-500/10 font-medium text-orange-700 dark:text-orange-300"
                             : "text-muted-foreground hover:bg-stone-100 hover:text-foreground dark:hover:bg-white/5",
                         )}
                       >
+                        {active && (
+                          <m.span
+                            layoutId="editor-outline-active"
+                            aria-hidden="true"
+                            transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+                            className="absolute left-0.5 top-1.5 bottom-1.5 w-[3px] rounded-full bg-orange-500 dark:bg-orange-400"
+                          />
+                        )}
                         <span
                           className={cn(
                             "size-1.5 shrink-0 rounded-full transition-colors",
@@ -1501,7 +1706,7 @@ function PlanEditorInner({
                     );
                   })}
                 </nav>
-                <div className="border-t border-stone-200/70 dark:border-white/10 pt-2 px-1 space-y-1 text-[11px] text-muted-foreground">
+                <div className="border-t border-stone-200/70 dark:border-white/10 pt-2 px-1 space-y-1 text-xs text-muted-foreground">
                   <div className="flex items-center justify-between">
                     <span>內文字數</span>
                     <span className="tabular-nums text-foreground">{totalCharCount}</span>
@@ -1510,8 +1715,8 @@ function PlanEditorInner({
                     <span>道具項目</span>
                     <span className="tabular-nums text-foreground">{currentPlan.props?.length ?? 0}</span>
                   </div>
-                  <p className="pt-1 text-[11px] leading-relaxed text-muted-foreground/80">
-                    提示：在段落輸入 <kbd className="rounded border px-1 text-[11px] font-medium">@</kbd> 插入表格、清單等
+                  <p className="pt-1 text-xs leading-relaxed text-muted-foreground/80">
+                    提示：在段落輸入 <kbd className="rounded border px-1 text-xs font-medium">@</kbd> 插入表格、清單等
                   </p>
                 </div>
               </div>
@@ -1526,16 +1731,19 @@ function PlanEditorInner({
                 style={{
                   width: isPrintMode ? `${PRINT_PAGE_WIDTH * pageZoom}px` : '100%',
                   maxWidth: isPrintMode ? 'none' : showHistoryBar ? '900px' : '100%',
+                  height: pageZoom !== 1 && scaledHeight !== null ? `${scaledHeight}px` : undefined,
                 }}
               >
                 <div
-                  style={isPrintMode ? {
-                    zoom: pageZoom,
-                    width: `${PRINT_PAGE_WIDTH}px`,
-                    transformOrigin: 'top left',
-                  } as any : {
-                    width: '100%',
-                    zoom: pageZoom,
+                  ref={zoomContentRef}
+                  style={{
+                    width: isPrintMode ? `${PRINT_PAGE_WIDTH}px` : '100%',
+                    ...(pageZoom !== 1
+                      ? {
+                          transform: `scale(${pageZoom})`,
+                          transformOrigin: isPrintMode ? 'top left' : 'top center',
+                        }
+                      : undefined),
                   }}
                   className={cn(
                     "transition-opacity duration-200 ease-out",
@@ -1560,7 +1768,10 @@ function PlanEditorInner({
                         isPrintMode ? "px-6 md:px-10 py-10 space-y-6 md:space-y-8" : "px-3.5 py-5 space-y-6 sm:px-8 sm:py-10 sm:space-y-8 md:px-12"
                       )}>
                         {isHistoryMode && previousVersion && !previousPlan && (
-                          <p role="status" className="text-sm text-muted-foreground">無法載入前一版本，以下顯示所選版本內容。</p>
+                          <p role="status" className="text-sm text-muted-foreground">無法載入前一版本作為比較基準，以下僅顯示所選版本內容（未標記差異）。</p>
+                        )}
+                        {isHistoryMode && !previousVersion && previewPlan && (
+                          <p role="status" className="text-sm text-muted-foreground">此為目前最早的版本，無前一版本可比較。</p>
                         )}
                         <div ref={previewContentRef} className="space-y-8 md:space-y-10">
                           {/* Document Header + Notion-style Compact Properties Card */}
@@ -1582,14 +1793,24 @@ function PlanEditorInner({
                                       onBlur={() => handleBlur('activityName')}
                                       placeholder="輸入教案名稱 / Enter subject title"
                                       readOnly={isInteractionLocked}
-                                      className="w-full border-0 border-b border-transparent bg-transparent px-1 py-1 text-2xl sm:text-3xl font-bold font-headline tracking-tight text-foreground outline-none transition-colors hover:border-stone-200 focus:border-orange-500/60 placeholder:text-muted-foreground/35 dark:hover:border-white/10"
+                                      className={cn(
+                                        "w-full border-0 border-b border-transparent bg-transparent px-1 py-1 text-2xl sm:text-3xl font-bold font-headline tracking-tight text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/35",
+                                        isInteractionLocked
+                                          ? "cursor-default"
+                                          : "hover:border-stone-200 focus:border-orange-500/60 dark:hover:border-white/10"
+                                      )}
                                     />
                                   </FieldContainer>
                                 )}
                               </div>
                             )}
 
-                            <div className="rounded-2xl bg-surface-container/60 dark:bg-[#0B1012]/65 p-3.5 sm:p-4 space-y-3">
+                            <div className={cn(
+                              "rounded-2xl p-3.5 sm:p-4 space-y-3 transition-colors",
+                              isHistoryMode
+                                ? "border border-foreground/[0.06] bg-surface-container/35 dark:bg-white/[0.02]"
+                                : "bg-surface-container/60 dark:bg-[#0B1012]/65"
+                            )}>
                               {/* Property Row: Activity Type */}
                               <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
                                 <div className="flex w-28 shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -1598,7 +1819,9 @@ function PlanEditorInner({
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   {isHistoryMode ? (
-                                    <DiffHighlighter type="text" oldValue={(previousPlan ?? previewPlan)?.scheduledName} newValue={previewPlan?.scheduledName} />
+                                    <div className="px-1 py-0.5 text-sm text-foreground">
+                                      <DiffHighlighter type="text" oldValue={(previousPlan ?? previewPlan)?.scheduledName} newValue={previewPlan?.scheduledName} />
+                                    </div>
                                   ) : (
                                     <ResponsiveActivitySelectV3
                                       value={currentPlan.scheduledName || ""}
@@ -1619,11 +1842,13 @@ function PlanEditorInner({
                                         <span>{t('LEAD')}</span>
                                       </div>
                                       {isHistoryMode ? (
-                                        <DiffHighlighter
-                                          type="text"
-                                          oldValue={previousPersonnel?.leadMember ?? ''}
-                                          newValue={previewPersonnel?.leadMember ?? ''}
-                                        />
+                                        <div className="px-1 py-0.5 text-sm text-foreground">
+                                          <DiffHighlighter
+                                            type="text"
+                                            oldValue={previousPersonnel?.leadMember ?? ''}
+                                            newValue={previewPersonnel?.leadMember ?? ''}
+                                          />
+                                        </div>
                                       ) : (
                                         <FieldContainer field="leadMember" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                           <PlanAssigneeInput
@@ -1648,11 +1873,13 @@ function PlanEditorInner({
                                         <span>{t('ASSISTANT')}</span>
                                       </div>
                                       {isHistoryMode ? (
-                                        <DiffHighlighter
-                                          type="text"
-                                          oldValue={previousPersonnel?.assistantMember ?? ''}
-                                          newValue={previewPersonnel?.assistantMember ?? ''}
-                                        />
+                                        <div className="px-1 py-0.5 text-sm text-foreground">
+                                          <DiffHighlighter
+                                            type="text"
+                                            oldValue={previousPersonnel?.assistantMember ?? ''}
+                                            newValue={previewPersonnel?.assistantMember ?? ''}
+                                          />
+                                        </div>
                                       ) : (
                                         <FieldContainer field="assistantMember" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                           <PlanAssigneeInput
@@ -1681,7 +1908,9 @@ function PlanEditorInner({
                                       </div>
                                       <div className="min-w-0 flex-1">
                                         {isHistoryMode ? (
-                                          <DiffHighlighter type="text" oldValue={(previousPlan ?? previewPlan)?.time} newValue={previewPlan?.time} />
+                                          <div className="px-1 py-0.5 text-sm text-foreground">
+                                            <DiffHighlighter type="text" oldValue={(previousPlan ?? previewPlan)?.time} newValue={previewPlan?.time} />
+                                          </div>
                                         ) : (
                                           <FieldContainer field="time" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                             <input
@@ -1693,7 +1922,12 @@ function PlanEditorInner({
                                               onBlur={() => handleBlur('time')}
                                               placeholder="20min"
                                               readOnly={isInteractionLocked}
-                                              className="h-9 w-full rounded-lg border border-stone-200/80 bg-white px-3 text-base sm:text-sm text-foreground outline-none transition-colors hover:border-stone-300 focus:border-orange-500/60 placeholder:text-muted-foreground/40 dark:border-white/10 dark:bg-white/5"
+                                              className={cn(
+                                                "h-9 w-full rounded-lg text-base sm:text-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/40",
+                                                isInteractionLocked
+                                                  ? "border border-transparent bg-transparent px-1 cursor-default"
+                                                  : "border border-stone-200/80 bg-white px-3 hover:border-stone-300 focus:border-orange-500/60 dark:border-white/10 dark:bg-white/5"
+                                              )}
                                             />
                                           </FieldContainer>
                                         )}
@@ -1706,7 +1940,9 @@ function PlanEditorInner({
                                       </div>
                                       <div className="min-w-0 flex-1">
                                         {isHistoryMode ? (
-                                          <DiffHighlighter type="text" oldValue={(previousPlan ?? previewPlan)?.location} newValue={previewPlan?.location} />
+                                          <div className="px-1 py-0.5 text-sm text-foreground">
+                                            <DiffHighlighter type="text" oldValue={(previousPlan ?? previewPlan)?.location} newValue={previewPlan?.location} />
+                                          </div>
                                         ) : (
                                           <FieldContainer field="location" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                             <input
@@ -1718,7 +1954,12 @@ function PlanEditorInner({
                                               onBlur={() => handleBlur('location')}
                                               placeholder="3F Main Hall"
                                               readOnly={isInteractionLocked}
-                                              className="h-9 w-full rounded-lg border border-stone-200/80 bg-white px-3 text-base sm:text-sm text-foreground outline-none transition-colors hover:border-stone-300 focus:border-orange-500/60 placeholder:text-muted-foreground/40 dark:border-white/10 dark:bg-white/5"
+                                              className={cn(
+                                                "h-9 w-full rounded-lg text-base sm:text-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/40",
+                                                isInteractionLocked
+                                                  ? "border border-transparent bg-transparent px-1 cursor-default"
+                                                  : "border border-stone-200/80 bg-white px-3 hover:border-stone-300 focus:border-orange-500/60 dark:border-white/10 dark:bg-white/5"
+                                              )}
                                             />
                                           </FieldContainer>
                                         )}
@@ -1730,7 +1971,7 @@ function PlanEditorInner({
                             </div>
                           </section>
 
-                          <section id="section-purpose" className="scroll-mt-28" onClick={() => handleReadModeTap("purpose")}>
+                          <section id="section-purpose" className="scroll-mt-28">
                             <SectionHeader title={t('MISSION_OBJ')} icon={Target} />
                             {isHistoryMode ? (
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.purpose} newValue={previewPlan?.purpose} />
@@ -1738,6 +1979,7 @@ function PlanEditorInner({
                               <FieldContainer field="purpose" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                 <O2RichEditor
                                   fieldName="purpose"
+                                  ariaLabel={t('MISSION_OBJ')}
                                   getPasteBudget={remainingPasteBytes}
                                   value={currentPlan.purpose || ""}
                                   onChange={richFieldHandlers.purpose.onChange}
@@ -1753,7 +1995,7 @@ function PlanEditorInner({
                           </section>
 
                           {!isScriptMode && (
-                            <section id="section-process" className="scroll-mt-28" onClick={() => handleReadModeTap("process")}>
+                            <section id="section-process" className="scroll-mt-28">
                               <SectionHeader title={t('PROCEDURES')} icon={Layout} />
                               {isHistoryMode ? (
                                 <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.process} newValue={previewPlan?.process} />
@@ -1761,6 +2003,7 @@ function PlanEditorInner({
                                 <FieldContainer field="process" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                   <O2RichEditor
                                     fieldName="process"
+                                    ariaLabel={t('PROCEDURES')}
                                     getPasteBudget={remainingPasteBytes}
                                     value={currentPlan.process}
                                     onChange={richFieldHandlers.process.onChange}
@@ -1776,7 +2019,7 @@ function PlanEditorInner({
                             </section>
                           )}
 
-                           <section id="section-blueprint" className="scroll-mt-28 flex w-full flex-col" onClick={() => { if (blueprintMode === "text") handleReadModeTap("content"); }}>
+                           <section id="section-blueprint" className="scroll-mt-28 flex w-full flex-col">
                              <SectionHeader title={t('VISUAL_BLUEPRINT')} actions={!isHistoryMode && (
                                <div role="group" aria-label={language === 'zh' ? '教案內容檢視' : 'Lesson content view'}
                                  className="flex items-center gap-0.5 rounded-lg border bg-muted/35 p-0.5">
@@ -1786,7 +2029,7 @@ function PlanEditorInner({
                                  ] as const).map(([mode, label, Icon]) => (
                                    <button key={mode} type="button" aria-pressed={blueprintMode === mode}
                                      onClick={() => setBlueprintMode(mode)}
-                                     className={cn("flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium sm:px-3",
+                                     className={cn("flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium md:min-h-8 sm:px-3",
                                        blueprintMode === mode ? "bg-background text-foreground shadow-sm"
                                          : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
                                      <Icon className="h-3.5 w-3.5" />
@@ -1804,6 +2047,7 @@ function PlanEditorInner({
                                <FieldContainer field="content" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                  <O2RichEditor
                                    fieldName="content"
+                                   ariaLabel={t('VISUAL_BLUEPRINT')}
                                    getPasteBudget={remainingPasteBytes}
                                    value={currentPlan.content}
                                    onChange={richFieldHandlers.content.onChange}
@@ -1902,7 +2146,7 @@ function PlanEditorInner({
                           </section>
 
                           {!isScriptMode && (
-                            <section id="section-remarks" className="scroll-mt-28" onClick={() => handleReadModeTap("openingClosingRemarks")}>
+                            <section id="section-remarks" className="scroll-mt-28">
                               <SectionHeader title={t('OPENING_CLOSING') || "開場與結語"} icon={StickyNote} />
                               {isHistoryMode ? (
                                 <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.openingClosingRemarks} newValue={previewPlan?.openingClosingRemarks} />
@@ -1910,6 +2154,7 @@ function PlanEditorInner({
                                 <FieldContainer field="openingClosingRemarks" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                   <O2RichEditor
                                     fieldName="openingClosingRemarks"
+                                    ariaLabel={t('OPENING_CLOSING') || "開場與結語"}
                                     getPasteBudget={remainingPasteBytes}
                                     value={currentPlan.openingClosingRemarks || ""}
                                     onChange={richFieldHandlers.openingClosingRemarks.onChange}
@@ -1925,7 +2170,7 @@ function PlanEditorInner({
                             </section>
                           )}
 
-                          <section id="section-notes" className="scroll-mt-28" onClick={() => handleReadModeTap("remarks")}>
+                          <section id="section-notes" className="scroll-mt-28">
                             <SectionHeader title="備註" icon={StickyNote} />
                             {isHistoryMode ? (
                               <DiffHighlighter type="markdown" oldValue={(previousPlan ?? previewPlan)?.remarks} newValue={previewPlan?.remarks} />
@@ -1933,6 +2178,7 @@ function PlanEditorInner({
                               <FieldContainer field="remarks" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                 <O2RichEditor
                                   fieldName="remarks"
+                                  ariaLabel="備註"
                                   getPasteBudget={remainingPasteBytes}
                                   value={currentPlan.remarks || ""}
                                   onChange={richFieldHandlers.remarks.onChange}
@@ -2003,27 +2249,65 @@ function PlanEditorInner({
       {isShortcutsOpen && <ShortcutsDialog open={isShortcutsOpen} onOpenChange={setIsShortcutsOpen} />}
 
       {/* Floating Action Button (FAB) for entering edit mode on mobile (Google Docs M3 Expressive squircle) */}
-      {!showHistoryBar && <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-testid="mobile-edit-fab"
-        onClick={() => setIsEditingMode(true)}
-        title="進入編輯模式"
-        aria-label="進入編輯模式"
-        className={cn(
-          "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_10px_28px_rgba(194,65,12,0.28)] border-none transition-[transform,opacity,background-color] duration-300 ease-out active:scale-95 md:hidden",
-          !isEditingMode && isFabVisible && activeMobileSheet === null ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-8 opacity-0 pointer-events-none"
-        )}
-      >
-        <Pencil className="h-5 w-5" />
-      </Button>}
+      {!showHistoryBar && (() => {
+        const isFabShown = !isEditingMode && isFabVisible && activeMobileSheet === null;
+        return (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-testid="mobile-edit-fab"
+            inert={!isFabShown || undefined}
+            aria-hidden={!isFabShown || undefined}
+            onClick={() => setIsEditingMode(true)}
+            title="進入編輯模式"
+            aria-label="進入編輯模式"
+            className={cn(
+              "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_10px_28px_rgba(194,65,12,0.28)] border-none transition-[transform,opacity,background-color] duration-300 ease-out active:scale-95 md:hidden",
+              isFabShown ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-8 opacity-0 pointer-events-none"
+            )}
+          >
+            <Pencil className="h-5 w-5" />
+          </Button>
+        );
+      })()}
 
-      {isSidebarOpen && (
-        <>
-          <button type="button" aria-label="收起版本紀錄" data-testid="version-sidebar-overlay"
-            className="fixed inset-0 z-50 bg-black/35 md:hidden" onClick={() => setIsSidebarOpen(false)} />
-          <div className="fixed inset-x-0 bottom-0 z-[60] h-[min(65dvh,34rem)] overflow-hidden rounded-t-xl border bg-card shadow-xl md:sticky md:inset-x-auto md:bottom-auto md:top-0 md:z-30 md:h-[100dvh] md:w-72 md:shrink-0 md:self-start md:rounded-none md:border-y-0 md:border-r-0 md:shadow-none lg:w-80">
+      <AnimatePresence>
+        {isSidebarOpen && (
+          <m.button
+            key="version-sidebar-overlay"
+            type="button"
+            aria-label="收起版本紀錄"
+            data-testid="version-sidebar-overlay"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-50 bg-black/35 md:hidden"
+            onClick={() => setIsSidebarOpen(false)}
+          />
+        )}
+        {isSidebarOpen && (
+          <m.div
+            key="version-sidebar-panel"
+            initial={
+              prefersReducedMotion
+                ? false
+                : isMobile
+                  ? { y: "100%", opacity: 0.9 }
+                  : { x: 28, opacity: 0 }
+            }
+            animate={{ x: 0, y: 0, opacity: 1 }}
+            exit={
+              prefersReducedMotion
+                ? undefined
+                : isMobile
+                  ? { y: "100%", opacity: 0.9 }
+                  : { x: 28, opacity: 0 }
+            }
+            transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+            className="fixed inset-x-0 bottom-0 z-[60] h-[min(65dvh,34rem)] overflow-hidden rounded-t-xl border bg-card shadow-xl md:sticky md:inset-x-auto md:bottom-auto md:top-0 md:z-30 md:h-[100dvh] md:w-72 md:shrink-0 md:self-start md:rounded-none md:border-y-0 md:border-r-0 md:shadow-none lg:w-80"
+          >
             <VersionHistorySidebar
               versions={versions}
               onLoadMore={loadMoreVersions}
@@ -2041,7 +2325,7 @@ function PlanEditorInner({
                 }
                 if (isMobile) setIsSidebarOpen(false);
               }}
-              onDelete={isRestoring ? undefined : handleDeleteVersion}
+              onDelete={isRestoring ? undefined : (versionId) => setDeleteConfirmVersionId(versionId)}
               onClose={() => setIsSidebarOpen(false)}
               onBackToCurrent={() => {
                 if (isRestoring) return;
@@ -2051,9 +2335,75 @@ function PlanEditorInner({
               onUpdateVersionName={onUpdateVersionName}
               onSaveVersion={handleSaveVersion}
             />
-          </div>
-        </>
-      )}
+          </m.div>
+        )}
+      </AnimatePresence>
+
+      <AlertDialog open={Boolean(takeoverTarget)} onOpenChange={(open) => { if (!open) setTakeoverTarget(null); }}>
+        <AlertDialogContent data-testid="field-takeover-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>確認強制接管編輯權？</AlertDialogTitle>
+            <AlertDialogDescription>
+              「{takeoverTarget?.name}」目前正在編輯此欄位。強制接管後對方將被鎖定，若對方仍在輸入，可能會造成尚未同步的內容被覆蓋。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="field-takeover-cancel">取消</AlertDialogCancel>
+            <AlertDialogAction data-testid="field-takeover-confirm" onClick={confirmTakeover}>
+              確認接管
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={Boolean(restoreConfirmVersionId)} onOpenChange={(open) => { if (!open) setRestoreConfirmVersionId(null); }}>
+        <AlertDialogContent data-testid="version-restore-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>確定要還原此版本嗎？</AlertDialogTitle>
+            <AlertDialogDescription>
+              還原將會覆蓋目前教案的內容，並清除此分頁的復原／重做紀錄。建議先確認是否需要先儲存目前版本。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="version-restore-cancel">取消</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="version-restore-confirm"
+              onClick={() => {
+                const targetId = restoreConfirmVersionId;
+                setRestoreConfirmVersionId(null);
+                if (targetId) void handleRestoreVersion(targetId);
+              }}
+            >
+              確認還原
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={Boolean(deleteConfirmVersionId)} onOpenChange={(open) => { if (!open) setDeleteConfirmVersionId(null); }}>
+        <AlertDialogContent data-testid="version-delete-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>確定要刪除此版本紀錄嗎？</AlertDialogTitle>
+            <AlertDialogDescription>
+              刪除後無法復原這筆版本紀錄；若它是其他版本的重建基準，系統會自動取消刪除以保護歷史紀錄。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="version-delete-cancel">取消</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="version-delete-confirm"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                const targetId = deleteConfirmVersionId;
+                setDeleteConfirmVersionId(null);
+                if (targetId) void handleDeleteVersion(targetId);
+              }}
+            >
+              確認刪除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

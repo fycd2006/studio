@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { format, isToday, isYesterday } from "date-fns";
-import { Check, ChevronDown, ChevronRight, History, Pencil, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, History, Pencil, Trash2, X } from "lucide-react";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { cn } from "@/lib/utils";
 import { LEGACY_VERSION_AUTHOR, resolveMemberNickname } from "@/lib/member";
 import type { PlanVersion } from "@/types/plan";
@@ -44,6 +47,8 @@ export function VersionHistorySidebar({
   const [editName, setEditName] = useState("");
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+  const { keyboardOffset } = useVisualViewport();
 
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -111,25 +116,27 @@ export function VersionHistorySidebar({
         onKeyDown={(event) => {
           if (event.key === "Escape" && !saving) setEditingId(null);
         }}
-        className="h-8 min-w-0 flex-1"
+        className="h-11 min-w-0 flex-1 text-base md:h-8 md:text-sm"
         autoFocus
       />
       <Button size="icon" variant="ghost" type="submit" disabled={saving}
         data-testid={current ? "version-save-confirm" : undefined}
-        aria-label="儲存名稱" className="h-8 w-8"><Check className="h-4 w-4" /></Button>
+        aria-label="儲存名稱" className="h-11 w-11 md:h-8 md:w-8"><Check className="h-4 w-4" /></Button>
       <Button size="icon" variant="ghost" type="button" disabled={saving}
-        onClick={() => setEditingId(null)} aria-label="取消命名" className="h-8 w-8"><X className="h-4 w-4" /></Button>
+        onClick={() => setEditingId(null)} aria-label="取消命名" className="h-11 w-11 md:h-8 md:w-8"><X className="h-4 w-4" /></Button>
       {nameError && <p role="alert" className="w-full text-xs text-destructive">儲存名稱失敗，請再試一次。</p>}
     </form>
   );
 
-  const versionRow = (version: PlanVersion) => (
-    <div key={version.id} className={cn("rounded-xl", selectedVersionId === version.id &&
+  const versionRow = (version: PlanVersion) => {
+    const isSelected = selectedVersionId === version.id;
+    return (
+    <div key={version.id} className={cn("group/row rounded-xl", isSelected &&
       "bg-tonal-primary-soft/60")}>
       {editingId === version.id ? nameForm(false) : (
         <div className="flex items-center gap-0.5 pr-1">
           <button type="button" data-testid={`version-row-${version.id}`} onClick={() => onSelectVersion(version)}
-            aria-pressed={selectedVersionId === version.id}
+            aria-pressed={isSelected}
             className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg p-2.5 text-left hover:bg-muted">
             <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: version.authorColor || "hsl(var(--tonal-primary))" }} />
@@ -143,35 +150,51 @@ export function VersionHistorySidebar({
             </span>
           </button>
           {onUpdateVersionName && (
-            <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="命名此版本"
+            <Button size="icon" variant="ghost" className="h-11 w-11 md:h-8 md:w-8" aria-label="命名此版本"
               onClick={() => startEdit(version.id, isNamed(version) ? version.versionName || version.name : "")}>
               <Pencil className="h-4 w-4" />
             </Button>
           )}
-          {onDelete && selectedVersionId === version.id && (
-            <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label="刪除此版本"
-              data-testid={`version-delete-${version.id}`} onClick={() => onDelete(version.id)}>
+          {onDelete && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className={cn(
+                "h-11 w-11 shrink-0 text-destructive md:h-8 md:w-8",
+                isSelected
+                  ? "inline-flex"
+                  : "hidden group-hover/row:inline-flex group-focus-within/row:inline-flex",
+              )}
+              aria-label="刪除此版本"
+              data-testid={`version-delete-${version.id}`}
+              onClick={() => onDelete(version.id)}
+            >
               <Trash2 className="h-4 w-4" />
             </Button>
           )}
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   return (
-    <aside data-testid="version-sidebar" aria-label="版本紀錄"
-      className="flex h-full min-h-0 flex-col bg-card text-card-foreground">
+    <m.aside data-testid="version-sidebar" aria-label="版本紀錄"
+      initial={prefersReducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+      style={keyboardOffset > 10 ? { paddingBottom: `${keyboardOffset}px` } : undefined}
+      className="flex h-full min-h-0 flex-col bg-card text-card-foreground md:!pb-0">
       <div className="border-b px-4 py-3">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-base font-semibold leading-tight">
             <History className="h-4 w-4 text-orange-600 dark:text-amber-400" />
             版本紀錄
           </h2>
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onClose}
+          <Button variant="ghost" size="icon" className="h-11 w-11 md:h-8 md:w-8" onClick={onClose}
             aria-label="收起版本紀錄" data-testid="version-sidebar-close"><X className="h-4 w-4" /></Button>
         </div>
-        <label className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+        <label className="mt-1 flex min-h-11 items-center gap-2 text-sm text-muted-foreground md:mt-2 md:min-h-0">
           <input type="checkbox" checked={namedOnly} onChange={(event) => setNamedOnly(event.target.checked)} />
           僅顯示已命名版本
         </label>
@@ -183,10 +206,10 @@ export function VersionHistorySidebar({
             <div className="flex items-center gap-1 p-1">
               <button type="button" data-testid="version-current-row" onClick={onBackToCurrent}
                 aria-pressed={selectedVersionId === null}
-                className={cn("flex-1 rounded-xl p-2 text-left text-sm font-semibold hover:bg-surface-container-hover transition-colors",
+                className={cn("min-h-11 flex-1 rounded-xl p-2 text-left text-sm font-semibold hover:bg-surface-container-hover transition-colors md:min-h-0",
                   selectedVersionId === null && "bg-tonal-primary-soft text-tonal-on-primary-soft")}>當前版本</button>
               {onSaveVersion && (
-                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="儲存當前版本"
+                <Button variant="ghost" size="icon" className="h-11 w-11 md:h-8 md:w-8" aria-label="儲存當前版本"
                   data-testid="version-save-trigger" onClick={() => startEdit("current", "")}>
                   <Pencil className="h-4 w-4" />
                 </Button>
@@ -206,25 +229,44 @@ export function VersionHistorySidebar({
                 <div key={newest.id}>
                   <button type="button" aria-expanded={open} data-testid="version-auto-group"
                     onClick={() => setExpanded((previous) => ({ ...previous, [newest.id]: !open }))}
-                    className="flex w-full items-center gap-2 rounded-lg p-2.5 text-left text-sm hover:bg-muted">
-                    {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg p-2.5 text-left text-sm hover:bg-muted transition-colors md:min-h-0">
+                    <ChevronRight
+                      aria-hidden="true"
+                      className={cn(
+                        "h-4 w-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                        open && "rotate-90",
+                      )}
+                    />
                     <span>自動存檔 · {group.length} 筆</span>
                     <span className="ml-auto text-xs text-muted-foreground">
                       {format(oldest.createdAt, "HH:mm")}–{format(newest.createdAt, "HH:mm")}
                     </span>
                   </button>
-                  {open && <div className="ml-3 border-l pl-2">{group.map(versionRow)}</div>}
+                  <AnimatePresence initial={false}>
+                    {open && (
+                      <m.div
+                        key={`auto-group-${newest.id}`}
+                        initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+                        className="ml-3 border-l pl-2"
+                      >
+                        {group.map(versionRow)}
+                      </m.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}
           </section>
         ))}
         <div ref={sentinel} className="h-px" aria-hidden="true" />
-        {failed && <p role="alert" className="text-sm text-destructive">無法開啟此版本</p>}
+        {failed && <p role="alert" className="text-sm text-destructive">無法載入版本紀錄，請稍後再試或重新整理頁面。</p>}
         {!loading && !onLoadMore && !failed && days.size === 0 && (
           <p className="px-2 text-sm text-muted-foreground">{namedOnly ? "尚無已命名版本" : "尚無版本紀錄"}</p>
         )}
       </div>
-    </aside>
+    </m.aside>
   );
 }

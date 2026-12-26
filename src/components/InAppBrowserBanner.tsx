@@ -13,6 +13,7 @@ import {
   type BrowserEnv,
 } from "@/lib/browser-env";
 import { Button } from "@/components/ui/button";
+import { useFirebase } from "@/firebase/provider";
 
 export function ExternalBrowserRedirector() {
   useEffect(() => {
@@ -27,6 +28,7 @@ interface InAppBrowserBannerProps {
 }
 
 export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProps) {
+  const { user } = useFirebase();
   const [env, setEnv] = useState<BrowserEnv | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -36,7 +38,11 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
     setEnv(detectBrowserEnv());
   }, []);
 
-  if (!env?.isInAppBrowser || dismissed) return null;
+  const signedInWithPassword = Boolean(
+    user?.providerData.some((provider) => provider.providerId === "password"),
+  );
+
+  if (!env?.isInAppBrowser || dismissed || (variant === "floating" && signedInWithPassword)) return null;
 
   const recommendedBrowser = env.isIOS ? "Safari" : "預設瀏覽器";
   const currentHref = typeof window !== "undefined" ? window.location.href : "";
@@ -73,7 +79,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
         <Button
           type="button"
           size="sm"
-          className="h-8 gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700"
+          className="min-h-11 gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
           onClick={() => {
             window.location.href = buildLineExternalUrl(currentHref);
           }}
@@ -88,7 +94,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
       return (
         <a
           href={buildKakaoExternalUrl(currentHref)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" />
           用預設瀏覽器開啟
@@ -100,7 +106,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
       return (
         <a
           href={buildAndroidDefaultBrowserIntentUrl(currentHref)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" />
           用預設瀏覽器開啟
@@ -112,7 +118,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
       return (
         <a
           href={buildIosSafariUrl(currentHref)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" />
           用 Safari 開啟
@@ -135,7 +141,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
         </span>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-semibold leading-snug sm:text-sm">
+            <p className="text-xs font-semibold leading-snug text-amber-950 dark:text-amber-100 sm:text-sm">
               偵測到使用 {env.inAppName} 內建瀏覽器
             </p>
             {variant === "floating" && (
@@ -143,9 +149,9 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
                 type="button"
                 aria-label="關閉提示"
                 onClick={() => setDismissed(true)}
-                className="-mr-1 -mt-1 rounded-md p-1 text-amber-700/70 transition-colors hover:bg-amber-500/15 hover:text-amber-950 dark:text-amber-300/70 dark:hover:text-amber-100"
+                className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-amber-700/80 transition-colors hover:bg-amber-500/15 hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:text-amber-300/80 dark:hover:text-amber-100 sm:-mr-1 sm:-mt-1 sm:min-h-8 sm:min-w-8"
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <X className="size-4" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -160,7 +166,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 rounded-lg border-amber-500/35 bg-white/80 px-3 text-xs font-medium text-amber-950 hover:bg-white dark:border-amber-400/30 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/15"
+              className="min-h-11 gap-1.5 rounded-lg border-amber-500/35 bg-white/80 px-3 text-xs font-medium text-amber-950 hover:bg-white dark:border-amber-400/30 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/15 sm:h-8 sm:min-h-8"
               onClick={() => void handleCopy()}
             >
               {copied ? (

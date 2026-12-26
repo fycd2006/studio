@@ -125,6 +125,83 @@ const triggerBlobDownload = async (
 
 const richFields = ["purpose", "process", "content", "divisionOfLabor", "remarks", "openingClosingRemarks"] as const;
 
+const formatPropRemarks = (prop: {
+  remarks?: string | null;
+  isFromClub?: boolean;
+  isToPurchase?: boolean;
+}): string => {
+  const parts = [
+    stripHtml(stripInvalidXmlChars(prop.remarks)).trim(),
+    prop.isFromClub ? "社團已有" : "",
+    prop.isToPurchase ? "待購買" : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
+};
+
+const detectDroppedRichContent = (plan: LessonPlan): string[] => {
+  const combined = richFields.map((field) => plan[field] ?? "").join("\n");
+  const dropped: string[] = [];
+  if (/<img\b/i.test(combined)) dropped.push("圖片");
+  if (/<table\b/i.test(combined)) dropped.push("表格排版");
+  if (/<a\b[^>]*href=/i.test(combined)) dropped.push("超連結");
+  if (/<(strong|b|em|i|u|s|strike|del|mark|span|font|blockquote|pre|code|input)\b/i.test(combined)) {
+    dropped.push("文字樣式");
+  }
+  return dropped;
+};
+
+const parseImageDimensions = (
+  bytes: Uint8Array,
+  isPng: boolean
+): { width: number; height: number } | null => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (isPng) {
+    if (bytes.length >= 24 && view.getUint32(0) === 0x89504e47) {
+      const width = view.getUint32(16);
+      const height = view.getUint32(20);
+      if (width > 0 && height > 0) return { width, height };
+    }
+    return null;
+  }
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 9 < bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    const marker = bytes[offset + 1];
+    if (marker === 0xd9 || marker === 0xda) break;
+    const segLen = view.getUint16(offset + 2);
+    if (segLen < 2) break;
+    if (
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf)
+    ) {
+      const height = view.getUint16(offset + 5);
+      const width = view.getUint16(offset + 7);
+      if (width > 0 && height > 0) return { width, height };
+      break;
+    }
+    offset += 2 + segLen;
+  }
+  return null;
+};
+
+const fitDocxImageDimensions = (
+  bytes: Uint8Array,
+  isPng: boolean,
+  maxWidth = 580,
+  maxHeight = 520
+): { width: number; height: number } => {
+  const natural = parseImageDimensions(bytes, isPng);
+  if (!natural) return { width: 580, height: 340 };
+  const scale = Math.min(maxWidth / natural.width, maxHeight / natural.height);
+  return {
+    width: Math.max(1, Math.round(natural.width * scale)),
+    height: Math.max(1, Math.round(natural.height * scale)),
+  };
+};
+
 async function embedExportImages(plan: LessonPlan): Promise<LessonPlan> {
   if (typeof document === "undefined") return plan;
   const result = { ...plan };
@@ -460,7 +537,9 @@ async function buildFallbackChinesePdfBytes(
   }
 
   // Props table
-  const propsRows = (plan.props || []).filter((p) => p.name || p.quantity || p.unit || p.remarks);
+  const propsRows = (plan.props || []).filter(
+    (p) => p.name || p.quantity || p.unit || p.remarks || p.isFromClub || p.isToPurchase
+  );
   ensureSpace(100);
   ctx.fillStyle = "#E67E22";
   ctx.fillRect(MARGIN_X, y + 4, 6, 26);
@@ -504,7 +583,7 @@ async function buildFallbackChinesePdfBytes(
         stripHtml(stripInvalidXmlChars(prop.name)).trim() || "—",
         stripHtml(stripInvalidXmlChars(prop.quantity)).trim() || "—",
         prop.unit === "custom" ? "—" : stripHtml(stripInvalidXmlChars(prop.unit)).trim() || "—",
-        stripHtml(stripInvalidXmlChars(prop.remarks)).trim() || "—",
+        formatPropRemarks(prop) || "—",
       ];
       const wrappedCols = vals.map((val, idx) =>
         wrapLines(val, colWidths[idx] - rowPad * 2, `19px ${FONT_FAMILY}`)
@@ -793,17 +872,18 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
   if (resolvedCanvas) {
     children.push(createStyledHeading(docx, "【教案視覺圖表】"));
     try {
-      const base64Data = resolvedCanvas.split(",")[1] || resolvedCanvas;
+      const dataUrlMatch = /^data:image\/(png|jpeg|jpg);base64,(.+)$/i.exec(resolvedCanvas);
+      const isPng = !dataUrlMatch || dataUrlMatch[1].toLowerCase() === "png";
+      const base64Data = dataUrlMatch ? dataUrlMatch[2] : (resolvedCanvas.split(",")[1] || resolvedCanvas);
+      const imageBytes = Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0));
+      const transformation = fitDocxImageDimensions(imageBytes, isPng);
       children.push(
         new Paragraph({
           children: [
             new ImageRun({
-              data: Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0)),
-              type: "png",
-              transformation: {
-                width: 580,
-                height: 340,
-              },
+              data: imageBytes,
+              type: isPng ? "png" : "jpg",
+              transformation,
             }),
           ],
           alignment: AlignmentType.CENTER,
@@ -934,7 +1014,7 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
                       new Paragraph({
                         children: [
                           new TextRun({
-                            text: stripHtml(stripInvalidXmlChars(p.remarks)),
+                            text: formatPropRemarks(p),
                             color: TEXT_COLOR,
                             size: 22,
                           }),
@@ -960,15 +1040,15 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
   }
 
   children.push(
-    createStyledHeading(docx, "【備註】"),
-    ...rich.section(plan.remarks),
-
     ...(isScriptMode
       ? []
       : [
-          createStyledHeading(docx, "【開場結語】"),
+          createStyledHeading(docx, "【開場與結語】"),
           ...rich.section(plan.openingClosingRemarks),
-        ])
+        ]),
+
+    createStyledHeading(docx, "【備註】"),
+    ...rich.section(plan.remarks)
   );
 
   const doc = new Document({
@@ -1005,16 +1085,21 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
             new Paragraph({ text: `教案流程：${htmlToPlainText(plan.process) || "無"}` }),
             new Paragraph({ text: `教案內容：${htmlToPlainText(plan.content) || "無"}` }),
             new Paragraph({ text: `分工：${htmlToPlainText(plan.divisionOfLabor) || "無"}` }),
-            new Paragraph({ text: `備註：${htmlToPlainText(plan.remarks) || "無"}` }),
             new Paragraph({
-              text: `開場結語：${htmlToPlainText(plan.openingClosingRemarks) || "無"}`,
+              text: `開場與結語：${htmlToPlainText(plan.openingClosingRemarks) || "無"}`,
             }),
+            new Paragraph({ text: `備註：${htmlToPlainText(plan.remarks) || "無"}` }),
           ],
         },
       ],
     });
     return await Packer.toBlob(fallbackDoc);
   }
+}
+
+export interface PdfExportResult {
+  usedFallback: boolean;
+  droppedRichContent: string[];
 }
 
 /**
@@ -1024,10 +1109,10 @@ export async function exportToPdf(
   plan: LessonPlan,
   options?: { useSaveDialog?: boolean },
   canvasImageData?: string
-) {
+): Promise<PdfExportResult> {
   try {
     const handledByApi = await downloadByExportApi(plan, "pdf", options, canvasImageData);
-    if (handledByApi) return;
+    if (handledByApi) return { usedFallback: false, droppedRichContent: [] };
   } catch (error) {
     console.warn("Export API unavailable, fallback to local PDF generation", error);
   }
@@ -1047,8 +1132,10 @@ export async function exportToPdf(
     }
   }
 
+  const droppedRichContent = detectDroppedRichContent(plan);
   const pdfBytes = await buildFallbackChinesePdfBytes(plan, resolvedCanvas);
   await triggerBlobDownload(pdfBytes, `${fileName}.pdf`, PDF_MIME, ".pdf", options);
+  return { usedFallback: true, droppedRichContent };
 }
 
 export async function exportPlansAsZip(
@@ -1056,7 +1143,29 @@ export async function exportPlansAsZip(
   format: "word" | "pdf",
   options?: { useSaveDialog?: boolean; zipName?: string }
 ) {
-  const response = await requestPlanArchive(plans, format);
+  const preparedPlans =
+    typeof document === "undefined"
+      ? plans
+      : await Promise.all(
+          plans.map(async (plan) => {
+            if (
+              plan.canvasImage ||
+              !plan.canvasData ||
+              typeof plan.canvasData !== "string" ||
+              !plan.canvasData.trim().startsWith("{")
+            ) {
+              return plan;
+            }
+            try {
+              const rendered = await renderCanvasJsonToPng(plan.canvasData, plan.canvasHeight || 500);
+              return { ...plan, canvasImage: rendered };
+            } catch (e) {
+              console.warn("Failed to render canvas JSON to PNG for batch export", e);
+              return plan;
+            }
+          })
+        );
+  const response = await requestPlanArchive(preparedPlans, format);
   const fallbackName = `plans_${format}_${Date.now()}.zip`;
   const serverName = parseFileNameFromContentDisposition(
     response.headers.get("content-disposition")

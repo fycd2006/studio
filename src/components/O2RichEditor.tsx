@@ -63,6 +63,7 @@ function applyRemoteContent(editor: Editor, html: string) {
 
 interface O2RichEditorProps {
   label?: string;
+  ariaLabel?: string;
   value: string;
   onChange: (value: string) => void;
   /** 每次修改都立刻通知（onChange 會等停手才送），用來顯示「儲存中」。 */
@@ -78,6 +79,7 @@ interface O2RichEditorProps {
 
 function O2RichEditorImpl({
   label,
+  ariaLabel,
   value,
   onChange,
   onDirty,
@@ -225,6 +227,7 @@ function O2RichEditorImpl({
     editorProps: {
       attributes: {
         "data-rich-text-editor": "true",
+        ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
         class:
           "tiptap w-full max-w-none outline-none focus:outline-none focus-visible:outline-none px-3 py-2 text-base md:text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)] scroll-mb-24",
       },
@@ -390,6 +393,13 @@ function O2RichEditorImpl({
       editor.setEditable(!readOnly);
     }
   }, [editor, readOnly]);
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const dom = editor.view.dom;
+    if (ariaLabel) dom.setAttribute("aria-label", ariaLabel);
+    else dom.removeAttribute("aria-label");
+  }, [editor, ariaLabel]);
 
   // Sync external value changes without firing onUpdate loops
   useEffect(() => {

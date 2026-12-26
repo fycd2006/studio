@@ -15,7 +15,7 @@ import { withPersonnelNames } from "@/lib/plan-personnel";
 import type { Group, LessonPlan } from "@/types/plan";
 
 const actionClass =
-  "inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+  "inline-flex size-11 md:size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -95,19 +95,24 @@ export function PlanPreviewDialog({ plan, group, onClose, trigger }: {
   const closeLabel = zh ? "關閉" : "Close";
   const groupLabel = (zh ? group?.nameZh : group?.nameEn) || (zh ? group?.nameEn : group?.nameZh)
     || (plan.category === "teaching" ? t("TEACHING_MODULE") : zh ? "活動組" : "Activity group");
+  const isScriptMode = plan.scheduledName === "劇本";
   const details = [
     [zh ? "組別" : "Group", groupLabel],
-    [t("TIME_WINDOW"), stripHtml(plan.time)],
-    [t("VENUE"), stripHtml(plan.location)],
-    [t("CASE_PERSONNEL"), personnel.members],
-    [t("LEAD"), personnel.leadMember],
-    [t("ASSISTANT"), personnel.assistantMember],
+    ...(!isScriptMode
+      ? [
+          [t("TIME_WINDOW"), stripHtml(plan.time)],
+          [t("VENUE"), stripHtml(plan.location)],
+          [t("CASE_PERSONNEL"), personnel.members],
+          [t("LEAD"), personnel.leadMember],
+          [t("ASSISTANT"), personnel.assistantMember],
+        ]
+      : []),
   ];
   const sections = [
     [t("MISSION_OBJ"), plan.purpose],
-    [t("PROCEDURES"), plan.process],
+    ...(!isScriptMode ? [[t("PROCEDURES"), plan.process]] : []),
     [t("VISUAL_BLUEPRINT"), plan.content],
-    [t("OPENING_CLOSING"), plan.openingClosingRemarks],
+    ...(!isScriptMode ? [[t("OPENING_CLOSING"), plan.openingClosingRemarks]] : []),
   ];
 
   return (
@@ -127,7 +132,7 @@ export function PlanPreviewDialog({ plan, group, onClose, trigger }: {
           className="fixed left-1/2 top-1/2 z-[101] flex max-h-[min(48rem,calc(100dvh_-_1rem))] w-[calc(100%_-_1rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl sm:w-[calc(100%_-_2rem)]"
         >
           <header className="flex shrink-0 items-start justify-between gap-2 border-b px-4 py-3 sm:px-6">
-            <DialogTitle ref={heading} tabIndex={-1} className="min-w-0 pt-1.5 text-lg font-semibold leading-snug break-words focus:outline-none sm:text-xl">
+            <DialogTitle ref={heading} tabIndex={-1} className="min-w-0 pt-1.5 text-lg font-semibold leading-snug break-words focus:outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring sm:text-xl">
               {title}
             </DialogTitle>
             <div className="flex shrink-0 gap-1">
@@ -157,7 +162,7 @@ export function PlanPreviewDialog({ plan, group, onClose, trigger }: {
             {sections.map(([label, value]) => (
               <Section key={label} title={label}><EditorContent value={value} /></Section>
             ))}
-            {plan.divisionOfLabor && (
+            {!isScriptMode && plan.divisionOfLabor && (
               <Section title={zh ? "分工" : "Division of work"}><EditorContent value={plan.divisionOfLabor} /></Section>
             )}
             {(plan.canvasImage || plan.canvasData) && (
@@ -183,7 +188,7 @@ export function PlanPreviewDialog({ plan, group, onClose, trigger }: {
                         <tr key={prop.id} className="border-t align-top">
                           <td className="whitespace-pre-wrap break-words px-3 py-2">{stripHtml(prop.name) || "—"}</td>
                           <td className="px-3 py-2 tabular-nums">{prop.quantity || "—"}</td>
-                          <td className="px-3 py-2">{prop.unit || "—"}</td>
+                          <td className="px-3 py-2">{prop.unit === "custom" ? (zh ? "自訂" : "Custom") : prop.unit || "—"}</td>
                           <td className="whitespace-pre-wrap break-words px-3 py-2">{stripHtml(prop.remarks) || "—"}</td>
                         </tr>
                       ))}

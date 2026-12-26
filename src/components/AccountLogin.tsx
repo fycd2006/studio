@@ -1,6 +1,8 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { AnimatePresence, animate, m, useMotionValue, useReducedMotion } from "framer-motion";
 import { AlertCircle, Eye, EyeOff, LoaderCircle, ArrowRight, CircleCheck } from "lucide-react";
+import { triggerHaptic } from "@/lib/m3-motion";
 import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
@@ -22,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function AccountLogin() {
+  const prefersReducedMotion = useReducedMotion();
+  const shakeX = useMotionValue(0);
   const { auth, user } = useFirebase();
   const { needsBinding, notice, logout, isLoading } = useAuth();
   const isTestLogin = isEmulatorEnabled();
@@ -36,16 +40,21 @@ export function AccountLogin() {
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<"form" | "google" | null>(null);
   const [sent, setSent] = useState(false);
+  /** 剛註冊好帳號、但還沒加入營隊：不等 needsBinding 更新，馬上換成只補通行碼的畫面。 */
+  const [accountCreated, setAccountCreated] = useState(false);
   const busy = pending !== null;
-  const binding = needsBinding || mode === "register";
-  const title = needsBinding
+  const joining = needsBinding || accountCreated;
+  const binding = joining || mode === "register";
+  const title = joining
     ? "完成營隊帳號綁定"
     : mode === "reset"
       ? "重設密碼"
       : binding
         ? "註冊營隊帳號"
         : "登入營隊";
-  const subtitle = needsBinding
+  const subtitle = accountCreated
+    ? "帳號已建立，輸入正確的營隊通行碼就完成了"
+    : needsBinding
     ? "請補填本名、綽號與營隊通行碼以完成綁定"
     : mode === "reset"
       ? "輸入註冊信箱，系統將寄送密碼重設連結"
@@ -54,6 +63,7 @@ export function AccountLogin() {
         : "使用 Google 或個人帳號進入營隊工作台";
   function change(next: typeof mode) {
     setMode(next);
+    setAccountCreated(false);
     setShow(false);
     setShowCode(false);
     setSent(false);
@@ -95,7 +105,7 @@ export function AccountLogin() {
     event.preventDefault();
     void perform(async () => {
       const address = email.trim();
-      if (needsBinding) {
+      if (joining) {
         await updateAccount(auth.currentUser, {
           action: "join",
           realName,
@@ -127,7 +137,19 @@ export function AccountLogin() {
           address,
           password,
         );
-        await updateAccount(user, { action: "join", realName, nickname, code });
+        try {
+          await updateAccount(user, { action: "join", realName, nickname, code });
+        } catch (error) {
+          // 登入帳號這時已經存在，再註冊一次只會看到「信箱已註冊」
+          setAccountCreated(true);
+          setCode("");
+          const reason = error instanceof Error ? error.message : "";
+          throw new Error(
+            reason === "營隊通行碼錯誤"
+              ? "你的 Email 帳號已經建立好了，不用重新註冊。只是營隊通行碼不正確，請輸入正確的通行碼完成加入。"
+              : `你的 Email 帳號已經建立好了，不用重新註冊。但加入營隊沒有完成${reason ? `（${reason}）` : ""}，請再輸入一次通行碼重試。`,
+          );
+        }
         return;
       }
       if (isTestLogin && !address.includes("@")) {
@@ -141,86 +163,119 @@ export function AccountLogin() {
       } else await signInWithEmailAndPassword(auth, address, password);
     });
   }
-  const login = mode === "login" && !needsBinding;
+  const login = mode === "login" && !joining;
+  const viewKey = joining ? "joining" : mode;
+
+  useEffect(() => {
+    if (!message || sent) return;
+    if (prefersReducedMotion) return;
+    triggerHaptic(15);
+    const controls = animate(shakeX, [0, -6, 6, -4, 4, 0], {
+      duration: 0.26,
+      ease: "easeInOut",
+    });
+    return () => controls.stop();
+  }, [message, sent, prefersReducedMotion, shakeX]);
+
   const link = "inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-orange-800 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 dark:text-orange-300";
   const progress = <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />;
   const workingLabel = binding ? "正在綁定帳號…" : mode === "reset" ? "正在寄送…" : "正在登入…";
   return (
-    <form onSubmit={submit} aria-labelledby="account-title" className="space-y-3">
+    <m.form
+      onSubmit={submit}
+      aria-labelledby="account-title"
+      style={{ x: shakeX }}
+      className="space-y-3"
+    >
       <div className="border-b border-border/80 pb-3">
         <h2 id="account-title" className="text-2xl font-medium leading-tight tracking-tight">{title}</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{subtitle}</p>
       </div>
       <InAppBrowserBanner variant="login" />
-      {needsBinding && user?.email && (
-        <p className="break-all rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          登入帳號：<span className="font-medium text-foreground">{user.email}</span>
-        </p>
-      )}
-      {login && <>
-        <Button type="button" variant="outline" className="h-11 w-full gap-2.5 rounded-full border-0 bg-surface-container-high text-foreground hover:bg-surface-container-hover hover:text-foreground"
-          disabled={busy || isLoading} onClick={() => void perform(async () => {
-            const env = detectBrowserEnv();
-            if (env.isInAppBrowser) {
-              throw new Error(`Google 安全性政策禁止於 ${env.inAppName} 內建瀏覽器登入，請點上方「用外部瀏覽器開啟」改用 ${env.isIOS ? "Safari" : "Chrome"}，或直接使用下方 Email 密碼登入。`);
-            }
-            const provider = new GoogleAuthProvider();
-            provider.setCustomParameters({ prompt: "select_account" });
-            await signInWithPopup(auth, provider);
-          }, "google")}>
-          {pending === "google" ? progress : (
-            <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24">
-              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
-              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
-            </svg>
+      <AnimatePresence mode="wait" initial={false}>
+        <m.div
+          key={viewKey}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="space-y-3"
+        >
+          {joining && user?.email && (
+            <p className="break-all rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              登入帳號：<span className="font-medium text-foreground">{user.email}</span>
+            </p>
           )}
-          {pending === "google" ? "等待 Google 登入…" : isTestLogin ? "模擬 Google 登入（本機測試）" : "使用 Google 帳戶登入"}
-        </Button>
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="h-px flex-1 bg-border" />或使用 Email<span className="h-px flex-1 bg-border" />
-        </div>
-      </>}
-      {!needsBinding && <div className="space-y-1.5">
-        <label htmlFor="account-email" className="text-sm font-medium">電子郵件</label>
-        <Input id="account-email" data-testid="login-username-input" required autoComplete="username"
-          autoCapitalize="none" spellCheck={false} inputMode="email" placeholder="name@example.com"
-          type={isTestLogin && mode === "login" ? "text" : "email"}
-          value={email} onChange={(e) => setEmail(e.target.value)} />
-      </div>}
-      {!needsBinding && mode !== "reset" && <div>
-        <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3">
-          <label htmlFor="account-password" className="text-sm font-medium">密碼</label>
-          {login && <button type="button" className={link} disabled={busy} onClick={() => change("reset")}>忘記密碼？</button>}
-        </div>
-        <div className="relative">
-          <Input id="account-password" required data-testid="login-password-input" className="pr-12"
-            autoComplete={binding ? "new-password" : "current-password"} type={show ? "text" : "password"}
-            value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button type="button" data-testid="login-password-reveal" aria-label="顯示密碼" aria-pressed={show}
-            className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onClick={() => setShow(!show)}>
-            {show ? <EyeOff aria-hidden size={18} /> : <Eye aria-hidden size={18} />}
-          </button>
-        </div>
-      </div>}
-      {binding && <>
-        <label className="block space-y-1.5 text-sm font-medium"><span>本名</span>
-          <Input required maxLength={40} placeholder="請輸入真實姓名" value={realName} onChange={(e) => setRealName(e.target.value)} /></label>
-        <label className="block space-y-1.5 text-sm font-medium"><span>營隊綽號</span>
-          <Input required maxLength={40} placeholder="教案與闖關表將顯示此綽號" value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
-        <label className="block space-y-1.5 text-sm font-medium"><span>營隊通行碼</span>
-          <div className="relative">
-            <Input required className="pr-12" type={showCode ? "text" : "password"} value={code} onChange={(e) => setCode(e.target.value)} />
-            <button type="button" aria-label="顯示通行碼" aria-pressed={showCode}
-              className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              onClick={() => setShowCode(!showCode)}>
-              {showCode ? <EyeOff aria-hidden size={18} /> : <Eye aria-hidden size={18} />}
-            </button>
-          </div>
-        </label>
-      </>}
+          {login && <>
+            <Button type="button" variant="outline" className="h-11 w-full gap-2.5 rounded-full border-0 bg-surface-container-high text-foreground hover:bg-surface-container-hover hover:text-foreground"
+              disabled={busy || isLoading} onClick={() => void perform(async () => {
+                const env = detectBrowserEnv();
+                if (env.isInAppBrowser) {
+                  throw new Error(`Google 安全性政策禁止於 ${env.inAppName} 內建瀏覽器登入，請點上方「用外部瀏覽器開啟」改用 ${env.isIOS ? "Safari" : "Chrome"}，或直接使用下方 Email 密碼登入。`);
+                }
+                const provider = new GoogleAuthProvider();
+                provider.setCustomParameters({ prompt: "select_account" });
+                await signInWithPopup(auth, provider);
+              }, "google")}>
+              {pending === "google" ? progress : (
+                <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                  <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+                </svg>
+              )}
+              {pending === "google" ? "等待 Google 登入…" : isTestLogin ? "模擬 Google 登入（本機測試）" : "使用 Google 帳戶登入"}
+            </Button>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />或使用 Email<span className="h-px flex-1 bg-border" />
+            </div>
+          </>}
+          {!joining && <div className="space-y-1.5">
+            <label htmlFor="account-email" className="text-sm font-medium">電子郵件</label>
+            <Input id="account-email" data-testid="login-username-input" required autoComplete="username"
+              autoCapitalize="none" spellCheck={false} inputMode="email" placeholder="name@example.com"
+              type={isTestLogin && mode === "login" ? "text" : "email"}
+              value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>}
+          {!joining && mode !== "reset" && <div>
+            <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3">
+              <label htmlFor="account-password" className="text-sm font-medium">密碼</label>
+              {login && <button type="button" className={link} disabled={busy} onClick={() => change("reset")}>忘記密碼？</button>}
+            </div>
+            <div className="relative">
+              <Input id="account-password" required data-testid="login-password-input" className="pr-12"
+                autoComplete={binding ? "new-password" : "current-password"} type={show ? "text" : "password"}
+                value={password} onChange={(e) => setPassword(e.target.value)} />
+              <button type="button" data-testid="login-password-reveal" aria-label="顯示密碼" aria-pressed={show}
+                className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                onClick={() => setShow(!show)}>
+                {show ? <EyeOff aria-hidden size={18} /> : <Eye aria-hidden size={18} />}
+              </button>
+            </div>
+          </div>}
+          {binding && <>
+            <label className="block space-y-1.5 text-sm font-medium"><span>本名</span>
+              <Input required maxLength={40} autoComplete="name" placeholder="請輸入真實姓名" value={realName} onChange={(e) => setRealName(e.target.value)} /></label>
+            <label className="block space-y-1.5 text-sm font-medium"><span>營隊綽號</span>
+              <Input required maxLength={40} autoComplete="nickname" placeholder="教案與闖關表將顯示此綽號" value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
+            <label className="block space-y-1.5 text-sm font-medium"><span>營隊通行碼</span>
+              <div className="relative">
+                <Input required autoComplete="one-time-code" className="pr-12" type={showCode ? "text" : "password"} value={code} onChange={(e) => setCode(e.target.value)} />
+                <button type="button" aria-label="顯示通行碼" aria-pressed={showCode}
+                  className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => setShowCode(!showCode)}>
+                  {showCode ? <EyeOff aria-hidden size={18} /> : <Eye aria-hidden size={18} />}
+                </button>
+              </div>
+            </label>
+          </>}
+        </m.div>
+      </AnimatePresence>
       {(message || notice) && <div role={sent ? "status" : "alert"} data-testid="login-error"
         className={sent
           ? "flex items-start gap-2 rounded-lg border border-emerald-500/25 bg-emerald-50/90 p-3 text-sm text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100"
@@ -235,13 +290,17 @@ export function AccountLogin() {
       <div className="flex flex-wrap items-center justify-center gap-x-2 border-t border-border pt-1 text-sm">
         {login && <span className="text-muted-foreground">第一次加入？</span>}
         <button type="button" className={link} disabled={busy}
-          onClick={() => needsBinding ? void logout() : change(login ? "register" : "login")}>
-          {needsBinding ? "切換帳號" : login ? "註冊個人帳號" : "返回登入"}
+          onClick={() => {
+            if (joining) void logout();
+            // 離開時一併清掉「剛註冊」的狀態；needsBinding 則跟著登出更新
+            if (!joining || accountCreated) change(login ? "register" : "login");
+          }}>
+          {joining ? "切換帳號" : login ? "註冊個人帳號" : "返回登入"}
         </button>
       </div>
       <div className="text-center">
-        <Link href={FEEDBACK_PATH} className="inline-flex min-h-9 items-center rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">回報網站問題</Link>
+        <Link href={FEEDBACK_PATH} className="inline-flex min-h-11 items-center rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9">回報網站問題</Link>
       </div>
-    </form>
+    </m.form>
   );
 }
