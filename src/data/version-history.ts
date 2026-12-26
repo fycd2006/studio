@@ -19,6 +19,26 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.5.4",
+    "version": "2.5.4",
+    "label": "更新項目",
+    "date": "2026-12-26",
+    "title": "全畫面明暗狀態列聯動、外層鎖定縮放與表格內層獨立縮放",
+    "summary": "建立統一系統色中控機制，讓彈窗、抽屜、省電模式與深淺主題切換時系統狀態列與根畫布同步變暗與還原；同時鎖定手機外層頁面縮放並為闖關總表與教案表格加入內層獨立縮放。",
+    "changes": {
+      "added": [
+        "新增可複用內層縮放容器 PinchZoomContainer，闖關完整總表矩陣支援手機兩指捏合（55%–180%）與單手 - / 100% ↺ / + 縮放控制，外層導覽列與底欄全程固定不位移；教案編輯器表格亦支援委派兩指縮放。"
+      ],
+      "improved": [
+        "建立 src/lib/theme-color.ts 中控協調器並接線至 BottomSheet、Dialog、AlertDialog、Sheet、WhatsNewDialog 與計時省電模式，畫面出現任何遮罩霧化或明暗變化時即時依透明度合成同步更新 meta[name=theme-color]、meta[name=color-scheme] 與根背景色。",
+        "鎖定手機外層頁面不縮放（viewport maximum-scale=1 / user-scalable=no、html/body touch-action: pan-x pan-y 與 Safari gesture 防護），保留繪圖畫布與表格容器的專屬縮放手勢。"
+      ],
+      "fixed": [
+        "補齊 color-scheme 宣告、移除啟動頁與行政／教案外殼殘留的舊色碼 #FAF8F5 並升級 Service Worker 快取（v10），同時將 AlertDialog 層級升至 z-[100] 確保開啟確認框時底部導覽列一併被遮罩壓暗。"
+      ]
+    }
+  },
+  {
     "id": "release-2.5.3",
     "version": "2.5.3",
     "label": "更新項目",

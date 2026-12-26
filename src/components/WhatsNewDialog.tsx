@@ -6,12 +6,15 @@ import type { VersionHistoryEntry } from "@/data/version-history";
 import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "lucide-react";
 import { VersionReleaseNotes } from "@/components/VersionReleaseNotes";
+import { useOverlayScrim } from "@/lib/theme-color";
 
 export function WhatsNewDialog() {
   const [isOpen, setIsOpen] = useState(false);
   const [missedVersions, setMissedVersions] = useState<VersionHistoryEntry[]>([]);
   const latestIdRef = useRef<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
+
+  useOverlayScrim(isOpen, 0.6);
 
   useEffect(() => {
     let cancelled = false;

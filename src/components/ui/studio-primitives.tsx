@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
+import { useOverlayScrim } from "@/lib/theme-color";
 
 /* ── 1. PageHeader — 全站統一單行頁首（無 eyebrow、無 //、無外框） ── */
 
@@ -240,8 +241,11 @@ export function BottomSheet({
   children,
   className,
 }: BottomSheetProps) {
+  const isMobile = useIsMobile();
   const [mounted, setMounted] = React.useState(false);
   const [isDragging, setIsDragging] = React.useState(false);
+
+  useOverlayScrim(open && isMobile, 0.45);
   const sheetRef = React.useRef<HTMLDivElement>(null);
   const scrimRef = React.useRef<HTMLDivElement>(null);
   const dragRef = React.useRef<{

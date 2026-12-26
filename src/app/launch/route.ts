@@ -24,9 +24,10 @@ go();
 })()`;
 
 const HTML = `<!DOCTYPE html><html lang="zh-TW" data-opening><head><meta charset="utf-8"><title>NTUT CD Camp</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" media="(prefers-color-scheme:light)" content="#FAF8F5"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0B1012">
-<style>${LOGO_LOADER_CSS}body{margin:0;font-family:system-ui,sans-serif}html{background:#faf8f5}html.dark{background:#0b1012}
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#F7F4F0"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0B1012">
+<style>${LOGO_LOADER_CSS}body{margin:0;font-family:system-ui,sans-serif}html{color-scheme:light;background:#f7f4f0}html.dark{color-scheme:dark;background:#0b1012}
 @media not all and (display-mode:standalone){.ll-page{display:none}}</style></head>
 <body><div class="ll-page"><div class="ll-mark">${logoLoaderHtml("launch-logo")}</div><p class="ll-name">北科崇德</p><div class="ll-slow">${SLOW_HTML}</div></div>
 <script>${SCRIPT}</script></body></html>`;

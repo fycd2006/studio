@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useOverlayScrim } from "@/lib/theme-color"
 
 const Dialog = DialogPrimitive.Root
 
@@ -17,7 +18,9 @@ const DialogClose = DialogPrimitive.Close
 const DialogOverlay = React.forwardRef<
  React.ElementRef<typeof DialogPrimitive.Overlay>,
  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => {
+ useOverlayScrim(true, 0.8)
+ return (
  <DialogPrimitive.Overlay
  ref={ref}
  className={cn(
@@ -26,7 +29,8 @@ const DialogOverlay = React.forwardRef<
  )}
  {...props}
  />
-))
+ )
+})
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
 const DialogContent = React.forwardRef<

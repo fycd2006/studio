@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, it } from "node:test";
+import {
+  THEME_COLOR_LIGHT,
+  THEME_COLOR_DARK,
+  blendHexWithBlackScrim,
+  computeEffectiveChrome,
+  setBaseThemeChrome,
+  pushOverlayScrim,
+  popOverlayScrim,
+  pushThemeChromeOverride,
+  popThemeChromeOverride,
+  _resetThemeChromeStateForTest,
+} from "../../src/lib/theme-color";
+
+describe("theme-color chrome coordinator", () => {
+  beforeEach(() => {
+    _resetThemeChromeStateForTest();
+  });
+
+  it("blends light surface cleanly under translucent black scrims", () => {
+    assert.equal(blendHexWithBlackScrim(THEME_COLOR_LIGHT, 0), "#F7F4F0");
+    assert.equal(blendHexWithBlackScrim(THEME_COLOR_LIGHT, 0.5), "#7C7A78");
+    assert.equal(blendHexWithBlackScrim(THEME_COLOR_LIGHT, 0.8), "#313130");
+    assert.equal(blendHexWithBlackScrim(THEME_COLOR_DARK, 0.5), "#060809");
+  });
+
+  it("dims light chrome and flips system scheme to dark when a modal scrim opens", () => {
+    setBaseThemeChrome(THEME_COLOR_LIGHT, "light");
+    assert.deepEqual(computeEffectiveChrome(), { color: "#F7F4F0", scheme: "light" });
+
+    pushOverlayScrim("sheet-1", 0.45);
+    const dimmed = computeEffectiveChrome();
+    assert.equal(dimmed.color, "#888684");
+    assert.equal(dimmed.scheme, "light");
+
+    pushOverlayScrim("dialog-1", 0.8);
+    const heavilyDimmed = computeEffectiveChrome();
+    assert.equal(heavilyDimmed.scheme, "dark");
+    assert.equal(heavilyDimmed.color, "#1B1B1A");
+
+    popOverlayScrim("dialog-1");
+    assert.equal(computeEffectiveChrome().color, "#888684");
+
+    popOverlayScrim("sheet-1");
+    assert.deepEqual(computeEffectiveChrome(), { color: "#F7F4F0", scheme: "light" });
+  });
+
+  it("stacks fullscreen overrides (e.g. Saver Mode) cleanly and restores base theme on pop", () => {
+    setBaseThemeChrome(THEME_COLOR_DARK, "dark");
+    pushThemeChromeOverride("timer-saver", "#000000", "dark");
+    assert.deepEqual(computeEffectiveChrome(), { color: "#000000", scheme: "dark" });
+
+    pushThemeChromeOverride("timer-saver", "#FFFFFF", "light");
+    assert.deepEqual(computeEffectiveChrome(), { color: "#FFFFFF", scheme: "light" });
+
+    popThemeChromeOverride("timer-saver");
+    assert.deepEqual(computeEffectiveChrome(), { color: "#0B1012", scheme: "dark" });
+  });
+});

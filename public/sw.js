@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ntut-cd-camp-v9';
+const CACHE_NAME = 'ntut-cd-camp-v10';
 const STATIC_ASSETS = [
   '/offline.html',
   '/beep.wav',

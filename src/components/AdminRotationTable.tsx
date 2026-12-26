@@ -30,6 +30,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ResponsiveSheetDialog, TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
+import { PinchZoomContainer } from "@/components/ui/PinchZoomContainer";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1089,20 +1090,26 @@ export function AdminRotationTable({
       {/* Matrix Card (Always on Desktop; toggleable on Mobile)
           紙張寬度比 md 窄，會套到手機版；卡片只有一輪，所以列印一律用矩陣 */}
       <TonalCard className={cn("p-2 sm:p-3 overflow-hidden print:overflow-visible", mobileView === "cards" && "hidden md:block print:block")}>
-        {matrixScroll.hasOverflow && (
-          <p className="print:hidden px-1 pb-1.5 text-right text-[11px] text-muted-foreground select-none">
-            {matrixScroll.canLeft && matrixScroll.canRight
-              ? (isEn ? "← Swipe to view full table →" : "← 左右滑動檢視完整表格 →")
-              : matrixScroll.canLeft
-                ? (isEn ? "← Swipe left for earlier columns" : "← 往左滑動檢視前面欄位")
-                : (isEn ? "Swipe horizontally for more →" : "可左右滑動檢視完整表格 →")}
-          </p>
-        )}
         <div className="relative">
-          <div
-            ref={matrixScrollRef}
+          <PinchZoomContainer
+            scrollRef={matrixScrollRef}
             onScroll={updateMatrixScrollCue}
-            className="overflow-x-auto no-scrollbar overscroll-x-contain print:overflow-visible"
+            isEn={isEn}
+            headerLeft={
+              matrixScroll.hasOverflow ? (
+                <p className="truncate text-[11px] text-muted-foreground select-none">
+                  {matrixScroll.canLeft && matrixScroll.canRight
+                    ? (isEn ? "← Swipe or pinch table →" : "← 左右滑動或兩指縮放表格 →")
+                    : matrixScroll.canLeft
+                      ? (isEn ? "← Swipe left for earlier columns" : "← 往左滑動檢視前面欄位")
+                      : (isEn ? "Swipe or pinch to zoom →" : "可左右滑動或兩指縮放表格 →")}
+                </p>
+              ) : (
+                <p className="truncate text-[11px] text-muted-foreground/80 select-none md:hidden">
+                  {isEn ? "Pinch table to zoom" : "可兩指縮放表格"}
+                </p>
+              )
+            }
           >
           {mode === "station" ? (
             <table className="w-full min-w-[620px] border-separate border-spacing-x-0 border-spacing-y-1">
@@ -1333,17 +1340,17 @@ export function AdminRotationTable({
               </tbody>
             </table>
           )}
-          </div>
+          </PinchZoomContainer>
           {matrixScroll.canLeft && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-white dark:from-surface-container to-transparent print:hidden"
+              className="pointer-events-none absolute top-9 bottom-0 left-0 w-6 bg-gradient-to-r from-white dark:from-surface-container to-transparent print:hidden"
             />
           )}
           {matrixScroll.canRight && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white dark:from-surface-container to-transparent print:hidden"
+              className="pointer-events-none absolute top-9 bottom-0 right-0 w-6 bg-gradient-to-l from-white dark:from-surface-container to-transparent print:hidden"
             />
           )}
         </div>

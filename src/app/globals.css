@@ -7,7 +7,8 @@
      🌞 LIGHT MODE — Warm Cream Craft Paper (Fluid Glass inspired)
      ═══════════════════════════════════════════════ */
   :root {
-    --background: 37 30% 95.5%; /* #F6F2EB Daylight Warm Paper */
+    color-scheme: light;
+    --background: 37 30% 95.5%; /* #F7F4F0 Daylight Warm Paper */
     --foreground: 20 20% 12%;
     --card: 0 0% 100%;
     --card-foreground: 20 20% 12%;
@@ -60,6 +61,7 @@
      🌙 DARK MODE — Fluid Glass Deep Obsidian (#0B1012)
      ═══════════════════════════════════════════════ */
   .dark {
+    color-scheme: dark;
     --background: 197 24% 5.9%; /* #0B1012 Deep Obsidian */
     --foreground: 0 0% 100%; /* #FFFFFF */
     --card: 200 11% 9.2%; /* #15181A */
@@ -114,10 +116,14 @@
   html {
     font-size: 16px;
     background-color: hsl(var(--background));
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: none;
   }
   body {
     @apply bg-background text-foreground font-body antialiased text-base;
     line-height: 1.6;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: none;
   }
   button,
   a,
@@ -501,6 +507,12 @@
   main {
     padding: 0 !important;
     margin: 0 !important;
+  }
+  [data-pinch-zoom-sizer],
+  [data-pinch-zoom-content] {
+    transform: none !important;
+    width: auto !important;
+    height: auto !important;
   }
 }
 

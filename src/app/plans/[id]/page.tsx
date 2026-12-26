@@ -78,7 +78,7 @@ export default function PlanEditorPage() {
     if (!problem) return <LogoLoader fill />;
     const { icon: Icon, title, description } = PROBLEMS[problem];
     return (
-      <div data-testid={`editor-plan-${problem}`} className="min-h-screen flex flex-col items-center justify-center bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors p-6">
+      <div data-testid={`editor-plan-${problem}`} className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground transition-colors p-6">
         <div className="w-16 h-16 rounded-lg bg-white/80 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/10 flex items-center justify-center mb-6 shadow-xs">
           <Icon className="w-7 h-7 text-orange-500" aria-hidden="true" />
         </div>
@@ -101,7 +101,7 @@ export default function PlanEditorPage() {
   }
 
   return (
-    <div className="min-h-screen relative flex flex-col bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors">
+    <div className="min-h-screen relative flex flex-col bg-background text-foreground transition-colors">
  <div className="flex-1 min-w-0 flex flex-col">
  <PlanEditor
  key={JSON.stringify([member?.uid, plan.campId, plan.id])}

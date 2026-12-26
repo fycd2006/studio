@@ -15,7 +15,7 @@ export default function AdminPage() {
 
   /* AdminSection manages a single shared role-based lock state across tabs (read-only when locked) */
   return (
-    <div className="min-h-screen relative bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground transition-colors font-sans selection:bg-orange-500/20">
+    <div className="min-h-screen relative bg-background text-foreground transition-colors font-sans selection:bg-orange-500/20">
       <Suspense fallback={<LogoLoader fill label="載入行政中樞中..." />}>
         <AdminSection
           tables={tables}
