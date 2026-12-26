@@ -18,6 +18,23 @@ type Category = (typeof feedbackCategories)[number];
 
 export default function FeedbackPage() {
   const prefersReducedMotion = useReducedMotion();
+  const [language, setLanguage] = useState<"zh" | "en">("zh");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("app_lang") === "en") setLanguage("en");
+    } catch {
+      /* Default to zh when storage is unavailable. */
+    }
+  }, []);
+  const isEn = language === "en";
+  const categoryLabelsEn: Record<Category, string> = {
+    interrupted: "Page interrupted or reloaded",
+    "home-flicker": "Homepage flickering",
+    navigation: "Page switching",
+    login: "Login issue",
+    editor: "Plan editor",
+    other: "Other issue",
+  };
   const [category, setCategory] = useState<Category>("interrupted");
   const [description, setDescription] = useState("");
   const [includeTrace, setIncludeTrace] = useState(true);
@@ -56,7 +73,7 @@ export default function FeedbackPage() {
     if (sending.current) return;
     const details = description.trim();
     if (!details) {
-      setError("請簡單描述發生的狀況");
+      setError(isEn ? "Please briefly describe what happened" : "請簡單描述發生的狀況");
       return;
     }
     sending.current = true;
@@ -83,12 +100,12 @@ export default function FeedbackPage() {
         {/* 用 <a> 而非 <Link>，保留整頁重新載入，讓網站狀態異常的使用者回到乾淨的首頁 */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/" className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-          <ArrowLeft aria-hidden size={16} /> 返回營隊網站
+          <ArrowLeft aria-hidden size={16} /> {isEn ? "Back to Camp Studio" : "返回營隊網站"}
         </a>
         <TonalCard className="p-5 sm:p-7">
           <div className="flex items-center gap-2.5">
             <MessageSquareWarning aria-hidden size={23} className="text-tonal-primary" />
-            <h1 className="text-2xl font-medium tracking-tight">回報網站問題</h1>
+            <h1 className="text-2xl font-medium tracking-tight">{isEn ? "Report an Issue" : "回報網站問題"}</h1>
           </div>
           {receipt ? (
             <m.div
@@ -138,9 +155,9 @@ export default function FeedbackPage() {
                     }
                   />
                 </svg>
-                已收到回報
+                {isEn ? "Report received" : "已收到回報"}
               </p>
-              <p className="text-sm text-muted-foreground">如需追蹤，請將回報編號提供給管理員。</p>
+              <p className="text-sm text-muted-foreground">{isEn ? "Share this receipt ID with an admin if you want to follow up." : "如需追蹤，請將回報編號提供給管理員。"}</p>
               <div className="flex flex-wrap items-center gap-2 rounded-md bg-background/80 px-3 py-2">
                 <p className="min-w-0 flex-1 break-all font-mono text-sm">{receipt}</p>
                 <Button type="button" variant="outline" size="sm" onClick={() => void copyReceipt()} className="min-h-11 shrink-0 sm:min-h-9">
@@ -169,7 +186,7 @@ export default function FeedbackPage() {
                       </m.span>
                     )}
                   </AnimatePresence>
-                  {copiedReceipt ? "已複製" : "複製編號"}
+                  {copiedReceipt ? (isEn ? "Copied" : "已複製") : (isEn ? "Copy ID" : "複製編號")}
                 </Button>
               </div>
               <Button
@@ -185,14 +202,14 @@ export default function FeedbackPage() {
                   setError("");
                 }}
               >
-                再回報一筆
+                {isEn ? "Submit another report" : "再回報一筆"}
               </Button>
             </m.div>
           ) : (
             <form onSubmit={submit} className="mt-5 space-y-4">
               <fieldset disabled={busy} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="feedback-category" className="text-sm font-medium">問題類型</label>
+                  <label htmlFor="feedback-category" className="text-sm font-medium">{isEn ? "Issue Type" : "問題類型"}</label>
                   <Select
                     value={category}
                     onValueChange={(value) => {
@@ -211,22 +228,24 @@ export default function FeedbackPage() {
                     <SelectContent className="rounded-xl border border-foreground/10 shadow-xl">
                       {feedbackCategories.map(value => (
                         <SelectItem key={value} value={value} className="min-h-10 cursor-pointer rounded-lg text-sm">
-                          {feedbackCategoryLabels[value]}
+                          {isEn ? categoryLabelsEn[value] : feedbackCategoryLabels[value]}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="feedback-description" className="text-sm font-medium">發生了什麼事？</label>
+                  <label htmlFor="feedback-description" className="text-sm font-medium">{isEn ? "What happened?" : "發生了什麼事？"}</label>
                   <textarea id="feedback-description" value={description} onChange={event => {
                     attempt.current = null;
                     setDescription(event.target.value);
                   }} required maxLength={FEEDBACK_DESCRIPTION_LIMIT} rows={5}
-                    placeholder={"例如：在 LINE 切換首頁和教案時\n畫面顯示「重複發生問題」"}
+                    placeholder={isEn ? "e.g. Switching between Home and Plans showed an error message" : "例如：在 LINE 切換首頁和教案時\n畫面顯示「重複發生問題」"}
                     aria-describedby="feedback-help"
                     className="w-full rounded-xl border border-input bg-background/70 p-3.5 text-base text-foreground placeholder:text-muted-foreground/80 transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high/70 md:text-sm" />
-                  <p id="feedback-help" className="text-xs text-muted-foreground">請描述開啟網站的 App、操作順序和錯誤文字。如果知道裝置與 iOS 版本，也可以一起填寫。請勿填入密碼或營隊通行碼。</p>
+                  <p id="feedback-help" className="text-xs text-muted-foreground">
+                    {isEn ? "Describe the app, steps, and error message. Do not include passwords or passcodes." : "請描述開啟網站的 App、操作順序和錯誤文字。如果知道裝置與 iOS 版本，也可以一起填寫。請勿填入密碼或營隊通行碼。"}
+                  </p>
                 </div>
                 <div className="rounded-xl border border-foreground/[0.08] bg-surface-container/60 px-3.5 py-2.5">
                   <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
@@ -234,30 +253,32 @@ export default function FeedbackPage() {
                       attempt.current = null;
                       setIncludeTrace(event.target.checked);
                     }} className="size-4 accent-orange-600" />
-                    附上最近的頁面與操作紀錄
+                    {isEn ? "Attach recent page & interaction log" : "附上最近的頁面與操作紀錄"}
                   </label>
                   {includeTrace && trace && (
                     <details className="text-sm">
-                      <summary className="min-h-11 cursor-pointer py-2.5 leading-6 text-muted-foreground sm:min-h-9 sm:py-1.5">查看附上的操作</summary>
-                      {hasPrior && <div role="group" aria-label="操作紀錄來源" className="my-1 flex flex-wrap gap-2">
+                      <summary className="min-h-11 cursor-pointer py-2.5 leading-6 text-muted-foreground sm:min-h-9 sm:py-1.5">{isEn ? "Inspect attached log" : "查看附上的操作"}</summary>
+                      {hasPrior && <div role="group" aria-label={isEn ? "Log source" : "操作紀錄來源"} className="my-1 flex flex-wrap gap-2">
                         <Button type="button" size="sm" variant={preferPrior === true ? "secondary" : "outline"} onClick={() => {
                           attempt.current = null;
                           setPreferPrior(true);
-                        }}>上次開啟時的紀錄</Button>
+                        }}>{isEn ? "Previous session log" : "上次開啟時的紀錄"}</Button>
                         <Button type="button" size="sm" variant={preferPrior === false ? "secondary" : "outline"} onClick={() => {
                           attempt.current = null;
                           setPreferPrior(false);
-                        }}>本次開啟的紀錄</Button>
+                        }}>{isEn ? "Current session log" : "本次開啟的紀錄"}</Button>
                       </div>}
                       <FeedbackTrace context={trace} />
                     </details>
                   )}
                 </div>
               </fieldset>
-              <p className="text-xs leading-relaxed text-muted-foreground">管理員會收到問題描述、網站版本和可辨識的瀏覽環境。操作紀錄只包含頁面類型和點擊、滑動等動作。</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {isEn ? "Admins receive your description, app version, and browser info. Logs contain only route types and UI actions." : "管理員會收到問題描述、網站版本和可辨識的瀏覽環境。操作紀錄只包含頁面類型和點擊、滑動等動作。"}
+              </p>
               {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
               <TonalPillButton type="submit" variant="primary" size="lg" disabled={busy} className="h-11 w-full px-6 sm:w-auto">
-                {busy ? "等待伺服器確認…" : "送出回報"}
+                {busy ? (isEn ? "Sending…" : "等待伺服器確認…") : (isEn ? "Submit Report" : "送出回報")}
               </TonalPillButton>
             </form>
           )}

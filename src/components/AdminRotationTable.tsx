@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { m, useReducedMotion } from "framer-motion";
 import type { LessonPlan, PlanAssignee, RotationTableData, Station, TeamOrder } from "@/types/plan";
 import {
   assignStationCell,
@@ -52,7 +53,7 @@ import {
 import { useTranslation } from "@/lib/i18n-context";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
-import { triggerHaptic } from "@/lib/m3-motion";
+import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
 
 interface AdminRotationTableProps {
   table: RotationTableData;
@@ -61,6 +62,7 @@ interface AdminRotationTableProps {
   onUndo?: () => void;
   onDelete: () => void;
   isReadOnly?: boolean;
+  canUnlock?: boolean;
   initialRoundIndex?: number;
 }
 
@@ -108,10 +110,13 @@ export function AdminRotationTable({
   onUndo,
   onDelete,
   isReadOnly = true,
+  canUnlock = false,
   initialRoundIndex = 0,
 }: AdminRotationTableProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const isEn = language === "en";
   const { toast } = useToast();
+  const prefersReducedMotion = useReducedMotion();
   const { memberNicknames, memberRealNames, nicknameIndex, accountHints, memberDirectoryReady } = useAuth();
 
   const [mode, setMode] = useState<"station" | "team">("station");
@@ -147,19 +152,91 @@ export function AdminRotationTable({
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [isExportingGif, setIsExportingGif] = useState(false);
   const matrixScrollRef = useRef<HTMLDivElement>(null);
-  const [canScrollMatrixRight, setCanScrollMatrixRight] = useState(false);
+  const mobileToolbarScrollRef = useRef<HTMLDivElement>(null);
+  const mobileRoundsScrollRef = useRef<HTMLDivElement>(null);
+  const desktopTeamsScrollRef = useRef<HTMLDivElement>(null);
+
+  const [matrixScroll, setMatrixScroll] = useState({ canLeft: false, canRight: false, hasOverflow: false });
+  const [mobileToolbarScroll, setMobileToolbarScroll] = useState({ canLeft: false, canRight: false });
+  const [mobileRoundsScroll, setMobileRoundsScroll] = useState({ canLeft: false, canRight: false });
+  const [desktopTeamsScroll, setDesktopTeamsScroll] = useState({ canLeft: false, canRight: false });
 
   const updateMatrixScrollCue = useCallback(() => {
     const el = matrixScrollRef.current;
     if (!el) return;
-    setCanScrollMatrixRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const hasOverflow = maxScroll > 4;
+    const canLeft = el.scrollLeft > 4;
+    const canRight = maxScroll - el.scrollLeft > 4;
+    setMatrixScroll((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight && prev.hasOverflow === hasOverflow
+        ? prev
+        : { canLeft, canRight, hasOverflow },
+    );
   }, []);
 
+  const updateMobileToolbarCue = useCallback(() => {
+    const el = mobileToolbarScrollRef.current;
+    if (!el) return;
+    const canLeft = el.scrollLeft > 4;
+    const canRight = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+    setMobileToolbarScroll((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight },
+    );
+  }, []);
+
+  const updateMobileRoundsCue = useCallback(() => {
+    const el = mobileRoundsScrollRef.current;
+    if (!el) return;
+    const canLeft = el.scrollLeft > 4;
+    const canRight = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+    setMobileRoundsScroll((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight },
+    );
+  }, []);
+
+  const updateDesktopTeamsCue = useCallback(() => {
+    const el = desktopTeamsScrollRef.current;
+    if (!el) return;
+    const canLeft = el.scrollLeft > 4;
+    const canRight = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+    setDesktopTeamsScroll((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight },
+    );
+  }, []);
+
+  const traceTeam = traceTeamId ? table.teamOrders.find((team) => team.id === traceTeamId) : undefined;
+  const health = useMemo(() => analyzeRotationHealth(table), [table]);
+  const hasErrorIssue = health.issues.some((i) => i.severity === "error");
+
   useEffect(() => {
-    updateMatrixScrollCue();
-    window.addEventListener("resize", updateMatrixScrollCue);
-    return () => window.removeEventListener("resize", updateMatrixScrollCue);
-  }, [updateMatrixScrollCue, mode, mobileView, table.stations.length, table.rounds.length]);
+    const updateAll = () => {
+      updateMatrixScrollCue();
+      updateMobileToolbarCue();
+      updateMobileRoundsCue();
+      updateDesktopTeamsCue();
+    };
+    const raf = window.requestAnimationFrame(updateAll);
+    window.addEventListener("resize", updateAll);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", updateAll);
+    };
+  }, [
+    updateMatrixScrollCue,
+    updateMobileToolbarCue,
+    updateMobileRoundsCue,
+    updateDesktopTeamsCue,
+    mode,
+    mobileView,
+    isReadOnly,
+    swapMode,
+    swapPick,
+    table.stations.length,
+    table.rounds.length,
+    table.teamOrders.length,
+    health.issues.length,
+  ]);
 
   useEffect(() => {
     setFocusedRound(Math.max(0, initialRoundIndex));
@@ -188,9 +265,19 @@ export function AdminRotationTable({
   const activeRoundIdx =
     table.rounds.length > 0 ? Math.max(0, Math.min(focusedRound, table.rounds.length - 1)) : 0;
 
-  const traceTeam = traceTeamId ? table.teamOrders.find((team) => team.id === traceTeamId) : undefined;
-  const health = useMemo(() => analyzeRotationHealth(table), [table]);
-  const hasErrorIssue = health.issues.some((i) => i.severity === "error");
+  useEffect(() => {
+    if (mobileView !== "cards") return;
+    const container = mobileRoundsScrollRef.current;
+    if (!container) return;
+    const activeChip = container.querySelector<HTMLButtonElement>(`[data-round-idx="${activeRoundIdx}"]`);
+    if (activeChip && container.scrollWidth > container.clientWidth + 4) {
+      activeChip.scrollIntoView({
+        inline: "center",
+        block: "nearest",
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+      });
+    }
+  }, [activeRoundIdx, mobileView, prefersReducedMotion]);
 
   const stationCandidates = useMemo(() => {
     if (editingStationIdx === null || !plans.length) return [];
@@ -459,8 +546,20 @@ export function AdminRotationTable({
     triggerHaptic(6);
   };
 
+  const notifyLockedIfAdmin = () => {
+    if (!isReadOnly || !canUnlock) return;
+    triggerHaptic(6);
+    toast({
+      title: isEn ? "Locked" : "目前是鎖定狀態",
+      description: isEn ? "Tap the lock button in the top right to unlock editing." : "按右上角的鎖頭，解鎖後就能編輯。",
+    });
+  };
+
   const handleCellTap = (roundIdx: number, colIdx: number) => {
-    if (isReadOnly) return;
+    if (isReadOnly) {
+      notifyLockedIfAdmin();
+      return;
+    }
     if (swapMode) {
       if (!swapPick || swapPick.type !== "cell") {
         setSwapPick({ type: "cell", roundIdx, colIdx });
@@ -573,12 +672,12 @@ export function AdminRotationTable({
       size="sm"
       disabled={table.rounds.length === 0 || isExportingGif}
       onClick={() => void handleExportGif()}
-      aria-label={isExportingGif ? "正在產生跑關 GIF" : "匯出跑關 GIF"}
-      title="匯出各輪跑關動畫 GIF（適合分享至 LINE 群組）"
-      className="no-print h-11 md:h-8 shrink-0 bg-surface-container hover:bg-surface-container-high px-3 text-xs font-semibold"
+      aria-label={isExportingGif ? (isEn ? "Generating rotation GIF" : "正在產生跑關 GIF") : (isEn ? "Export rotation GIF" : "匯出跑關 GIF")}
+      title={isEn ? "Export animated rotation GIF (ready to share in LINE)" : "匯出各輪跑關動畫 GIF（適合分享至 LINE 群組）"}
+      className="no-print h-10 md:h-8 shrink-0 whitespace-nowrap bg-surface-container hover:bg-surface-container-high px-3 text-xs font-semibold"
     >
       <Film className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>{isExportingGif ? "產生中…" : "跑關 GIF"}</span>
+      <span>{isExportingGif ? (isEn ? "Exporting…" : "產生中…") : (isEn ? "GIF" : "跑關 GIF")}</span>
     </TonalPillButton>
   );
 
@@ -588,7 +687,7 @@ export function AdminRotationTable({
       onClick={() => setIssuesOpen(true)}
       aria-label={`待確認 ${health.issues.length} 項`}
       className={cn(
-        "inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold tabular-nums cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+        "relative inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold tabular-nums whitespace-nowrap select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
         hasErrorIssue
           ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
           : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
@@ -605,14 +704,20 @@ export function AdminRotationTable({
       aria-pressed={swapMode}
       onClick={toggleSwapMode}
       className={cn(
-        "inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+        "relative inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold whitespace-nowrap select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
         swapMode
           ? "bg-tonal-primary text-tonal-on-primary"
           : "bg-surface-container text-foreground hover:bg-surface-container-high",
       )}
     >
       <ArrowLeftRight className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>{swapMode ? (swapPick ? "選第 2 個" : "互換中") : "互換"}</span>
+      <span>
+        {swapMode
+          ? swapPick
+            ? (isEn ? "Pick 2nd" : "選第 2 個")
+            : (isEn ? "Swapping" : "互換中")
+          : (isEn ? "Swap" : "互換")}
+      </span>
     </button>
   ) : null;
 
@@ -635,123 +740,171 @@ export function AdminRotationTable({
 
   return (
     <div className="mx-auto w-full max-w-[960px] space-y-2.5">
-      {/* Control Strip — Mobile */}
-      <div className="no-print flex md:hidden flex-wrap items-center justify-between gap-2 px-0.5">
-        <div role="group" aria-label="手機總表檢視" className="inline-flex shrink-0 rounded-full bg-surface-container p-1 gap-0.5">
-          <button
-            type="button"
-            aria-pressed={mobileView === "cards"}
-            onClick={() => { setMobileView("cards"); triggerHaptic(6); }}
-            className={cn(
-              "h-8 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-              mobileView === "cards"
-                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                : "text-fg-secondary",
-            )}
-          >
-            卡片
-          </button>
-          <button
-            type="button"
-            aria-pressed={mobileView === "grid"}
-            onClick={() => { setMobileView("grid"); triggerHaptic(6); }}
-            className={cn(
-              "h-8 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-              mobileView === "grid"
-                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                : "text-fg-secondary",
-            )}
-          >
-            矩陣
-          </button>
-        </div>
+      {/* Control Strip — Mobile (Unified 40px height, single-row horizontal scroll with edge fades) */}
+      <div className="no-print relative md:hidden">
+        <div
+          ref={mobileToolbarScrollRef}
+          onScroll={updateMobileToolbarCue}
+          className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5 px-0.5"
+        >
+          <div role="group" aria-label="手機總表檢視" className="inline-flex h-10 shrink-0 items-center rounded-full bg-surface-container p-1 gap-0.5">
+            {(
+              [
+                { value: "cards", label: isEn ? "Cards" : "卡片" },
+                { value: "grid", label: isEn ? "Matrix" : "矩陣" },
+              ] as const
+            ).map(({ value, label }) => {
+              const active = mobileView === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setMobileView(value);
+                    triggerHaptic(6);
+                  }}
+                  className={cn(
+                    "relative h-8 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    active ? "text-tonal-on-primary-soft font-semibold" : "text-fg-secondary font-medium",
+                  )}
+                >
+                  {active && (
+                    <m.span
+                      layoutId="rotation-mobile-view-pill"
+                      transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-tonal-primary-soft"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {issuePill}
-          {gifPill}
-          {swapPill}
-          {!isReadOnly && (
-            <TonalPillButton
-              variant="tonal"
-              size="icon"
-              className="h-9 w-9 bg-surface-container hover:bg-surface-container-high"
-              onClick={openSettings}
-              aria-label="表格設定"
-              title="表格設定與重新命名"
-            >
-              <Settings2 className="size-4" aria-hidden="true" />
-            </TonalPillButton>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {issuePill}
+            {gifPill}
+            {swapPill}
+            {!isReadOnly && (
+              <TonalPillButton
+                variant="tonal"
+                size="icon"
+                className="h-10 w-10 shrink-0 bg-surface-container hover:bg-surface-container-high"
+                onClick={openSettings}
+                aria-label="表格設定"
+                title="表格設定與重新命名"
+              >
+                <Settings2 className="size-4" aria-hidden="true" />
+              </TonalPillButton>
+            )}
+          </div>
         </div>
+        {mobileToolbarScroll.canLeft && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-background to-transparent"
+          />
+        )}
+        {mobileToolbarScroll.canRight && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-background to-transparent"
+          />
+        )}
       </div>
 
-      {/* Control Strip — Desktop */}
+      {/* Control Strip — Desktop (Unified 32px height across all controls) */}
       <div className="no-print hidden md:flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <div role="group" aria-label="總表檢視模式" className="inline-flex shrink-0 rounded-full bg-surface-container p-1 gap-0.5">
-            <button
-              type="button"
-              aria-pressed={mode === "station"}
-              onClick={() => setMode("station")}
-              className={cn(
-                "h-7 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-                mode === "station"
-                  ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              依關卡
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === "team"}
-              onClick={() => setMode("team")}
-              className={cn(
-                "h-7 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-                mode === "team"
-                  ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              依小隊
-            </button>
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div role="group" aria-label="總表檢視模式" className="inline-flex h-8 shrink-0 items-center rounded-full bg-surface-container p-0.5 gap-0.5">
+            {(
+              [
+                { value: "station", label: isEn ? "By Station" : "依關卡" },
+                { value: "team", label: isEn ? "By Team" : "依小隊" },
+              ] as const
+            ).map(({ value, label }) => {
+              const active = mode === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setMode(value)}
+                  className={cn(
+                    "relative h-7 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    active ? "text-tonal-on-primary-soft font-semibold" : "text-muted-foreground hover:text-foreground font-medium",
+                  )}
+                >
+                  {active && (
+                    <m.span
+                      layoutId="rotation-desktop-mode-pill"
+                      transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-tonal-primary-soft"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {mode === "station" && table.teamOrders.length > 0 && (
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar" aria-label="聚焦小隊動線">
-              <button
-                type="button"
-                aria-pressed={!traceTeamId}
-                onClick={() => setTraceTeamId(null)}
-                className={cn(
-                  "h-8 shrink-0 rounded-full px-3 text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-                  !traceTeamId
-                    ? "bg-tonal-primary text-tonal-on-primary"
-                    : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
-                )}
+            <div className="relative min-w-0 max-w-full">
+              <div
+                ref={desktopTeamsScrollRef}
+                onScroll={updateDesktopTeamsCue}
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5"
+                aria-label="聚焦小隊動線"
               >
-                全
-              </button>
-              {table.teamOrders.map((team) => {
-                const active = traceTeamId === team.id;
-                return (
-                  <button
-                    key={team.id}
-                    type="button"
-                    title={team.name}
-                    aria-pressed={active}
-                    onClick={() => setTraceTeamId(active ? null : team.id)}
-                    className={cn(
-                      "h-8 min-w-[32px] shrink-0 rounded-full px-2.5 text-xs font-medium tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-                      active
-                        ? "bg-tonal-primary text-tonal-on-primary"
-                        : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
-                    )}
-                  >
-                    {teamNumberLabel(team.name)}
-                  </button>
-                );
-              })}
+                <button
+                  type="button"
+                  aria-pressed={!traceTeamId}
+                  onClick={() => setTraceTeamId(null)}
+                  className={cn(
+                    "h-8 shrink-0 rounded-full px-3 text-xs font-medium select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    !traceTeamId
+                      ? "bg-tonal-primary text-tonal-on-primary"
+                      : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
+                  )}
+                >
+                  {isEn ? "All" : "全"}
+                </button>
+                {table.teamOrders.map((team) => {
+                  const active = traceTeamId === team.id;
+                  return (
+                    <button
+                      key={team.id}
+                      type="button"
+                      title={team.name}
+                      aria-pressed={active}
+                      onClick={() => setTraceTeamId(active ? null : team.id)}
+                      className={cn(
+                        "h-8 min-w-[32px] shrink-0 rounded-full px-2.5 text-xs font-medium tabular-nums select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                        active
+                          ? "bg-tonal-primary text-tonal-on-primary"
+                          : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
+                      )}
+                    >
+                      {teamNumberLabel(team.name)}
+                    </button>
+                  );
+                })}
+              </div>
+              {desktopTeamsScroll.canLeft && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-background to-transparent"
+                />
+              )}
+              {desktopTeamsScroll.canRight && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-gradient-to-l from-background to-transparent"
+                />
+              )}
             </div>
           )}
         </div>
@@ -769,7 +922,7 @@ export function AdminRotationTable({
                 onClick={mode === "station" ? addStation : addTeam}
               >
                 <Plus className="size-3.5" aria-hidden="true" />
-                <span>{mode === "station" ? "關卡" : "小隊"}</span>
+                <span>{mode === "station" ? (isEn ? "Station" : "關卡") : (isEn ? "Team" : "小隊")}</span>
               </TonalPillButton>
               <TonalPillButton
                 variant="tonal"
@@ -790,44 +943,63 @@ export function AdminRotationTable({
       {mobileView === "cards" && (
         <div className="no-print md:hidden space-y-2.5">
           {table.rounds.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 px-0.5">
-              {table.rounds.map((_, rIdx) => {
-                const isNow = rIdx === activeRoundIdx;
-                const isPicked = swapMode && swapPick?.type === "round" && swapPick.roundIdx === rIdx;
-                const roundHasIssue = health.issues.some((item) => item.roundIdx === rIdx);
-                return (
-                  <button
-                    key={rIdx}
-                    type="button"
-                    aria-pressed={isNow}
-                    onClick={() => handleRoundTap(rIdx)}
-                    className={cn(
-                      "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-semibold tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color,box-shadow] duration-150 active:scale-[0.95] active:rounded-[12px] motion-reduce:transition-none",
-                      isNow
-                        ? "bg-tonal-primary text-tonal-on-primary"
-                        : "bg-surface-container text-foreground",
-                      isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
-                    )}
-                  >
-                    <span>R{rIdx + 1}</span>
-                    {roundHasIssue && (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          isNow ? "bg-amber-200" : "bg-rose-500",
-                        )}
-                      />
-                    )}
-                  </button>
-                );
-              })}
+            <div className="relative">
+              <div
+                ref={mobileRoundsScrollRef}
+                onScroll={updateMobileRoundsCue}
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5 px-0.5"
+              >
+                {table.rounds.map((_, rIdx) => {
+                  const isNow = rIdx === activeRoundIdx;
+                  const isPicked = swapMode && swapPick?.type === "round" && swapPick.roundIdx === rIdx;
+                  const roundHasIssue = health.issues.some((item) => item.roundIdx === rIdx);
+                  return (
+                    <button
+                      key={rIdx}
+                      type="button"
+                      data-round-idx={rIdx}
+                      aria-pressed={isNow}
+                      onClick={() => handleRoundTap(rIdx)}
+                      className={cn(
+                        "relative inline-flex h-10 min-w-[52px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,background-color,color,box-shadow,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
+                        isNow
+                          ? "bg-tonal-primary text-tonal-on-primary"
+                          : "bg-surface-container text-foreground",
+                        isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
+                      )}
+                    >
+                      <span>R{rIdx + 1}</span>
+                      {roundHasIssue && (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            isNow ? "bg-white ring-1 ring-black/10" : "bg-rose-500",
+                          )}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {mobileRoundsScroll.canLeft && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-background to-transparent"
+                />
+              )}
+              {mobileRoundsScroll.canRight && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-background to-transparent"
+                />
+              )}
             </div>
           )}
 
           <div className="space-y-2.5">
             {table.stations.map((station, sIdx) => {
-              const matchup = resolveStationMatchup(table, activeRoundIdx, sIdx, "休");
+              const matchup = resolveStationMatchup(table, activeRoundIdx, sIdx, isEn ? "Rest" : "休");
               const isRest = matchup.isRest;
               const labelText = matchup.label;
               const isPicked =
@@ -840,7 +1012,7 @@ export function AdminRotationTable({
               const loc = stripHtml(station.location);
               const lead = stripHtml(station.lead);
               const assistant = stripHtml(station.assistant);
-              const meta = [loc || "地點待填", [lead, assistant].filter(Boolean).join("/")].filter(Boolean).join(" · ");
+              const meta = [loc || (isEn ? "Location TBD" : "地點待填"), [lead, assistant].filter(Boolean).join("/")].filter(Boolean).join(" · ");
 
               return (
                 <TonalCard
@@ -862,7 +1034,7 @@ export function AdminRotationTable({
                         type="button"
                         aria-label={`編輯${station.name || "關卡"}`}
                         onClick={() => openStationEditor(sIdx)}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.94] active:rounded-[12px] motion-reduce:transition-none"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                       >
                         <Pencil className="size-3.5" aria-hidden="true" />
                       </button>
@@ -871,11 +1043,15 @@ export function AdminRotationTable({
 
                   <button
                     type="button"
-                    disabled={isReadOnly}
+                    disabled={isReadOnly && !canUnlock}
                     onClick={() => handleCellTap(activeRoundIdx, sIdx)}
                     className={cn(
-                      "flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 text-left transition-[transform,border-radius,background-color,color] duration-150 motion-reduce:transition-none",
-                      !isReadOnly && "cursor-pointer active:scale-[0.97] active:rounded-[14px]",
+                      "flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 text-left select-none transition-[transform,background-color,color,filter] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                      !isReadOnly
+                        ? "cursor-pointer active:scale-[0.985] active:brightness-95 dark:active:brightness-110"
+                        : canUnlock
+                          ? "cursor-pointer active:opacity-85"
+                          : "cursor-default",
                       isRest
                         ? "bg-surface-container-high/70 text-fg-secondary font-medium"
                         : "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold",
@@ -899,7 +1075,7 @@ export function AdminRotationTable({
                 aria-label="新增關卡"
               >
                 <Plus className="size-3.5" aria-hidden="true" />
-                <span>關卡</span>
+                <span>{isEn ? "Station" : "關卡"}</span>
               </TonalPillButton>
               <TonalPillButton variant="tonal" size="sm" className="h-10 px-4" onClick={addRound}>
                 <Plus className="size-3.5" aria-hidden="true" />
@@ -913,19 +1089,27 @@ export function AdminRotationTable({
       {/* Matrix Card (Always on Desktop; toggleable on Mobile)
           紙張寬度比 md 窄，會套到手機版；卡片只有一輪，所以列印一律用矩陣 */}
       <TonalCard className={cn("p-2 sm:p-3 overflow-hidden print:overflow-visible", mobileView === "cards" && "hidden md:block print:block")}>
-        {canScrollMatrixRight && (
-          <p className="md:hidden print:hidden px-1 pb-1.5 text-right text-[11px] text-muted-foreground">
-            可左右滑動檢視完整表格 →
+        {matrixScroll.hasOverflow && (
+          <p className="print:hidden px-1 pb-1.5 text-right text-[11px] text-muted-foreground select-none">
+            {matrixScroll.canLeft && matrixScroll.canRight
+              ? (isEn ? "← Swipe to view full table →" : "← 左右滑動檢視完整表格 →")
+              : matrixScroll.canLeft
+                ? (isEn ? "← Swipe left for earlier columns" : "← 往左滑動檢視前面欄位")
+                : (isEn ? "Swipe horizontally for more →" : "可左右滑動檢視完整表格 →")}
           </p>
         )}
         <div className="relative">
-          <div ref={matrixScrollRef} onScroll={updateMatrixScrollCue} className="overflow-x-auto no-scrollbar print:overflow-visible">
+          <div
+            ref={matrixScrollRef}
+            onScroll={updateMatrixScrollCue}
+            className="overflow-x-auto no-scrollbar overscroll-x-contain print:overflow-visible"
+          >
           {mode === "station" ? (
-            <table className="w-full min-w-[620px] border-separate border-spacing-y-1">
+            <table className="w-full min-w-[620px] border-separate border-spacing-x-0 border-spacing-y-1">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-20 bg-white dark:bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
-                    輪次
+                  <th className="w-20 whitespace-nowrap px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
+                    {isEn ? "Round" : "輪次"}
                   </th>
                   {table.stations.map((station, idx) => (
                     <th key={station.id} className="px-2.5 py-2 text-left align-bottom">
@@ -970,21 +1154,21 @@ export function AdminRotationTable({
 
                   return (
                     <tr key={rIdx}>
-                      <td className="sticky left-0 z-10 bg-white dark:bg-surface-container px-2 py-1.5 rounded-l-xl whitespace-nowrap">
+                      <td className={cn("px-2 py-1.5 rounded-l-xl whitespace-nowrap", rowBg)}>
                         <button
                           type="button"
                           onClick={() => handleRoundTap(rIdx)}
                           className={cn(
-                            "inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-semibold tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color,box-shadow] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+                            "inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,background-color,color,box-shadow,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                             isNow ? "bg-tonal-primary-soft text-tonal-on-primary-soft" : "text-fg-secondary hover:bg-surface-container-high hover:text-foreground",
                             isRoundPicked && "ring-2 ring-tonal-primary",
                           )}
                         >
-                          第 {rIdx + 1} 輪
+                          {isEn ? `Round ${rIdx + 1}` : `第 ${rIdx + 1} 輪`}
                         </button>
                       </td>
                       {table.stations.map((_, sIdx) => {
-                        const matchup = resolveStationMatchup(table, rIdx, sIdx, "休");
+                        const matchup = resolveStationMatchup(table, rIdx, sIdx, isEn ? "Rest" : "休");
                         const raw = matchup.rawCell;
                         const isRest = matchup.isRest;
                         const hasTrace = !!traceTeam && teamInCell(raw, traceTeam);
@@ -1009,11 +1193,15 @@ export function AdminRotationTable({
                           >
                             <button
                               type="button"
-                              disabled={isReadOnly}
+                              disabled={isReadOnly && !canUnlock}
                               onClick={() => handleCellTap(rIdx, sIdx)}
                               className={cn(
-                                "flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-center text-xs sm:text-sm font-medium transition-[transform,background-color,color,opacity,box-shadow] duration-150 motion-reduce:transition-none",
-                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.96]",
+                                "flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-center text-xs sm:text-sm font-medium select-none transition-[transform,background-color,color,opacity,box-shadow,filter] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                                !isReadOnly
+                                  ? "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.97] active:brightness-95 dark:active:brightness-110"
+                                  : canUnlock
+                                    ? "cursor-pointer active:opacity-85"
+                                    : "cursor-default",
                                 dimmed && "opacity-25",
                                 (isPicked || isHighlighted) && "ring-2 ring-tonal-primary",
                                 hasTrace
@@ -1036,7 +1224,7 @@ export function AdminRotationTable({
                             title="刪除輪次"
                             aria-label={`刪除第 ${rIdx + 1} 輪`}
                             onClick={() => setPendingDelete({ kind: "round", idx: rIdx })}
-                            className="no-print inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer"
+                            className="no-print inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 active:scale-[0.94] active:bg-rose-500/15 transition-[background-color,color,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 motion-reduce:transition-none cursor-pointer"
                           >
                             <Trash2 className="size-4 md:size-3.5" aria-hidden="true" />
                           </button>
@@ -1048,11 +1236,11 @@ export function AdminRotationTable({
               </tbody>
             </table>
           ) : (
-            <table className="w-full min-w-[600px] border-separate border-spacing-y-1">
+            <table className="w-full min-w-[600px] border-separate border-spacing-x-0 border-spacing-y-1">
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-10 w-24 bg-white dark:bg-surface-container px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
-                    小隊
+                  <th className="w-24 whitespace-nowrap px-2.5 py-2 text-left text-xs font-medium text-fg-secondary">
+                    {isEn ? "Team" : "小隊"}
                   </th>
                   {table.rounds.map((_, rIdx) => (
                     <th
@@ -1062,7 +1250,7 @@ export function AdminRotationTable({
                         rIdx === activeRoundIdx ? "text-tonal-primary" : "text-muted-foreground",
                       )}
                     >
-                      第 {rIdx + 1} 輪
+                      {isEn ? `Round ${rIdx + 1}` : `第 ${rIdx + 1} 輪`}
                     </th>
                   ))}
                 </tr>
@@ -1072,12 +1260,12 @@ export function AdminRotationTable({
                   const rowBg = tIdx % 2 === 0 ? "bg-background/70" : "bg-transparent";
                   return (
                     <tr key={team.id}>
-                      <td className="sticky left-0 z-10 bg-white dark:bg-surface-container px-2.5 py-2.5 rounded-l-xl whitespace-nowrap">
+                      <td className={cn("px-2.5 py-2.5 rounded-l-xl whitespace-nowrap", rowBg)}>
                         {!isReadOnly ? (
                           <button
                             type="button"
                             onClick={() => openTeamEditor(team)}
-                            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground hover:text-tonal-primary cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg text-xs sm:text-sm font-semibold text-foreground hover:text-tonal-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                           >
                             <span>{team.name}</span>
                             <Pencil className="no-print size-3 opacity-60" aria-hidden="true" />
@@ -1101,11 +1289,21 @@ export function AdminRotationTable({
                           >
                             <button
                               type="button"
-                              disabled={isReadOnly}
-                              onClick={() => setTeamSlotEditor({ teamId: team.id, roundIdx: rIdx })}
+                              disabled={isReadOnly && !canUnlock}
+                              onClick={() => {
+                                if (isReadOnly) {
+                                  notifyLockedIfAdmin();
+                                  return;
+                                }
+                                setTeamSlotEditor({ teamId: team.id, roundIdx: rIdx });
+                              }}
                               className={cn(
-                                "min-h-[44px] w-full rounded-xl px-2 py-2 text-center transition-[transform,background-color,box-shadow] duration-150 motion-reduce:transition-none",
-                                !isReadOnly && "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.96]",
+                                "min-h-[44px] w-full rounded-xl px-2 py-2 text-center select-none transition-[transform,background-color,box-shadow,filter] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                                !isReadOnly
+                                  ? "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.97] active:brightness-95 dark:active:brightness-110"
+                                  : canUnlock
+                                    ? "cursor-pointer active:opacity-85"
+                                    : "cursor-default",
                                 stop.station
                                   ? !isReadOnly
                                     ? "bg-surface-container-high"
@@ -1136,10 +1334,16 @@ export function AdminRotationTable({
             </table>
           )}
           </div>
-          {canScrollMatrixRight && (
+          {matrixScroll.canLeft && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white dark:from-surface-container to-transparent md:hidden print:hidden"
+              className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-white dark:from-surface-container to-transparent print:hidden"
+            />
+          )}
+          {matrixScroll.canRight && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white dark:from-surface-container to-transparent print:hidden"
             />
           )}
         </div>
@@ -1154,7 +1358,7 @@ export function AdminRotationTable({
               aria-label="新增關卡"
             >
               <Plus className="size-3.5" aria-hidden="true" />
-              <span>關卡</span>
+              <span>{isEn ? "Station" : "關卡"}</span>
             </TonalPillButton>
             <TonalPillButton variant="tonal" size="sm" className="h-10 md:h-8 px-4 md:px-3" onClick={addRound}>
               <Plus className="size-3.5" aria-hidden="true" />
@@ -1177,7 +1381,7 @@ export function AdminRotationTable({
               key={`${issue.type}-${issue.roundIdx}-${issue.stationIdx ?? "x"}-${idx}`}
               type="button"
               onClick={() => jumpToIssue(issue.roundIdx, issue.stationIdx)}
-              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl bg-surface-container-high px-3.5 py-2 text-left cursor-pointer transition-[transform,border-radius,background-color] duration-150 hover:bg-surface-container-hover active:scale-[0.97] active:rounded-[14px] motion-reduce:transition-none"
+              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl bg-surface-container-high px-3.5 py-2 text-left select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out hover:bg-surface-container-hover active:scale-[0.985] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
             >
               <span className="min-w-0 truncate text-xs font-semibold text-foreground">{issue.label}</span>
               <span
@@ -1540,7 +1744,7 @@ export function AdminRotationTable({
                     triggerHaptic(6);
                   }}
                   className={cn(
-                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.97] active:rounded-[12px] motion-reduce:transition-none",
+                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     active
                       ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                       : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
@@ -1564,7 +1768,7 @@ export function AdminRotationTable({
                     triggerHaptic(6);
                   }}
                   className={cn(
-                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.97] active:rounded-[12px] motion-reduce:transition-none",
+                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     active
                       ? "bg-tonal-primary text-tonal-on-primary"
                       : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",

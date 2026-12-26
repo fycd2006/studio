@@ -255,7 +255,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   return (
     <div
       className={cn(
-        "w-full bg-background text-foreground font-sans transition-colors min-h-screen flex flex-col",
+        "w-full bg-background text-foreground font-sans transition-colors min-h-[100dvh] flex flex-col",
         showTopAtmosphere &&
           "bg-no-repeat bg-top bg-[length:100%_360px] bg-[radial-gradient(ellipse_75%_60%_at_50%_-20%,rgba(194,65,12,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_68%_55%_at_50%_-18%,rgba(255,181,138,0.12),transparent_70%)]",
       )}

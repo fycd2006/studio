@@ -375,7 +375,7 @@ export function AdminTimer({
   activeCampId = null,
   onUpdateCamp,
 }: AdminTimerProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { toast } = useToast();
   const prefersReducedMotion = useReducedMotion();
   const timer = useTimer();
@@ -983,7 +983,7 @@ export function AdminTimer({
       {/* Unified single-row PageHeader (replaces orphan ActionBar on timer tab; no export button) */}
       <PageHeader
         data-testid="admin-action-bar"
-        title="計時器"
+        title={t("NAV_TIMER")}
         subtitle={clockLabel}
         actions={
           <>
@@ -1042,7 +1042,7 @@ export function AdminTimer({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" sideOffset={6} className="w-44 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
               <div className="px-3 py-1 text-xs font-medium text-muted-foreground mb-0.5">
-                切換日期
+                {language === "en" ? "Switch Day" : "切換日期"}
               </div>
               {dayOptions.map((d) => {
                 const count = tables.filter((table) => (table.day || "Day 1") === d).length;
@@ -1058,7 +1058,7 @@ export function AdminTimer({
                   >
                     <span>{d}</span>
                     <span className={cn("text-xs", active ? "text-tonal-on-primary-soft/80" : "text-muted-foreground")}>
-                      {count > 0 ? `${count} 張` : "尚無"}
+                      {count > 0 ? (language === "en" ? `${count}` : `${count} 張`) : (language === "en" ? "None" : "尚無")}
                     </span>
                   </DropdownMenuItem>
                 );
@@ -1108,7 +1108,7 @@ export function AdminTimer({
               )}
             >
               {formatDurationLabel(timer.duration)}
-              {totalRounds > 0 ? ` · 第 ${currentRoundIndex + 1} 輪` : ""}
+              {totalRounds > 0 ? (language === "en" ? ` · Round ${currentRoundIndex + 1}` : ` · 第 ${currentRoundIndex + 1} 輪`) : ""}
             </span>
 
             {!isLocked ? (
@@ -1254,7 +1254,7 @@ export function AdminTimer({
                 onClick={toggleTimer}
                 className={cn(
                   "h-[60px] inline-flex items-center justify-center cursor-pointer",
-                  "transition-[opacity,transform,background-color,border-radius] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-[0.95] active:rounded-[16px] hover:opacity-90 motion-reduce:transition-none motion-reduce:active:scale-100",
+                  "transition-[opacity,transform,background-color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 hover:opacity-90 motion-reduce:transition-none motion-reduce:active:scale-100",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container",
                   timer.isRunning ? "rounded-[20px]" : "rounded-full",
                   isFinished

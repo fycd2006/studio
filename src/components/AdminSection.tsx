@@ -45,9 +45,9 @@ import { useAdminLockStore } from "@/store/admin-lock-store";
 import { resolveAssigneeWithNickname, splitPersonnel, withPersonnelNames } from "@/lib/plan-personnel";
 
 const rotationViews = [
-  { id: "team", label: "小隊行程" },
-  { id: "station", label: "關主視圖" },
-  { id: "full", label: "完整總表" },
+  { id: "team", label: "小隊行程", labelEn: "Team View" },
+  { id: "station", label: "關主視圖", labelEn: "Station View" },
+  { id: "full", label: "完整總表", labelEn: "Full Matrix" },
 ] as const;
 type RotationView = (typeof rotationViews)[number]["id"];
 
@@ -79,18 +79,18 @@ const commitActiveField = () => {
 };
 
 const PROPS_TABS = [
-  { id: 'activity', label: '活動道具' },
-  { id: 'teaching', label: '教學道具' },
-  { id: 'all-props', label: '全營期道具' },
+  { id: 'activity', label: '活動道具', labelEn: 'Activity' },
+  { id: 'teaching', label: '教學道具', labelEn: 'Teaching' },
+  { id: 'all-props', label: '全營期道具', labelEn: 'All Props' },
 ] as const;
 type PropsTab = (typeof PROPS_TABS)[number]['id'];
 
 /** 道具頁的分頁列：三個分頁等寬，底線會滑到目前這一頁。 */
-function PropsTabs({ value, onChange }: { value: PropsTab; onChange: (tab: PropsTab) => void }) {
+function PropsTabs({ value, onChange, isEn }: { value: PropsTab; onChange: (tab: PropsTab) => void; isEn: boolean }) {
   const index = PROPS_TABS.findIndex(({ id }) => id === value);
   return (
-    <div role="group" aria-label="道具分類" className="relative grid h-12 min-w-0 flex-1 grid-cols-3 font-headline md:h-14 md:max-w-sm">
-      {PROPS_TABS.map(({ id, label }) => (
+    <div role="group" aria-label={isEn ? "Props categories" : "道具分類"} className="relative grid h-12 min-w-0 flex-1 grid-cols-3 font-headline md:h-14 md:max-w-sm">
+      {PROPS_TABS.map(({ id, label, labelEn }) => (
         <button
           key={id}
           type="button"
@@ -104,7 +104,7 @@ function PropsTabs({ value, onChange }: { value: PropsTab; onChange: (tab: Props
               : "font-normal text-stone-600 hover:text-foreground dark:text-stone-400 dark:hover:text-foreground"
           )}
         >
-          {label}
+          {isEn ? labelEn : label}
         </button>
       ))}
       <span
@@ -137,7 +137,8 @@ export function AdminSection({
     return 'timer';
   }, []);
 
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const isEn = language === "en";
   const prefersReducedMotion = useReducedMotion();
   const { role, member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
   const resolvePersonnel = (plan: LessonPlan) =>
@@ -569,7 +570,7 @@ export function AdminSection({
   };
 
   return (
-    <div className="flex flex-col bg-background text-foreground relative transition-colors font-sans min-h-screen">
+    <div className="flex flex-col bg-background text-foreground relative transition-colors font-sans min-h-[100dvh]">
       <div className="flex-1 min-w-0 w-full relative flex flex-col">
         <div className={cn("w-full pt-14 sm:pt-16 pb-8 md:pb-12 transition-[padding] duration-200 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pt-14 sm:pt-16 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
           <Tabs value={activeMainTab} onValueChange={handleMainTabChange} className={cn("w-full flex flex-col items-stretch flex-1", activeMainTab === 'props' ? "space-y-0" : "space-y-4 sm:space-y-6")}>
@@ -582,6 +583,7 @@ export function AdminSection({
                   <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
                     <PropsTabs
                       value={activePropsTab}
+                      isEn={isEn}
                       onChange={(tab) => {
                         commitActiveField();
                         setActivePropsTab(tab);
@@ -603,15 +605,15 @@ export function AdminSection({
                           data-testid="admin-export-trigger"
                         >
                           <FileDown className="h-3.5 w-3.5" />
-                          <span className="hidden sm:inline">匯出</span>
+                          <span className="hidden sm:inline">{isEn ? "Export" : "匯出"}</span>
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" sideOffset={6} className="w-44 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5 font-sans">
                         <DropdownMenuItem onSelect={handleExportExcel} className="cursor-pointer font-medium text-xs py-2 px-3 rounded-xl hover:bg-surface-container-high transition-colors">
-                          匯出 Excel (.xlsx)
+                          {isEn ? "Export Excel (.xlsx)" : "匯出 Excel (.xlsx)"}
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer font-medium text-xs py-2 px-3 rounded-xl hover:bg-surface-container-high transition-colors">
-                          列印 / Print
+                          {isEn ? "Print" : "列印 / Print"}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -648,7 +650,7 @@ export function AdminSection({
                           <button
                             type="button"
                             aria-label="闖關日期"
-                            className="print-keep inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3.5 text-xs font-medium text-foreground hover:bg-surface-container-high transition-colors cursor-pointer"
+                            className="print-keep inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3.5 text-xs font-medium text-foreground hover:bg-surface-container-high transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                           >
                             <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
                             <span className="tabular-nums">{selectedDay}</span>
@@ -656,7 +658,7 @@ export function AdminSection({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" sideOffset={6} className="w-48 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
                           <div className="px-3 py-1 text-xs font-medium text-muted-foreground mb-0.5">
-                            切換日期
+                            {isEn ? "Switch Day" : "切換日期"}
                           </div>
                           {dayOptions.map(d => {
                             const count = tables.filter(t => (t.day || "Day 1") === d).length;
@@ -674,7 +676,7 @@ export function AdminSection({
                               >
                                 <span>{d}</span>
                                 <span className={cn("text-xs", active ? "text-tonal-on-primary-soft/80" : "text-muted-foreground")}>
-                                  {count > 0 ? `${count} 張` : "尚無"}
+                                  {count > 0 ? (isEn ? `${count}` : `${count} 張`) : (isEn ? "None" : "尚無")}
                                 </span>
                               </DropdownMenuItem>
                             );
@@ -682,7 +684,7 @@ export function AdminSection({
                         </DropdownMenuContent>
                       </DropdownMenu>
                       <span data-testid="rotation-active-title" className="truncate text-[17px] font-medium tracking-[-0.015em] text-foreground">
-                        {activeTable?.title || "尚未排程"}
+                        {activeTable?.title || (isEn ? "No schedule yet" : "尚未排程")}
                       </span>
                     </div>
 
@@ -697,11 +699,11 @@ export function AdminSection({
                             aria-pressed={active}
                             onClick={() => setRotationView({ scope: viewScope, view: option.id })}
                             className={cn(
-                              "relative py-1.5 text-sm whitespace-nowrap transition-colors cursor-pointer",
+                              "relative py-1.5 text-sm whitespace-nowrap transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                               active ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
                             )}
                           >
-                            <span>{option.label}</span>
+                            <span>{isEn ? option.labelEn : option.label}</span>
                             {active && (
                               <m.span
                                 layoutId="rotation-view-tab-desktop"
@@ -724,7 +726,7 @@ export function AdminSection({
                           onClick={() => setIsWizardOpen(true)}
                         >
                           <Zap className="size-3.5 fill-current shrink-0" aria-hidden="true" />
-                          <span>智能排關</span>
+                          <span>{isEn ? "Auto Schedule" : "智能排關"}</span>
                         </TonalPillButton>
                       )}
 
@@ -734,8 +736,8 @@ export function AdminSection({
                             <TonalPillButton
                               variant="tonal"
                               size="icon"
-                              title="更多與匯出"
-                              aria-label="更多與匯出"
+                              title={isEn ? "More & Export" : "更多與匯出"}
+                              aria-label={isEn ? "More & Export" : "更多與匯出"}
                               data-testid="admin-export-trigger"
                             >
                               <MoreHorizontal className="size-4" aria-hidden="true" />
@@ -743,27 +745,27 @@ export function AdminSection({
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" sideOffset={6} className="w-48 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
                             <div className="px-3 py-1 text-xs font-medium text-muted-foreground mb-0.5">
-                              表格操作
+                              {isEn ? "Table Actions" : "表格操作"}
                             </div>
                             {role === 'admin' && !tableReadOnly && (
                               <>
                                 <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                  <Plus className="size-3.5" aria-hidden="true" /> 新增空白表
+                                  <Plus className="size-3.5" aria-hidden="true" /> {isEn ? "New Blank Table" : "新增空白表"}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem data-testid="rotation-undo" onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                  <Undo2 className="size-3.5" aria-hidden="true" /> 復原 (Undo)
+                                  <Undo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Undo" : "復原 (Undo)"}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem data-testid="rotation-redo" onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                  <Redo2 className="size-3.5" aria-hidden="true" /> 重做 (Redo)
+                                  <Redo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Redo" : "重做 (Redo)"}
                                 </DropdownMenuItem>
                                 <div className="my-1 mx-2 h-px bg-foreground/[0.08]" />
                               </>
                             )}
                             <DropdownMenuItem onSelect={handleExportExcel} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                              <FileDown className="size-3.5" aria-hidden="true" /> 匯出 Excel (.xlsx)
+                              <FileDown className="size-3.5" aria-hidden="true" /> {isEn ? "Export Excel (.xlsx)" : "匯出 Excel (.xlsx)"}
                             </DropdownMenuItem>
                             <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                              <TableIcon className="size-3.5" aria-hidden="true" /> 列印 / Print
+                              <TableIcon className="size-3.5" aria-hidden="true" /> {isEn ? "Print" : "列印 / Print"}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -780,7 +782,7 @@ export function AdminSection({
                             <button
                               type="button"
                               aria-label="闖關日期"
-                              className="print-keep inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground tabular-nums cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.95] active:rounded-[12px] motion-reduce:transition-none"
+                              className="print-keep inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground tabular-nums select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                             >
                               <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
                               <span>{selectedDay}</span>
@@ -814,7 +816,7 @@ export function AdminSection({
                           </DropdownMenuContent>
                         </DropdownMenu>
                         <span className="truncate text-xs text-muted-foreground">
-                          {activeTable?.title || "尚未排程"}
+                          {activeTable?.title || (isEn ? "No schedule yet" : "尚未排程")}
                         </span>
                       </div>
 
@@ -827,7 +829,7 @@ export function AdminSection({
                             className="h-10 px-3.5"
                           >
                             <Zap className="size-3.5 fill-current" aria-hidden="true" />
-                            <span>排關</span>
+                            <span>{isEn ? "Schedule" : "排關"}</span>
                           </TonalPillButton>
                         )}
                         {(!compactTable || role === 'admin') && (
@@ -837,7 +839,7 @@ export function AdminSection({
                                 variant="tonal"
                                 size="icon"
                                 className="h-10 w-10"
-                                aria-label="更多與匯出"
+                                aria-label={isEn ? "More & Export" : "更多與匯出"}
                               >
                                 <MoreHorizontal className="size-4" aria-hidden="true" />
                               </TonalPillButton>
@@ -846,22 +848,22 @@ export function AdminSection({
                               {role === 'admin' && !tableReadOnly && (
                                 <>
                                   <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                    <Plus className="size-3.5" aria-hidden="true" /> 新增空白表
+                                    <Plus className="size-3.5" aria-hidden="true" /> {isEn ? "New Blank Table" : "新增空白表"}
                                   </DropdownMenuItem>
                                   <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                    <Undo2 className="size-3.5" aria-hidden="true" /> 復原 (Undo)
+                                    <Undo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Undo" : "復原 (Undo)"}
                                   </DropdownMenuItem>
                                   <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                    <Redo2 className="size-3.5" aria-hidden="true" /> 重做 (Redo)
+                                    <Redo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Redo" : "重做 (Redo)"}
                                   </DropdownMenuItem>
                                   <div className="my-1 mx-2 h-px bg-foreground/[0.08]" />
                                 </>
                               )}
                               <DropdownMenuItem onSelect={handleExportExcel} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                <FileDown className="size-3.5" aria-hidden="true" /> 匯出 Excel (.xlsx)
+                                <FileDown className="size-3.5" aria-hidden="true" /> {isEn ? "Export Excel (.xlsx)" : "匯出 Excel (.xlsx)"}
                               </DropdownMenuItem>
                               <DropdownMenuItem onSelect={handlePrint} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                <TableIcon className="size-3.5" aria-hidden="true" /> 列印 / Print
+                                <TableIcon className="size-3.5" aria-hidden="true" /> {isEn ? "Print" : "列印 / Print"}
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -879,11 +881,11 @@ export function AdminSection({
                             aria-pressed={active}
                             onClick={() => setRotationView({ scope: viewScope, view: option.id })}
                             className={cn(
-                              "relative min-h-[44px] py-2 text-center text-sm whitespace-nowrap transition-[color,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none cursor-pointer",
+                              "relative min-h-[44px] py-2 text-center text-sm whitespace-nowrap select-none transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.97] active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none cursor-pointer",
                               active ? "font-semibold text-foreground" : "font-medium text-muted-foreground",
                             )}
                           >
-                            <span>{option.label}</span>
+                            <span>{isEn ? option.labelEn : option.label}</span>
                             {active && (
                               <m.span
                                 layoutId="rotation-view-tab-mobile"
@@ -901,7 +903,7 @@ export function AdminSection({
 
                 {/* Multi-Table Switcher Strip (only shown when day has > 1 table) */}
                 {filteredTables.length > 1 && (
-                  <div className="no-print mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+                  <div className="no-print mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5 px-0.5">
                     {filteredTables.map(item => {
                       const active = activeTable?.id === item.id;
                       return (
@@ -912,7 +914,7 @@ export function AdminSection({
                           aria-pressed={active}
                           onClick={() => setSelectedTableId(item.id)}
                           className={cn(
-                            "h-8 shrink-0 rounded-full px-3.5 text-xs font-medium transition-colors cursor-pointer",
+                            "h-9 md:h-8 shrink-0 rounded-full px-3.5 text-xs font-medium whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none cursor-pointer",
                             active
                               ? "bg-tonal-primary text-tonal-on-primary"
                               : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
@@ -945,6 +947,7 @@ export function AdminSection({
                     table={activeTable}
                     plans={plans}
                     isReadOnly={tableReadOnly}
+                    canUnlock={role === "admin"}
                     initialRoundIndex={initialRoundIndex}
                     onUpdate={(updates) => onUpdateTable(activeTable.id, updates)}
                     onUndo={onUndoTable}

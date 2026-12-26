@@ -119,6 +119,13 @@
     @apply bg-background text-foreground font-body antialiased text-base;
     line-height: 1.6;
   }
+  button,
+  a,
+  [role="button"],
+  [role="tab"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
   h1, h2, h3, h4, h5, h6 {
     @apply font-headline tracking-tight;
   }
