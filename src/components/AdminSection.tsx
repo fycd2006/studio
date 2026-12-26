@@ -179,7 +179,7 @@ export function AdminSection({
   }, []);
   const { schedule, linkSlotToTable } = useSchedule(activeCampId);
   const campForDay = camps.find((camp) => camp.id === activeCampId);
-  const campTables = tables.filter((table) => table.campId === activeCampId);
+  const campTables = useMemo(() => tables.filter((table) => table.campId === activeCampId), [tables, activeCampId]);
   const daysWithTables = dayOptions.filter((day) => campTables.some((table) => (table.day || "Day 1") === day));
   const activeRotationWindow = useMemo(() => {
     if (!schedule || nowMinutes === null) return null;
@@ -285,6 +285,7 @@ export function AdminSection({
     day: string;
     prevIds: Set<string>;
   } | null>(null);
+  const awaitingTable = useRef<{ title: string; day: string; known: Set<string> } | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
   // Handle ?openWizard=1&slotId=...&dayId=... from /schedule "一鍵排關"
@@ -423,19 +424,33 @@ export function AdminSection({
         prevIds: new Set(tables.map((t) => t.id)),
       };
     }
+    // 訂閱可能比存檔結果先到，所以要在送出前就記下「原本有哪些表」
+    awaitingTable.current = { title: generated.title, day: generated.day, known: new Set(campTables.map(t => t.id)) };
     if (!await onAddTable(table, edits)) {
       pendingLinkRef.current = null;
+      awaitingTable.current = null;
       return false;
     }
 
     toast({
-      title: "⚡ 智能闖關表已生成",
+      title: "闖關表排好了",
       description: updatedPlans.length > 0
-        ? `已成功生成「${generated.title}」，主副關主與地點已全域同步至教案庫。`
-        : `已成功生成「${generated.title}」。`,
+        ? `已新增「${generated.title}」，改過的地點和關主也存回教案了。`
+        : `已新增「${generated.title}」，要調整可以直接在表上改。`,
     });
     return true;
-  }, [onAddTable, toast, plans, memberNicknames, nicknameIndex, wizardPreset, activeCampId, tables]);
+  }, [onAddTable, toast, plans, memberNicknames, nicknameIndex, wizardPreset, activeCampId, tables, campTables]);
+
+  // 排完直接停在新表，就算排的不是目前看的那一天、或那天已經有別張表
+  useEffect(() => {
+    const awaiting = awaitingTable.current;
+    if (!awaiting) return;
+    const added = campTables.find(t => !awaiting.known.has(t.id) && t.title === awaiting.title && t.day === awaiting.day);
+    if (!added) return;
+    awaitingTable.current = null;
+    handleSelectDay(added.day);
+    setSelectedTableId(added.id);
+  }, [campTables, handleSelectDay]);
 
   const handlePrint = () => window.print();
 
@@ -890,7 +905,7 @@ export function AdminSection({
                           onClick={() => setIsWizardOpen(true)}
                         >
                           <Zap className="size-3.5 fill-current shrink-0" aria-hidden="true" />
-                          <span>{isEn ? "Auto Schedule" : "智能排關"}</span>
+                          <span>{isEn ? "One-Tap Schedule" : "一鍵排關"}</span>
                         </TonalPillButton>
                       )}
 
@@ -979,7 +994,7 @@ export function AdminSection({
                             })}
                           </DropdownMenuContent>
                         </DropdownMenu>
-                        <span className="truncate text-xs text-muted-foreground">
+                        <span data-testid="mobile-rotation-title" className="truncate text-xs text-muted-foreground">
                           {activeTable?.title || (isEn ? "No schedule yet" : "尚未排程")}
                         </span>
                       </div>
@@ -987,13 +1002,14 @@ export function AdminSection({
                       <div className="no-print flex items-center gap-1.5 shrink-0">
                         {role === 'admin' && !tableReadOnly && (
                           <TonalPillButton
+                            data-testid="mobile-rotation-wizard"
                             variant="primary"
                             size="sm"
                             onClick={() => setIsWizardOpen(true)}
                             className="h-10 px-3.5"
                           >
                             <Zap className="size-3.5 fill-current" aria-hidden="true" />
-                            <span>{isEn ? "Schedule" : "排關"}</span>
+                            <span>{isEn ? "One-Tap Schedule" : "一鍵排關"}</span>
                           </TonalPillButton>
                         )}
                         {(!compactTable || role === 'admin') && (
@@ -1157,7 +1173,7 @@ export function AdminSection({
                     ) : (
                       <p className="text-sm text-muted-foreground leading-relaxed">
                         {!tableReadOnly && view === "full"
-                          ? "使用智能排關一鍵產生無衝突賽程，或建立空白表手動調整。"
+                          ? "按「一鍵排關」選好活動就能排出闖關表，也可以從空白表自己填。"
                           : (isEn ? "The activity team hasn't published a schedule yet." : "活動組還沒有發布排程。")}
                       </p>
                     )}
@@ -1169,7 +1185,7 @@ export function AdminSection({
                           onClick={() => setIsWizardOpen(true)}
                         >
                           <Zap className="size-3.5 fill-current" aria-hidden="true" />
-                          <span>智能排關</span>
+                          <span>一鍵排關</span>
                         </TonalPillButton>
                         <TonalPillButton
                           variant="tonal"
@@ -1216,6 +1232,7 @@ export function AdminSection({
             setWizardPreset(null);
           }}
           plans={plans}
+          tables={campTables}
           defaultDay={selectedDay}
           presetFromSlot={wizardPreset}
           onGenerate={handleWizardGenerate}

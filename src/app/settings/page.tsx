@@ -30,6 +30,7 @@ import {
   ANDROID_APK_DOWNLOAD_URL,
   ANDROID_APK_RELEASES_URL,
 } from "@/lib/apk-download";
+import { useApkUpdate } from "@/hooks/use-apk-update";
 import { useToast } from "@/hooks/use-toast";
 import {
   Dialog,
@@ -95,6 +96,8 @@ export default function SettingsPage() {
   const [isDeleting, setIsDeleting] = useState<false | "downloading">(false);
   const [deleteInput, setDeleteInput] = useState("");
   const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
+  const apkUpdate = useApkUpdate();
+  const showApkDownload = !isNativeAndroidApp || apkUpdate !== null;
 
   useEffect(() => {
     setIsNativeAndroidApp(isCapacitorNative());
@@ -449,19 +452,21 @@ export default function SettingsPage() {
                   {language === "en" ? "Official Club Build" : "社團官方自建"}
                 </span>
               </div>
-              {isNativeAndroidApp ? (
+              {!showApkDownload ? (
                 <span className="rounded-full bg-surface-container-high px-3 py-1 text-xs font-medium text-muted-foreground">
                   {language === "en" ? "Installed" : "目前已使用 App"}
                 </span>
               ) : (
                 <a
                   href={ANDROID_APK_DOWNLOAD_URL}
-                  download="NTUT-CD-Camp-android.apk"
+                  download={isNativeAndroidApp ? undefined : "NTUT-CD-Camp-android.apk"}
                   data-testid="settings-android-apk-download"
                   className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-[background-color,transform] duration-150 hover:bg-tonal-primary/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:h-9 sm:min-h-9"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{language === "en" ? "Download APK" : "下載 Android App"}</span>
+                  <span>{apkUpdate
+                      ? language === "en" ? `Update to v${apkUpdate}` : `更新到 v${apkUpdate}`
+                      : language === "en" ? "Download APK" : "下載 Android App"}</span>
                 </a>
               )}
             </div>
@@ -681,10 +686,10 @@ export default function SettingsPage() {
                 </span>
               </button>
 
-              {!isNativeAndroidApp && (
+              {showApkDownload && (
                 <a
                   href={ANDROID_APK_DOWNLOAD_URL}
-                  download="NTUT-CD-Camp-android.apk"
+                  download={isNativeAndroidApp ? undefined : "NTUT-CD-Camp-android.apk"}
                   data-testid="settings-mobile-apk-download"
                   className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
                 >
@@ -693,12 +698,14 @@ export default function SettingsPage() {
                       <Smartphone className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <span className="truncate text-[15px] font-medium text-foreground">
-                      {language === "en" ? "Download Android App" : "下載 Android App"}
+                      {apkUpdate
+                        ? language === "en" ? "Update Android App" : "更新 Android App"
+                        : language === "en" ? "Download Android App" : "下載 Android App"}
                     </span>
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-1.5">
                     <span className="rounded-full bg-tonal-ok-soft px-2 py-0.5 text-xs font-semibold text-tonal-on-ok-soft">
-                      APK
+                      {apkUpdate ? `v${apkUpdate}` : "APK"}
                     </span>
                     <Download className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   </span>

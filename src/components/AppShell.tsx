@@ -12,6 +12,7 @@ import { TransparentNavbar } from "@/components/TransparentNavbar";
 import { TimerAlarmHost } from "@/components/TimerAlarmHost";
 import { InAppBrowserBanner, ExternalBrowserRedirector } from "@/components/InAppBrowserBanner";
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
+import { ApkUpdatePrompt } from "@/components/ApkUpdatePrompt";
 import { useTranslation } from "@/lib/i18n-context";
 import { cn } from "@/lib/utils";
 import { accessibleCamps } from "@/lib/camp-access";
@@ -289,6 +290,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
 
       <InAppBrowserBanner variant="floating" />
       <PwaInstallPrompt suppressed={isPlanDetailRoute || (hasVersionUpdate && !isUpdateDismissed)} />
+      <ApkUpdatePrompt suppressed={isPlanDetailRoute || (hasVersionUpdate && !isUpdateDismissed)} />
 
       {/* Main Content Area — pb-28 on desktop / non-editor mobile for Fluid Glass bottom dock clearance */}
       <main
