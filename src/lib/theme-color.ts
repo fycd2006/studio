@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId } from "react";
+import { useEffect, useId, type RefObject } from "react";
 import { syncNativeSystemBars } from "@/lib/capacitor-bridge";
 
 export const THEME_COLOR_LIGHT = "#F7F4F0";
@@ -9,6 +9,8 @@ export const THEME_COLOR_DARK = "#0B1012";
 interface ScrimEntry {
   id: string;
   opacity: number;
+  /** 貼齊螢幕底部的面板底色。用函式是因為面板開著時也可能切換深淺色。 */
+  surface?: () => string | null;
 }
 
 interface OverrideEntry {
@@ -21,7 +23,6 @@ let baseColor = THEME_COLOR_LIGHT;
 let baseScheme: "light" | "dark" = "light";
 let overrides: OverrideEntry[] = [];
 let scrims: ScrimEntry[] = [];
-let bottomSurfaces: OverrideEntry[] = [];
 
 function clamp01(value: number): number {
   if (Number.isNaN(value)) return 0;
@@ -65,35 +66,51 @@ export function hexLuminance(hex: string): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
+function computePageChrome(): { color: string; scheme: "light" | "dark" } {
+  const activeOverride = overrides.length > 0 ? overrides[overrides.length - 1] : null;
+  const startColor = activeOverride ? activeOverride.color : baseColor;
+  const startScheme = activeOverride ? activeOverride.scheme : baseScheme;
+
+  if (scrims.length === 0) {
+    return { color: startColor.toUpperCase(), scheme: startScheme };
+  }
+
+  // Combine stacked translucent black scrims: 1 - Π(1 - αi)
+  const remaining = scrims.reduce((acc, s) => acc * (1 - clamp01(s.opacity)), 1);
+  const combinedOpacity = 1 - remaining;
+  const color = blendHexWithBlackScrim(startColor, combinedOpacity);
+  const scheme: "light" | "dark" = hexLuminance(color) < 0.45 ? "dark" : startScheme;
+  return { color, scheme };
+}
+
+/**
+ * 螢幕最底下（手勢列、導覽鍵）該用的顏色。底部面板打開時它緊接著面板，
+ * 所以要跟面板同色，不能跟著後面的畫面一起變暗；面板上面再蓋對話框時才變暗。
+ */
+function computeBottomChrome(): { color: string; scheme: "light" | "dark" } {
+  for (let i = scrims.length - 1; i >= 0; i--) {
+    const surface = scrims[i].surface?.();
+    if (!surface) continue;
+    const color = scrims.slice(i + 1).reduce((acc, s) => blendHexWithBlackScrim(acc, s.opacity), surface.toUpperCase());
+    return { color, scheme: hexLuminance(color) < 0.45 ? "dark" : "light" };
+  }
+  return computePageChrome();
+}
+
 export function computeEffectiveChrome(): {
   color: string;
   scheme: "light" | "dark";
   bottomColor: string;
   bottomScheme: "light" | "dark";
 } {
-  const activeOverride = overrides.length > 0 ? overrides[overrides.length - 1] : null;
-  const startColor = activeOverride ? activeOverride.color : baseColor;
-  const startScheme = activeOverride ? activeOverride.scheme : baseScheme;
+  const bottom = computeBottomChrome();
+  return { ...computePageChrome(), bottomColor: bottom.color, bottomScheme: bottom.scheme };
+}
 
-  let color: string;
-  let scheme: "light" | "dark";
-  if (scrims.length === 0) {
-    color = startColor.toUpperCase();
-    scheme = startScheme;
-  } else {
-    // Combine stacked translucent black scrims: 1 - Π(1 - αi)
-    const remaining = scrims.reduce((acc, s) => acc * (1 - clamp01(s.opacity)), 1);
-    const combinedOpacity = 1 - remaining;
-    color = blendHexWithBlackScrim(startColor, combinedOpacity);
-    scheme = hexLuminance(color) < 0.45 ? "dark" : startScheme;
-  }
-
-  const activeBottom =
-    bottomSurfaces.length > 0 ? bottomSurfaces[bottomSurfaces.length - 1] : null;
-  const bottomColor = activeBottom ? activeBottom.color.toUpperCase() : color;
-  const bottomScheme = activeBottom ? activeBottom.scheme : scheme;
-
-  return { color, scheme, bottomColor, bottomScheme };
+function readSurfaceColor(element: HTMLElement | null): string | null {
+  if (!element) return null;
+  const rgb = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)/.exec(getComputedStyle(element).backgroundColor);
+  return rgb ? toHex(Number(rgb[1]), Number(rgb[2]), Number(rgb[3])) : null;
 }
 
 function applyChromeToDocument() {
@@ -130,7 +147,8 @@ function applyChromeToDocument() {
 
   document.documentElement.style.colorScheme = scheme;
   // Keep <html> canvas aligned with the active surface (Light/Dark, Login wall, Saver Mode, dimmed scrims)
-  document.documentElement.style.backgroundColor = color;
+  // 底部面板打開時，露在網頁下緣的是 <html> 的底色，所以用底部的顏色
+  document.documentElement.style.backgroundColor = bottomColor;
   // Sync native Android status & navigation bars when running inside Capacitor shell
   syncNativeSystemBars(color, scheme, bottomColor, bottomScheme);
 }
@@ -162,8 +180,8 @@ export function popThemeChromeOverride(id: string) {
   applyChromeToDocument();
 }
 
-export function pushOverlayScrim(id: string, opacity: number) {
-  scrims = [...scrims.filter((entry) => entry.id !== id), { id, opacity }];
+export function pushOverlayScrim(id: string, opacity: number, surface?: () => string | null) {
+  scrims = [...scrims.filter((entry) => entry.id !== id), { id, opacity, surface }];
   applyChromeToDocument();
 }
 
@@ -174,87 +192,30 @@ export function popOverlayScrim(id: string) {
   applyChromeToDocument();
 }
 
-export function pushBottomSurfaceChrome(
-  id: string,
-  color: string,
-  scheme: "light" | "dark",
-) {
-  bottomSurfaces = [
-    ...bottomSurfaces.filter((entry) => entry.id !== id),
-    { id, color, scheme },
-  ];
-  applyChromeToDocument();
-}
-
-export function popBottomSurfaceChrome(id: string) {
-  const next = bottomSurfaces.filter((entry) => entry.id !== id);
-  if (next.length === bottomSurfaces.length) return;
-  bottomSurfaces = next;
-  applyChromeToDocument();
-}
-
 /** Test helper to reset module state cleanly. */
 export function _resetThemeChromeStateForTest() {
   baseColor = THEME_COLOR_LIGHT;
   baseScheme = "light";
   overrides = [];
   scrims = [];
-  bottomSurfaces = [];
-}
-
-/**
- * Registers a bottom-anchored sheet/drawer surface so Android's system
- * navigation bar matches the sheet's own background instead of the top scrim.
- */
-export function useBottomSurfaceChrome(
-  active: boolean,
-  lightColor = "#FFFFFF",
-  darkColor = "#161B1E",
-) {
-  const id = useId();
-  useEffect(() => {
-    if (!active || typeof document === "undefined") {
-      popBottomSurfaceChrome(id);
-      return;
-    }
-
-    const sync = () => {
-      const isDark = document.documentElement.classList.contains("dark");
-      pushBottomSurfaceChrome(
-        id,
-        isDark ? darkColor : lightColor,
-        isDark ? "dark" : "light",
-      );
-    };
-
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-
-    return () => {
-      observer.disconnect();
-      popBottomSurfaceChrome(id);
-    };
-  }, [active, id, lightColor, darkColor]);
 }
 
 /**
  * Registers a screen-dimming scrim (Modal / Dialog / AlertDialog / BottomSheet / Sheet)
  * so top status bar & root chrome dim and restore in lockstep with the backdrop.
+ *
+ * 貼齊螢幕底部的面板要傳 `surfaceRef`，底部系統列才會跟面板同色。
  */
-export function useOverlayScrim(active: boolean, opacity = 0.5) {
+export function useOverlayScrim(active: boolean, opacity = 0.5, surfaceRef?: RefObject<HTMLElement | null>) {
   const id = useId();
   useEffect(() => {
     if (!active) {
       popOverlayScrim(id);
       return;
     }
-    pushOverlayScrim(id, opacity);
+    pushOverlayScrim(id, opacity, surfaceRef && (() => readSurfaceColor(surfaceRef.current)));
     return () => {
       popOverlayScrim(id);
     };
-  }, [active, id, opacity]);
+  }, [active, id, opacity, surfaceRef]);
 }

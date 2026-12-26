@@ -23,6 +23,9 @@ function ThemeColorSync() {
       isDark ? THEME_COLOR_DARK : THEME_COLOR_LIGHT,
       isDark ? "dark" : "light",
     )
+    // <html> 的 dark class 這時還沒換；底部面板的顏色要等換完才讀得到
+    const frame = requestAnimationFrame(resyncThemeChrome)
+    return () => cancelAnimationFrame(frame)
   }, [resolvedTheme, pathname])
 
   useEffect(() => {

@@ -386,6 +386,57 @@ describe('行政中心 — 道具總覽手機版面', () => {
     });
   });
 
+  it('P5 · 兩指可以縮放道具清單：分類列仍固定、不用左右滑，按一下還原', () => {
+    const pinch = (from: number, to: number) =>
+      cy.getByTestId('prop-row-activity-long').then(($row) => {
+        const el = $row[0];
+        const win = el.ownerDocument.defaultView!;
+        const { top } = el.getBoundingClientRect();
+        const send = (type: string, gap: number | null) => {
+          const touches = gap === null ? [] : [-1, 1].map((side, identifier) =>
+            new win.Touch({ identifier, target: el, clientX: 187 + (side * gap) / 2, clientY: top + 10 }));
+          el.dispatchEvent(new win.TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches }));
+        };
+        send('touchstart', from);
+        send('touchmove', to);
+        return new Promise<void>((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
+          send('touchend', null);
+          resolve();
+        })));
+      });
+    const rowHeight = () => cy.getByTestId('prop-row-activity-long').then(($row) => $row[0].getBoundingClientRect().height);
+
+    cy.getByTestId('admin-props-tab-activity').click();
+    cy.getByTestId('reflow-zoom-controls').should('not.exist');
+    rowHeight().then((before) => {
+      pinch(200, 140);
+      cy.getByTestId('reflow-zoom-controls').should('contain.text', '70%');
+      expectFitsWidth();
+      rowHeight().should('be.lessThan', before);
+    });
+
+    // 放大到上限、可編輯時也不能切掉字或超出畫面
+    cy.getByTestId('admin-lock-toggle').click();
+    pinch(100, 300);
+    // 上限依畫面寬度算（捲軸會占掉幾個像素），所以只看有沒有真的放大、而且已經到頂
+    cy.getByTestId('reflow-zoom-controls').invoke('text').then(parseFloat).should('be.within', 120, 140);
+    cy.get('button[aria-label="放大"]').should('be.disabled');
+    expectFitsWidth();
+    panel().find('textarea').should(($fields) => $fields.toArray().forEach((el) =>
+      expect(el.scrollHeight, (el as HTMLTextAreaElement).value).to.be.at.most(el.clientHeight + 1)));
+
+    cy.viewport(375, 480);
+    cy.window().then((win) => win.scrollTo(0, 100));
+    cy.contains('[data-testid="props-band"]', '社團已有').should(($band) => {
+      let bar = $band[0].ownerDocument.querySelector<HTMLElement>('[data-testid="admin-action-bar"]')!;
+      while (getComputedStyle(bar).position !== 'sticky') bar = bar.parentElement!;
+      expect($band[0].getBoundingClientRect().top - bar.getBoundingClientRect().bottom, '分類列緊接在操作列下面').to.be.within(-1.5, 1.5);
+    });
+
+    cy.get('button[aria-label="還原為 100%"]').click({ scrollBehavior: false });
+    cy.getByTestId('reflow-zoom-controls').should('not.exist');
+  });
+
   it('P4c · 分頁底線停在目前這一頁下面', () => {
     (['teaching', 'all-props', 'activity'] as const).forEach((tab) => {
       cy.getByTestId(`admin-props-tab-${tab}`).click().should('have.attr', 'aria-pressed', 'true').then(($tab) => {

@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
+import { useOverlayScrim } from "@/lib/theme-color";
 import { cn } from "@/lib/utils";
 import { currentFontSize } from "../docs-behavior";
 import {
@@ -62,6 +63,8 @@ export function MobileFormatSheet({
   const [, setTick] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
   const { keyboardOffset, height: viewportHeight } = useVisualViewport();
+  const sheetRef = useRef<HTMLElement>(null);
+  useOverlayScrim(open, 0, sheetRef);
 
   useEffect(() => {
     if (open) setView(initialView);
@@ -150,6 +153,7 @@ export function MobileFormatSheet({
 
   return (
     <section
+      ref={sheetRef}
       data-editor-format-control=""
       data-mobile-sheet-open="true"
       data-testid="mobile-format-sheet"

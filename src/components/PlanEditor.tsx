@@ -3,6 +3,7 @@
 import { LessonPlan, SCHEDULE_OPTIONS, PlanVersion, Group } from "@/types/plan";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useOverlayScrim } from "@/lib/theme-color";
 import { ResponsiveActivitySelectV3 } from "@/components/responsive-activity-select-v3";
 import { O2RichEditor } from "@/components/O2RichEditor";
 import { ActiveEditorProvider, useActiveEditor } from "@/components/editor/editor-context";
@@ -381,6 +382,7 @@ function PlanEditorInner({
   }, [plan.id, plan.canvasData]);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const versionPanelRef = useRef<HTMLDivElement>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const selectedVersion = versions.find((version) => version.id === selectedVersionId);
   const selectedIndex = versions.findIndex((version) => version.id === selectedVersionId);
@@ -438,6 +440,7 @@ function PlanEditorInner({
   }, []);
 
   const isMobile = windowWidth > 0 && windowWidth < 768;
+  useOverlayScrim(isSidebarOpen && isMobile, 0.35, versionPanelRef);
   const handleBack = useCallback(() => {
     if (typeof window !== "undefined" && window.history.length > 1) {
       const ref = document.referrer;
@@ -2290,6 +2293,7 @@ function PlanEditorInner({
         {isSidebarOpen && (
           <m.div
             key="version-sidebar-panel"
+            ref={versionPanelRef}
             initial={
               prefersReducedMotion
                 ? false

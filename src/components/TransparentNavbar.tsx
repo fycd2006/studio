@@ -945,7 +945,6 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           setIsCampSwitcherExpanded(false);
         }}
         ariaLabel={t("SETTINGS")}
-        surfaceColors={{ light: "#FAF8F5", dark: "#161B1E" }}
         className="bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.97] backdrop-blur-xl ring-1 ring-foreground/[0.08] dark:ring-white/[0.09]"
       >
         <div className="pb-8">

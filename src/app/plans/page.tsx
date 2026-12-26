@@ -1220,6 +1220,8 @@ export default function PlansOverview() {
                     type="button"
                     onClick={() => handleSortClick(option.id)}
                     aria-pressed={isActive}
+                    aria-label={option.mobileLabel}
+                    title={option.mobileLabel}
                     className={cn(
                       "relative inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                       isActive
@@ -1237,13 +1239,14 @@ export default function PlansOverview() {
                     )}
                     <span className="relative z-10 inline-flex items-center gap-1.5">
                       {option.icon}
-                      <span>{option.label}</span>
+                      {/* 直式平板放不下四個標籤，只留目前選的那一個 */}
+                      <span className={cn(!isActive && "hidden min-[820px]:inline")}>{option.label}</span>
                       {option.id !== "smart" && (
                         sortDirection === "asc" ? (
                           <ArrowUp
                             className={cn(
                               "h-3 w-3 transition-opacity duration-150 motion-reduce:transition-none",
-                              isActive ? "opacity-100" : "opacity-0",
+                              isActive ? "opacity-100" : "hidden opacity-0 min-[820px]:block",
                             )}
                             aria-hidden="true"
                           />
@@ -1251,7 +1254,7 @@ export default function PlansOverview() {
                           <ArrowDown
                             className={cn(
                               "h-3 w-3 transition-opacity duration-150 motion-reduce:transition-none",
-                              isActive ? "opacity-100" : "opacity-0",
+                              isActive ? "opacity-100" : "hidden opacity-0 min-[820px]:block",
                             )}
                             aria-hidden="true"
                           />
@@ -1621,7 +1624,7 @@ export default function PlansOverview() {
             setMobileSheet("add");
           }}
           className={cn(
-            "md:hidden fixed right-4 bottom-[90px] z-30 h-14 w-14 rounded-[16px] bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] inline-flex items-center justify-center cursor-pointer",
+            "md:hidden fixed right-4 bottom-[calc(var(--mobile-dock-height,4rem)+max(0.875rem,env(safe-area-inset-bottom))+0.75rem)] z-30 h-14 w-14 rounded-[16px] bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-6px_rgba(0,0,0,0.35)] inline-flex items-center justify-center cursor-pointer",
             "transition-transform duration-150 active:scale-[0.94] motion-reduce:transition-none",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2",
           )}

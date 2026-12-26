@@ -299,7 +299,7 @@ function isProgressComplete(progress: string | null): boolean {
   return total > 0 && done >= total;
 }
 
-/** 分類列：固定在操作列下面，捲到哪裡都看得到分類和兩顆勾選鈕的意思。 */
+/** 分類列：固定在操作列下面，捲到哪裡都看得到分類和兩顆勾選鈕的意思。`top` 要除以縮放倍率，不然放大後會往下掉。 */
 function Band({ children, group, marks, progress }: {
   children: ReactNode;
   /** 標記用這個組別的顏色（和教案庫同一套）；不屬於任何組別就用灰色。 */
@@ -323,7 +323,7 @@ function Band({ children, group, marks, progress }: {
   const animatePop = popKey > 0 && !prefersReducedMotion;
 
   return (
-    <div data-testid="props-band" className={cn("sticky top-[calc(6.5rem+env(safe-area-inset-top))] z-10 md:top-[calc(7.25rem+env(safe-area-inset-top))]", PAGE_BG)}>
+    <div data-testid="props-band" className={cn("sticky top-[calc((6.5rem+env(safe-area-inset-top))/var(--reflow-zoom,1))] z-10 md:top-[calc((7.25rem+env(safe-area-inset-top))/var(--reflow-zoom,1))]", PAGE_BG)}>
       <div className="flex min-h-10 items-center gap-2 bg-[#E4DCD2] pl-4 pr-2 md:rounded-lg md:pr-3 dark:bg-[#27333A]">
         <m.span
           key={popKey}

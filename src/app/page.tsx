@@ -3,8 +3,8 @@
 import { usePlans } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { animate, m, useMotionValue, useReducedMotion } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { m, useReducedMotion } from "framer-motion";
 import {
   Clock,
   MapPin,
@@ -18,6 +18,7 @@ import { cn, stripHtml, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import Link from "next/link";
 import { format } from "date-fns";
 import { HeroCarousel } from "@/components/HeroCarousel";
+import { RollingNumber } from "@/components/RollingNumber";
 import { RotatingText } from "@/components/RotatingText";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import { useTranslation } from "@/lib/i18n-context";
@@ -64,40 +65,6 @@ function formatStageDate(start?: string, end?: string, compact = false): string 
   return startStr;
 }
 
-function AnimatedNumber({
-  value,
-  className,
-}: {
-  value: number;
-  className?: string;
-}) {
-  const prefersReducedMotion = useReducedMotion();
-  const motionValue = useMotionValue(value);
-  const [display, setDisplay] = useState(value);
-  const initializedRef = useRef(false);
-
-  useEffect(() => {
-    if (prefersReducedMotion) {
-      motionValue.set(value);
-      setDisplay(Math.round(value));
-      initializedRef.current = true;
-      return;
-    }
-    if (!initializedRef.current) {
-      initializedRef.current = true;
-      motionValue.set(0);
-    }
-    const controls = animate(motionValue, value, {
-      duration: 0.32,
-      ease: [0.22, 1, 0.36, 1],
-      onUpdate: (latest) => setDisplay(Math.round(latest)),
-    });
-    return () => controls.stop();
-  }, [value, prefersReducedMotion, motionValue]);
-
-  return <span className={cn("tabular-nums", className)}>{display}</span>;
-}
-
 export default function Home() {
   const prefersReducedMotion = useReducedMotion();
   const router = useRouter();
@@ -111,15 +78,27 @@ export default function Home() {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const refresh = () => setNowMs(Date.now());
-    const interval = window.setInterval(refresh, 60_000);
+    let timer = 0;
+    // 對齊整分鐘，跨過午夜時倒數才會準時少一天
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      setNowMs(now);
+      timer = window.setTimeout(refresh, 60_000 - (now % 60_000) + 50);
+    };
+    refresh();
     const onVisibility = () => {
       if (document.visibilityState === "visible") refresh();
     };
+    // 手機把 App 切到背景時計時器會停，回來要立刻重算
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
-      window.clearInterval(interval);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, []);
 
@@ -385,7 +364,7 @@ export default function Home() {
           </div>
 
           {/* Right editorial countdown anchor (no boxed card, no 4-col HUD) */}
-          <div className="flex items-baseline gap-2.5 md:block md:shrink-0 md:text-right">
+          <div className="flex items-baseline gap-3 md:block md:shrink-0 md:text-right">
             {campStatus.state === "live" ? (
               <div className="flex items-baseline gap-2.5 leading-none md:justify-end">
                 <span className="text-[36px] font-semibold tracking-[-0.03em] text-tonal-primary md:text-[64px]">
@@ -393,9 +372,9 @@ export default function Home() {
                 </span>
                 <span className="text-sm font-medium tabular-nums text-muted-foreground md:text-lg">
                   {language === "zh" ? (
-                    <>第 <AnimatedNumber value={campStatus.dayNumber} /> 天</>
+                    <>第 <RollingNumber value={campStatus.dayNumber} /> 天</>
                   ) : (
-                    <>Day <AnimatedNumber value={campStatus.dayNumber} /></>
+                    <>Day <RollingNumber value={campStatus.dayNumber} /></>
                   )}
                 </span>
               </div>
@@ -408,15 +387,19 @@ export default function Home() {
             ) : (
               <div className="flex items-baseline gap-2 leading-none md:justify-end">
                 <span className="text-[44px] font-light tracking-[-0.04em] tabular-nums text-foreground md:text-[88px]">
-                  {daysToCamp !== null ? <AnimatedNumber value={daysToCamp} /> : "--"}
+                  {daysToCamp !== null ? <RollingNumber value={daysToCamp} testId="home-countdown-days" /> : "--"}
                 </span>
                 <span className="text-sm font-medium text-muted-foreground md:text-lg">
                   {t("DAYS_REMAINING")}
                 </span>
               </div>
             )}
-            <div className="text-[13px] font-medium text-tonal-primary md:mt-2">
-              {timeline[currentFocusedIdx]?.label}
+            <div data-testid="home-countdown-label" className="order-first text-sm font-medium text-tonal-primary md:mt-2">
+              {campStatus.state === "unset"
+                ? (language === "zh" ? "尚未設定營期" : "Camp dates not set")
+                : campStatus.state === "upcoming"
+                  ? (language === "zh" ? "距離營期" : "Until camp")
+                  : (language === "zh" ? "營期" : "Camp")}
             </div>
           </div>
         </div>
@@ -763,7 +746,7 @@ export default function Home() {
                       />
                     </span>
                     <span className="w-8 text-right text-[13px] tabular-nums text-muted-foreground">
-                      <AnimatedNumber value={count} />
+                      <RollingNumber value={count} />
                     </span>
                     <ArrowRight
                       className="h-4 w-4 text-muted-foreground transition-[transform,color] duration-150 group-hover:translate-x-1 group-hover:text-tonal-primary motion-reduce:transition-none"

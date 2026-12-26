@@ -115,6 +115,21 @@ export function MobileFloatingDock({
     };
   }, []);
 
+  // 計時中會多一條把手、展開後更高。把實際高度交給 CSS，浮動按鈕才不會被蓋住。
+  useEffect(() => {
+    const dock = dockRef.current;
+    if (!dock) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--mobile-dock-height", `${dock.offsetHeight}px`);
+    });
+    observer.observe(dock);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--mobile-dock-height");
+    };
+  }, [isPlanDetail]);
+
   if (isPlanDetail) return null;
 
   const isTimerLive = timer.phase === "running" && timer.remaining > 0;

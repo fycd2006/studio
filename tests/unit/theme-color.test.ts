@@ -8,8 +8,6 @@ import {
   setBaseThemeChrome,
   pushOverlayScrim,
   popOverlayScrim,
-  pushBottomSurfaceChrome,
-  popBottomSurfaceChrome,
   pushThemeChromeOverride,
   popThemeChromeOverride,
   _resetThemeChromeStateForTest,
@@ -85,19 +83,28 @@ describe("theme-color chrome coordinator", () => {
     });
   });
 
-  it("keeps bottom navigation bar matched to BottomSheet surface while top status bar dims", () => {
+  it("keeps the bottom system bar on the bottom sheet's own color instead of the dimmed page", () => {
+    let surface = "#FAF8F5";
+    const bottom = () => {
+      const { bottomColor, bottomScheme } = computeEffectiveChrome();
+      return [bottomColor, bottomScheme];
+    };
     setBaseThemeChrome(THEME_COLOR_LIGHT, "light");
-    pushOverlayScrim("sheet-scrim", 0.45);
-    pushBottomSurfaceChrome("sheet-surface", "#FAF8F5", "light");
+    pushOverlayScrim("sheet", 0.45, () => surface);
+    assert.equal(computeEffectiveChrome().color, "#888684");
+    assert.deepEqual(bottom(), ["#FAF8F5", "light"]);
 
-    const active = computeEffectiveChrome();
-    assert.equal(active.color, "#888684");
-    assert.equal(active.bottomColor, "#FAF8F5");
-    assert.equal(active.bottomScheme, "light");
+    // 抽屜開著時切換成深色
+    surface = "#161A1D";
+    assert.deepEqual(bottom(), ["#161A1D", "dark"]);
+    surface = "#FFFFFF";
 
-    popBottomSurfaceChrome("sheet-surface");
-    const restored = computeEffectiveChrome();
-    assert.equal(restored.bottomColor, restored.color);
-    assert.equal(restored.bottomScheme, restored.scheme);
+    // 抽屜上面再蓋確認對話框，抽屜本身也變暗
+    pushOverlayScrim("dialog", 0.8);
+    assert.deepEqual(bottom(), ["#333333", "dark"]);
+
+    popOverlayScrim("dialog");
+    popOverlayScrim("sheet");
+    assert.deepEqual(bottom(), ["#F7F4F0", "light"]);
   });
 });

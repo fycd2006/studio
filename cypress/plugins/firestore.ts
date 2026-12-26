@@ -196,7 +196,6 @@ export interface CampScenarioOptions {
   campName?: string;
   isLocked?: boolean;
   activeDay?: string;
-  broadcastText?: string;
   /** 要建幾筆教案（給 plans 省略時用）。 */
   planCount?: number;
   /** 精確指定每一筆教案的內容；給了就不看 planCount。 */
@@ -293,9 +292,6 @@ export async function setupCampScenario(
     createdAt: Date.now(),
     isLocked: options.isLocked ?? false,
     ...(options.activeDay ? { activeDay: options.activeDay } : {}),
-    ...(options.broadcastText
-      ? { broadcastText: options.broadcastText, broadcastTime: Date.now() }
-      : {}),
     campItems,
   });
 

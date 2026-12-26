@@ -47,7 +47,7 @@ function tableActions(editor: Editor): MenuItem[][] {
     [
       { label: "刪除目前列", run: () => chain().deleteRow().run(), danger: true },
       { label: "刪除目前欄", run: () => chain().deleteColumn().run(), danger: true },
-      { label: "刪除表格", run: () => chain().deleteTable().run(), danger: true },
+      // 「刪除表格」只放在表格上方的工具列：右鍵選單打開時工具列也在，兩邊都放會同時出現兩個
     ],
   ];
 }

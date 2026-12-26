@@ -2,7 +2,7 @@
  * 行政中心 — 同步計時器
  *
  * 守的業務行為：admin 直接開 `/admin?tab=timer` 就要能在**這一頁**解鎖並操作控制台
- * （設定時長、開始／重設、廣播、輪次），crew 在這一頁看不到任何控制項；一輪自然
+ * （設定時長、開始／重設、輪次），crew 在這一頁看不到任何控制項；一輪自然
  * 跑完之後按「啟動同步」要從設定時長重新倒數，而不是立刻結束；時間到的時候，停在
  * 站內**任何一頁**的裝置都要自己響，而且 crew 的裝置響鈴時**不准寫任何計時器狀態**
  * （GitHub issue #10）。
@@ -121,14 +121,14 @@ describe('行政中心 — 同步計時器', () => {
 
     // 預設鎖著：控制台兩塊都不在
     cy.getByTestId('timer-console').should('not.exist');
-    cy.getByTestId('timer-broadcast-console').should('not.exist');
+    cy.getByTestId('timer-round-console').should('not.exist');
 
     cy.getByTestId('admin-lock-toggle').click();
 
     // 解鎖後兩塊都要出來（`AdminTimer.tsx` 是兩個獨立的 `!isLocked` 區塊，
-    // 只放出其中一塊的話使用者仍然沒有廣播與輪次）
+    // 只放出其中一塊的話使用者仍然沒有輪次可切）
     cy.getByTestId('timer-console').should('be.visible');
-    cy.getByTestId('timer-broadcast-console').should('be.visible');
+    cy.getByTestId('timer-round-console').should('be.visible');
     cy.getByTestId('timer-start').should('be.visible');
     cy.getByTestId('timer-reset').should('be.visible');
   });
@@ -142,7 +142,7 @@ describe('行政中心 — 同步計時器', () => {
     // 黑名單：crew 在計時頁不該有控制項
     cy.getByTestId('admin-lock-toggle').should('not.exist');
     cy.getByTestId('timer-console').should('not.exist');
-    cy.getByTestId('timer-broadcast-console').should('not.exist');
+    cy.getByTestId('timer-round-console').should('not.exist');
 
     cy.visitApp('/admin?tab=tables', { campId: scenario.campId });
     cy.contains('button', '完整總表').click();

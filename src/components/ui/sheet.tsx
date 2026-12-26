@@ -18,9 +18,9 @@ const SheetPortal = SheetPrimitive.Portal
 
 const SheetOverlay = React.forwardRef<
  React.ElementRef<typeof SheetPrimitive.Overlay>,
- React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay>
->(({ className, ...props }, ref) => {
- useOverlayScrim(true, 0.8)
+ React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay> & { surfaceRef?: React.RefObject<HTMLElement | null> }
+>(({ className, surfaceRef, ...props }, ref) => {
+ useOverlayScrim(true, 0.8, surfaceRef)
  return (
  <SheetPrimitive.Overlay
  className={cn(
@@ -60,11 +60,17 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
  React.ElementRef<typeof SheetPrimitive.Content>,
  SheetContentProps
->(({ side = "right", className, children, ...props }, ref) => (
+>(({ side = "right", className, children, ...props }, ref) => {
+ const contentRef = React.useRef<HTMLDivElement>(null)
+ return (
  <SheetPortal>
- <SheetOverlay />
+ <SheetOverlay surfaceRef={side === "bottom" ? contentRef : undefined} />
  <SheetPrimitive.Content
- ref={ref}
+ ref={(node) => {
+ contentRef.current = node
+ if (typeof ref === "function") ref(node)
+ else if (ref) ref.current = node
+ }}
  className={cn(sheetVariants({ side }), className)}
  {...props}
  >
@@ -75,7 +81,8 @@ const SheetContent = React.forwardRef<
  </SheetPrimitive.Close>
  </SheetPrimitive.Content>
  </SheetPortal>
-))
+ )
+})
 SheetContent.displayName = SheetPrimitive.Content.displayName
 
 const SheetHeader = ({

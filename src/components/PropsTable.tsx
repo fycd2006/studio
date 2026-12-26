@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Plus, Trash2 } from "lucide-react";
 import { useRef, useEffect, useState, useCallback } from "react";
 import { m, useReducedMotion } from "framer-motion";
+import { PinchZoomContainer } from "@/components/ui/PinchZoomContainer";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
-import { PinchZoomContainer } from "@/components/ui/PinchZoomContainer";
 
 /* ─────────────────────────────────────────────
    Auto-expanding textarea — used for Name / Remarks
@@ -187,37 +187,28 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
         </label>
       )}
 
-      <div
-        className={cn(
-          "w-full rounded-2xl overflow-hidden transition-colors",
-          "bg-surface-container",
-          readOnly && "opacity-90",
-        )}
-        onFocus={onFocus}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) onBlur?.();
-        }}
+      <PinchZoomContainer
+        scrollRef={scrollRef}
+        onScroll={updateScrollCue}
+        isEn={language === "en"}
+        controlsClassName="md:hidden"
+        className={cn("w-full rounded-2xl bg-surface-container transition-colors", readOnly && "opacity-90")}
+        headerLeft={
+          <p className="truncate text-[11px] text-muted-foreground select-none">
+            {canScrollRight
+              ? (language === "zh" ? "可左右滑動或兩指縮放 →" : "Swipe or pinch to zoom →")
+              : (language === "zh" ? "可兩指縮放表格" : "Pinch table to zoom")}
+          </p>
+        }
       >
-        {/* ── Horizontal scroll & pinch-zoom wrapper ── */}
-        <div className="px-2 pt-2">
-          <PinchZoomContainer
-            scrollRef={scrollRef}
-            onScroll={updateScrollCue}
-            isEn={language === "en"}
-            className="w-full"
-            headerLeft={
-              canScrollRight ? (
-                <p className="truncate text-xs text-muted-foreground select-none md:hidden">
-                  {language === "en" ? "Swipe or pinch table →" : "可左右滑動或兩指縮放表格 →"}
-                </p>
-              ) : (
-                <p className="truncate text-xs text-muted-foreground/80 select-none md:hidden">
-                  {language === "en" ? "Pinch table to zoom" : "可兩指縮放表格"}
-                </p>
-              )
-            }
-          >
-            <table className="w-full border-collapse" style={{ minWidth: 460, touchAction: 'manipulation' }}>
+        {/* 只包表格：按縮放鈕不算開始編輯，不能把這一欄鎖住 */}
+        <div
+          onFocus={onFocus}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) onBlur?.();
+          }}
+        >
+            <table className="w-full border-collapse" style={{ minWidth: 460 }}>
             {/* ──────── COLGROUP — controls column proportions ──────── */}
             <colgroup>
               <col style={{ width: "36%" }} />
@@ -351,9 +342,8 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
               </tfoot>
             )}
             </table>
-          </PinchZoomContainer>
         </div>
-      </div>
+      </PinchZoomContainer>
     </div>
   );
 }

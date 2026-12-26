@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   AlertCircle,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
+import { useOverlayScrim } from "@/lib/theme-color";
 import { openEditorDialog, OPEN_IMAGE, OPEN_LINK } from "../docs-behavior";
 import { insertTableTemplate } from "../TableTools";
 import { TABLE_PRESETS } from "./mobile-editor-constants";
@@ -31,6 +32,8 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
   const { toast } = useToast();
   const [view, setView] = useState<InsertView>("main");
   const { keyboardOffset, height: viewportHeight } = useVisualViewport();
+  const sheetRef = useRef<HTMLElement>(null);
+  useOverlayScrim(open, 0.25, sheetRef);
 
   useEffect(() => {
     if (open) setView("main");
@@ -66,6 +69,7 @@ export function MobileInsertSheet({ editor, open, onClose }: MobileInsertSheetPr
         className="fixed inset-0 z-40 bg-black/25 md:hidden"
       />
       <section
+        ref={sheetRef}
         data-editor-format-control=""
         data-mobile-sheet-open="true"
         data-testid="mobile-insert-sheet"
