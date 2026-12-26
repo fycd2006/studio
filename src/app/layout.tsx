@@ -54,7 +54,7 @@ export default function RootLayout({
  <meta name="mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-capable" content="yes" />
  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
- <meta name="apple-mobile-web-app-title" content="CD Camp" />
+ <meta name="apple-mobile-web-app-title" content="CD CAMP" />
  <link rel="apple-touch-icon" href={`${ICON_DIR}/apple-touch-icon.png`} />
  {startupImages.map(({ href, media }) => (
  <link key={href} rel="apple-touch-startup-image" href={href} media={media} />

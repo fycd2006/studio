@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "tw.edu.ntut.cdcamp",
-  appName: "北科崇德",
+  appName: "CD CAMP",
   webDir: "capacitor-www",
   server: {
     url: "https://ntutcdcamp.vercel.app",

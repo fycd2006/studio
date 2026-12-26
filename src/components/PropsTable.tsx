@@ -7,6 +7,7 @@ import { useRef, useEffect, useState, useCallback } from "react";
 import { m, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
+import { PinchZoomContainer } from "@/components/ui/PinchZoomContainer";
 
 /* ─────────────────────────────────────────────
    Auto-expanding textarea — used for Name / Remarks
@@ -197,9 +198,25 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
           if (!e.currentTarget.contains(e.relatedTarget as Node)) onBlur?.();
         }}
       >
-        {/* ── Horizontal scroll wrapper ── */}
-        <div className="relative">
-          <div ref={scrollRef} onScroll={updateScrollCue} className="w-full overflow-x-auto">
+        {/* ── Horizontal scroll & pinch-zoom wrapper ── */}
+        <div className="px-2 pt-2">
+          <PinchZoomContainer
+            scrollRef={scrollRef}
+            onScroll={updateScrollCue}
+            isEn={language === "en"}
+            className="w-full"
+            headerLeft={
+              canScrollRight ? (
+                <p className="truncate text-xs text-muted-foreground select-none md:hidden">
+                  {language === "en" ? "Swipe or pinch table →" : "可左右滑動或兩指縮放表格 →"}
+                </p>
+              ) : (
+                <p className="truncate text-xs text-muted-foreground/80 select-none md:hidden">
+                  {language === "en" ? "Pinch table to zoom" : "可兩指縮放表格"}
+                </p>
+              )
+            }
+          >
             <table className="w-full border-collapse" style={{ minWidth: 460, touchAction: 'manipulation' }}>
             {/* ──────── COLGROUP — controls column proportions ──────── */}
             <colgroup>
@@ -334,19 +351,8 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
               </tfoot>
             )}
             </table>
-          </div>
-          {canScrollRight && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface-container to-transparent md:hidden print:hidden"
-            />
-          )}
+          </PinchZoomContainer>
         </div>
-        {canScrollRight && (
-          <p className="md:hidden print:hidden px-3 pb-2 text-right text-[11px] text-muted-foreground">
-            可左右滑動檢視完整欄位 →
-          </p>
-        )}
       </div>
     </div>
   );

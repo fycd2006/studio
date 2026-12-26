@@ -1,7 +1,8 @@
-const CACHE_NAME = 'ntut-cd-camp-v11';
+const CACHE_NAME = 'ntut-cd-camp-v12';
 const STATIC_ASSETS = [
   '/offline.html',
   '/beep.wav',
+  '/alarm-urgent.wav',
   '/timer-worker.js'
 ];
 
@@ -53,8 +54,8 @@ self.addEventListener('fetch', function(event) {
   // Only handle same-origin requests.
   if (url.origin !== self.location.origin) return;
 
-  if (url.pathname === '/beep.wav') {
-    event.respondWith(serveAlarmAudio(event.request));
+  if (url.pathname === '/beep.wav' || url.pathname === '/alarm-urgent.wav') {
+    event.respondWith(serveAlarmAudio(event.request, url.pathname));
     return;
   }
 
@@ -197,9 +198,9 @@ async function openPage(event) {
 }
 
 // Media elements can request a byte range from the pre-cached WAV while offline.
-async function serveAlarmAudio(request) {
+async function serveAlarmAudio(request, assetPath) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match('/beep.wav');
+  const cached = await cache.match(assetPath || '/beep.wav');
   if (!cached) return fetch(request);
 
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');

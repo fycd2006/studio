@@ -3,7 +3,13 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 interface SystemChromePluginInterface {
-  setBars(options: { color: string; darkIcons: boolean }): Promise<void>;
+  setBars(options: {
+    color: string;
+    darkIcons: boolean;
+    bottomColor?: string;
+    bottomDarkIcons?: boolean;
+  }): Promise<void>;
+  setKeepAwake(options: { enabled: boolean }): Promise<void>;
 }
 
 const SystemChrome = registerPlugin<SystemChromePluginInterface>("SystemChrome");
@@ -20,16 +26,31 @@ export function isCapacitorNative(): boolean {
 
 /**
  * Syncs native Android status bar & system navigation bar color + icon contrast
- * in real time with `src/lib/theme-color.ts`. Safe no-op on Web / iOS PWA.
+ * in real time with `src/lib/theme-color.ts`. Supports distinct top/bottom
+ * colors (e.g. dimmed top scrim with a light BottomSheet at the bottom).
  */
-export function syncNativeSystemBars(color: string, scheme: "light" | "dark"): void {
+export function syncNativeSystemBars(
+  color: string,
+  scheme: "light" | "dark",
+  bottomColor: string = color,
+  bottomScheme: "light" | "dark" = scheme,
+): void {
   if (!isCapacitorNative()) return;
   void SystemChrome.setBars({
     color,
     darkIcons: scheme === "light",
+    bottomColor,
+    bottomDarkIcons: bottomScheme === "light",
   }).catch(() => {
     // Ignore if plugin unavailable during initial bridge bootstrap
   });
+}
+
+/** Keeps the Android screen awake natively (FLAG_KEEP_SCREEN_ON) on Timer view. */
+export function setNativeKeepAwake(enabled: boolean): boolean {
+  if (!isCapacitorNative()) return false;
+  void SystemChrome.setKeepAwake({ enabled }).catch(() => {});
+  return true;
 }
 
 /** Fires native Android tactile impact via @capacitor/haptics when inside the app shell. */

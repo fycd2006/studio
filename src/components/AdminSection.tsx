@@ -38,6 +38,7 @@ import { cn, stripHtml } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n-context";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { ActionBar } from "@/components/ActionBar";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useActionBarStore } from "@/store/action-bar-store";
@@ -951,7 +952,19 @@ export function AdminSection({
                     initialRoundIndex={initialRoundIndex}
                     onUpdate={(updates) => onUpdateTable(activeTable.id, updates)}
                     onUndo={onUndoTable}
-                    onDelete={() => onDeleteTable(activeTable.id)}
+                    onDelete={() => {
+                      const tableId = activeTable.id;
+                      const tableTitle = activeTable.title || (isEn ? "Untitled table" : "未命名闖關表");
+                      onDeleteTable(tableId);
+                      toast({
+                        title: isEn ? `Deleted "${tableTitle}"` : `已刪除「${tableTitle}」`,
+                        action: onUndoTable ? (
+                          <ToastAction altText={isEn ? "Undo" : "復原"} onClick={onUndoTable}>
+                            {isEn ? "Undo" : "復原"}
+                          </ToastAction>
+                        ) : undefined,
+                      });
+                    }}
                   />
                 ) : (
                   <TonalCard className="mx-auto w-full max-w-md px-6 py-14 text-center space-y-4">
