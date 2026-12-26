@@ -115,12 +115,17 @@ function keypadToSeconds(digits: string): number {
   return h * 3600 + m * 60 + s;
 }
 
+function setAllThemeColorMeta(color: string) {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.setAttribute("content", color);
+  });
+}
+
 function restoreThemeColor() {
   if (typeof document === "undefined") return;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (!meta) return;
   const isDark = document.documentElement.classList.contains("dark");
-  meta.setAttribute("content", isDark ? "#0B1012" : "#F7F4F0");
+  setAllThemeColorMeta(isDark ? "#0B1012" : "#F7F4F0");
 }
 
 interface KeypadBodyProps {
@@ -509,9 +514,8 @@ export function AdminTimer({
   const toggleSaverMode = useCallback(async (enter: boolean) => {
     setIsSaverMode(enter);
 
-    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (enter) {
-      themeColorMeta?.setAttribute("content", saverTheme === "daylight" ? "#FFFFFF" : "#000000");
+      setAllThemeColorMeta(saverTheme === "daylight" ? "#FFFFFF" : "#000000");
     } else {
       restoreThemeColor();
     }
@@ -543,8 +547,7 @@ export function AdminTimer({
 
   useEffect(() => {
     if (!isSaverMode) return;
-    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-    themeColorMeta?.setAttribute("content", saverTheme === "daylight" ? "#FFFFFF" : "#000000");
+    setAllThemeColorMeta(saverTheme === "daylight" ? "#FFFFFF" : "#000000");
   }, [isSaverMode, saverTheme]);
 
   useEffect(() => {

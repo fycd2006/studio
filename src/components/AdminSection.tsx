@@ -572,7 +572,7 @@ export function AdminSection({
   return (
     <div className="flex flex-col bg-background text-foreground relative transition-colors font-sans min-h-[100dvh]">
       <div className="flex-1 min-w-0 w-full relative flex flex-col">
-        <div className={cn("w-full pt-14 sm:pt-16 pb-8 md:pb-12 transition-[padding] duration-200 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pt-14 sm:pt-16 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
+        <div className={cn("w-full pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-[calc(3.75rem+env(safe-area-inset-top))] pb-8 md:pb-12 transition-[padding] duration-200 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
           <Tabs value={activeMainTab} onValueChange={handleMainTabChange} className={cn("w-full flex flex-col items-stretch flex-1", activeMainTab === 'props' ? "space-y-0" : "space-y-4 sm:space-y-6")}>
 
             {activeMainTab === 'props' && (

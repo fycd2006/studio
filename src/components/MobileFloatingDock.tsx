@@ -243,10 +243,10 @@ export function MobileFloatingDock({
 
   return (
     <>
-      {/* Seamless bottom fade veil extending cleanly into safe area */}
+      {/* Seamless progressive frosted mist veil extending cleanly into safe area */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-40 h-24 md:hidden bg-gradient-to-t from-background via-background/80 to-transparent"
+        className="no-print edge-mist-bottom pointer-events-none fixed bottom-0 inset-x-0 z-40 h-[calc(6rem+env(safe-area-inset-bottom))] md:hidden"
       />
 
       {/* Unified Floating Glass Island — pinned rock-solid (no scroll-driven translate jitter) */}

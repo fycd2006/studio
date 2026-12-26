@@ -100,7 +100,8 @@ function MenuGlyph({ open, hovered = false }: { open: boolean; hovered?: boolean
 
 function menuButtonClass(open: boolean) {
   return cn(
-    "group h-11 w-11 md:h-9 md:w-9 inline-flex items-center justify-center rounded-full cursor-pointer select-none",
+    "group relative h-9 w-9 inline-flex items-center justify-center rounded-full cursor-pointer select-none",
+    "after:absolute after:-inset-1 after:content-[''] md:after:hidden",
     "transition-[background-color,color,box-shadow,transform,filter] duration-150 ease-out",
     "active:scale-[0.94] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none motion-reduce:active:scale-100",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
@@ -775,19 +776,32 @@ export function TransparentNavbar({ groups }: NavbarProps) {
     </div>
   );
 
+  const hasStickySubbar =
+    pathname === "/plans" || (pathname === "/admin" && adminTab === "props");
+
   return (
     <>
-      {/* ── 1. TOP HEADER ── */}
+      {/* ── 1. TOP PROGRESSIVE FROSTED MIST & HEADER (M3 Small Top App Bar: 56px mobile / 60px desktop) ── */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          "no-print pointer-events-none fixed inset-x-0 top-0 z-[39] transition-opacity duration-200 motion-reduce:transition-none",
+          isPlanDetail && "hidden",
+          hasStickySubbar
+            ? "h-[calc(3.5rem+env(safe-area-inset-top))] md:h-[calc(3.75rem+env(safe-area-inset-top))] bg-background/90 backdrop-blur-md"
+            : cn(
+                "edge-mist-top h-[calc(4.5rem+env(safe-area-inset-top))] md:h-[calc(5rem+env(safe-area-inset-top))]",
+                isScrolled ? "opacity-100" : pathname === "/" ? "opacity-65" : "opacity-90",
+              ),
+        )}
+      />
       <header
         className={cn(
-          "pointer-events-none fixed left-0 top-0 z-40 w-full px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-[background-color,border-color] duration-200 motion-reduce:transition-none sm:px-8 sm:pb-3.5 sm:pt-[max(0.875rem,env(safe-area-inset-top))]",
+          "pointer-events-none fixed left-0 top-0 z-40 w-full px-4 pt-[env(safe-area-inset-top)] sm:px-8",
           isPlanDetail && "hidden",
-          isScrolled
-            ? "border-b border-foreground/[0.06] bg-background/85 backdrop-blur-md"
-            : "border-b border-transparent bg-transparent",
         )}
       >
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 md:h-[60px]">
           {/* Left: Brand logo & stronger wordmark */}
           <div className="pointer-events-auto">
             <Link
@@ -937,7 +951,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
         <>
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-40 hidden h-28 md:block bg-gradient-to-t from-background via-background/85 to-transparent"
+        className="no-print edge-mist-bottom pointer-events-none fixed bottom-0 inset-x-0 z-40 hidden h-28 md:block"
       />
       <div
         className="pointer-events-auto fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 opacity-100 md:block"

@@ -19,6 +19,26 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.5.3",
+    "version": "2.5.3",
+    "label": "更新項目",
+    "date": "2026-12-26",
+    "title": "頂部導覽列高度規範對齊、頭尾明暗漸進霧化與道具頁零遮擋",
+    "summary": "依 Apple HIG 與 Material Design 3 Small Top App Bar 規範重構頂部品牌導覽列高度與安全區對齊，徹底修復道具頁捲動時頂部列裁切匯出鈕與雙色斷層問題，並為全站頭尾補上隨明暗與特殊畫面即時聯動的漸進毛玻璃霧化。",
+    "changes": {
+      "added": [],
+      "improved": [
+        "全站頂部與底部邊緣升級為自適應明暗漸進毛玻璃霧化（.edge-mist-top / .edge-mist-bottom），透過 backdrop-filter 與漸層 mask 隨淺色（#F7F4F0）／深色（#0B1012）畫布自然融出，捲動內容平滑淡入淡出無硬邊。",
+        "強化瀏覽器狀態列 theme-color 全場景聯動：登入頁深色照片牆鎖定 #0B1012、計時省電模式同步更新全部 theme-color 標籤為 #000000（OLED）／#FFFFFF（日光）並於離開時完整還原。",
+        "依 Apple HIG × M3 Small Top App Bar 規範統一頂部品牌列固定高度（手機 56px／桌機 60px + safe-area-inset-top），右側安全鎖與選單鈕視覺高度齊平 36px 並保留 44px 手機觸控熱區。"
+      ],
+      "fixed": [
+        "修正道具清點頁（/admin?tab=props）在手機捲動時，頂部 Logo 列因 68px 高度超標向下覆蓋 12px、導致右側「匯出」圓鈕與分頁列遭裁切的問題，並將下游所有 sticky 分頁列與分類標題對齊 safe-area 偏移（零重疊）。",
+        "修正道具頁底色寫死 #FAF8F5 與全域畫布 #F7F4F0 不一致所造成的雙色斷層，統一採用 bg-background，使頂部列與 sticky 分頁列融成連續單一毛玻璃層。"
+      ]
+    }
+  },
+  {
     "id": "release-2.5.2",
     "version": "2.5.2",
     "label": "更新項目",

@@ -188,7 +188,7 @@ export function LockTogglePill({
       aria-label={ariaTitle}
       title={ariaTitle}
       className={cn(
-        "h-10 md:h-9 px-3 md:px-3.5 text-xs font-semibold gap-1.5",
+        "h-9 px-3 md:px-3.5 text-xs font-semibold gap-1.5",
         isLocked
           ? "rounded-full bg-white/90 text-foreground ring-1 ring-foreground/[0.08] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white dark:bg-surface-container/90 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high"
           : "rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-5px_hsl(var(--tonal-primary)/0.55)] ring-1 ring-tonal-primary/30 hover:opacity-95",
