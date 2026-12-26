@@ -23,10 +23,14 @@ describe('管理員的輪站表與協作復原', () => {
     cy.visitApp('/admin?tab=tables', { campId: scenario.campId });
     cy.getByTestId('admin-lock-toggle').filter(':visible').click();
     cy.getByTestId('rotation-open-wizard').click();
+    cy.getByTestId('rotation-next').click();
     const location = '操場東側';
+    cy.getByTestId('rotation-edit-' + scenario.planIds[0]).click();
     cy.getByTestId('rotation-location-' + scenario.planIds[0]).clear().type(location).should('have.value', location);
+    cy.getByTestId('rotation-next').click();
+    cy.getByTestId('rotation-sync-plans').should('have.attr', 'data-state', 'checked');
     cy.getByTestId('rotation-generate').click();
-    cy.toastText().should('include', '智能闖關表已生成');
+    cy.toastText().should('include', '闖關表排好了');
     cy.dbDocs<{ id: string; location: string }>('lessonPlans').then(plans => {
       expect(plans.find(p => p.id === scenario.planIds[0])?.location).to.eq(location);
     });
