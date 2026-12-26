@@ -153,16 +153,15 @@ export function writePickedScheduleDay(campId: string, dayId: string, today: str
 }
 
 export function describeConflict(conflict: ScheduleConflict, isEn: boolean): string {
-  if (!isEn && conflict.message) return conflict.message;
   switch (conflict.kind) {
     case "pinned_collision":
       return isEn
-        ? `Overlaps pinned anchor by ${conflict.minutes} min`
-        : `撞到鎖定時段 ${conflict.minutes} 分鐘`;
+        ? `Overlaps a fixed slot by ${conflict.minutes} min`
+        : `和固定時段重疊 ${conflict.minutes} 分`;
     case "overlap":
       return isEn
         ? `Overlaps previous slot by ${conflict.minutes} min`
-        : `與前一時段重疊 ${conflict.minutes} 分鐘`;
+        : `和前一段重疊 ${conflict.minutes} 分`;
     case "gap":
       return isEn
         ? `${conflict.minutes} min gap`

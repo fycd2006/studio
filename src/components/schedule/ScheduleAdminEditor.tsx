@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   DragDropContext,
@@ -19,6 +19,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Settings2,
   StickyNote,
   Trash2,
   Waves,
@@ -32,12 +33,22 @@ import type {
   ScheduleSubItem,
 } from "@/types/schedule";
 import {
-  formatMinutes,
+  detectDayConflicts,
   formatSlotTimeRange,
   getLiveSlotStatus,
-  parseTimeRange,
-  recalculateDayTimes,
+  type ScheduleConflict,
 } from "@/lib/schedule-time";
+import {
+  alignToPrevious,
+  applySlotEdit,
+  durationUntil,
+  insertNewSlot,
+  insertSlotAt,
+  keepAcrossMidnight,
+  pasteIntoSlots,
+  reorderSlots,
+  type ScheduleColumn,
+} from "@/lib/schedule-edit";
 import {
   detectRotationSlot,
   matchRotationTable,
@@ -51,6 +62,7 @@ import {
   SCHEDULE_COLOR_OPTIONS,
   SCHEDULE_PHASE_OPTIONS,
 } from "./schedule-ui-helpers";
+import { DurationCell, focusScheduleCell, TextCell, TimeCell } from "./schedule-cells";
 import { ScheduleSlotSheet } from "./ScheduleSlotSheet";
 import {
   AlertDialog,
@@ -63,7 +75,17 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
+import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+
+/** 欄寬寫在每一格上，拖曳時整列脫離表格也不會塌掉 */
+const COL = {
+  time: "w-[168px]",
+  duration: "hidden w-[128px] lg:table-cell",
+  person: "w-[78px] lg:w-[128px]",
+  remarks: "w-[112px] lg:w-[24%]",
+  actions: "w-[72px] lg:w-[112px]",
+};
 
 interface ScheduleAdminEditorProps {
   day: ScheduleDay;
@@ -74,7 +96,11 @@ interface ScheduleAdminEditorProps {
   nowMinutes: number;
   isLocked: boolean;
   isEn: boolean;
-  onUpdateDay: (dayId: string, updater: (day: ScheduleDay) => ScheduleDay) => void;
+  onUpdateDay: (
+    dayId: string,
+    updater: (day: ScheduleDay) => ScheduleDay,
+    historyKey?: string,
+  ) => void;
   onDeleteDay: (dayId: string) => void;
   onUpdateCampNotes: (notes: string) => void;
   onMoveSlotToDay: (
@@ -86,54 +112,80 @@ interface ScheduleAdminEditorProps {
   onUnlinkTable: (tableId: string) => void;
 }
 
-function InlineTimeInput({
-  valueMinutes,
-  onCommit,
-  ariaLabel,
+const ACTION_CLASS =
+  "flex h-11 w-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary lg:h-9";
+
+/** 分類：平常只看到色點與名稱，點下去就是系統選單。 */
+function ColorPicker({
+  color,
+  isEn,
+  onChange,
 }: {
-  valueMinutes: number;
-  onCommit: (parsed: { startMinutes: number; durationMinutes: number | null }) => void;
-  ariaLabel: string;
+  color: ScheduleHighlightColor;
+  isEn: boolean;
+  onChange: (color: ScheduleHighlightColor) => void;
 }) {
-  const [text, setText] = useState(() => formatMinutes(valueMinutes));
-  const [focused, setFocused] = useState(false);
-
-  useEffect(() => {
-    if (!focused) setText(formatMinutes(valueMinutes));
-  }, [valueMinutes, focused]);
-
+  const meta = SCHEDULE_COLOR_MAP.get(color) ?? SCHEDULE_COLOR_MAP.get("none")!;
   return (
-    <input
-      type="text"
-      aria-label={ariaLabel}
-      value={text}
-      onFocus={() => setFocused(true)}
-      onChange={(e) => {
-        const next = e.target.value;
-        setText(next);
-        const parsed = parseTimeRange(next);
-        if (parsed && /^\d{1,2}\s*[:：]\s*\d{2}/.test(next.trim())) {
-          onCommit({
-            startMinutes: parsed.startMinutes,
-            durationMinutes: parsed.durationMinutes,
-          });
-        }
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const parsed = parseTimeRange(text);
-        if (parsed) {
-          onCommit({
-            startMinutes: parsed.startMinutes,
-            durationMinutes: parsed.durationMinutes,
-          });
-          setText(formatMinutes(parsed.startMinutes));
-        } else {
-          setText(formatMinutes(valueMinutes));
-        }
-      }}
-      className="h-8 w-[64px] rounded-lg bg-surface-container/75 px-1.5 text-center text-sm font-semibold tabular-nums text-foreground focus:bg-background focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-    />
+    <span className="relative inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs text-fg-secondary focus-within:ring-2 focus-within:ring-tonal-primary hover:bg-surface-container-high lg:h-8">
+      <span className={cn("h-2.5 w-2.5 rounded-full", meta.dotClass)} aria-hidden="true" />
+      <span className="hidden lg:inline">{isEn ? meta.labelEn : meta.labelZh}</span>
+      <select
+        aria-label={isEn ? "Color tag" : "分類色標"}
+        title={isEn ? meta.labelEn : `分類：${meta.labelZh}`}
+        value={color}
+        onChange={(e) => onChange(e.target.value as ScheduleHighlightColor)}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      >
+        {SCHEDULE_COLOR_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {isEn ? opt.labelEn : opt.labelZh}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+/** 重疊是警告；空檔常常是刻意留的，只用淡色提示。兩種都能一鍵把時間接起來。 */
+function ConflictNote({
+  conflict,
+  isEn,
+  onAlign,
+}: {
+  conflict: ScheduleConflict;
+  isEn: boolean;
+  onAlign?: () => void;
+}) {
+  const isGap = conflict.kind === "gap";
+  return (
+    <div
+      className={cn(
+        "text-xs leading-5",
+        isGap ? "text-muted-foreground" : "text-tonal-on-alert-soft dark:text-rose-300",
+      )}
+    >
+      {!isGap && <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />}
+      <span>
+        {isGap
+          ? isEn
+            ? `${conflict.minutes} min free before this`
+            : `前面空 ${conflict.minutes} 分`
+          : describeConflict(conflict, isEn)}
+      </span>
+      {onAlign && conflict.kind !== "pinned_collision" && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onAlign();
+          }}
+          className="ml-1 inline-flex min-h-11 cursor-pointer items-center rounded-full px-2 font-semibold text-tonal-primary hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-7"
+        >
+          {isGap ? (isEn ? "Close gap" : "往前接上") : isEn ? "Push later" : "往後順延"}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -152,16 +204,37 @@ export function ScheduleAdminEditor({
   onMoveSlotToDay,
   onUnlinkTable,
 }: ScheduleAdminEditorProps) {
-  const [notesOpen, setNotesOpen] = useState(Boolean(campNotes.trim()));
-  const [notesToggledByUser, setNotesToggledByUser] = useState(false);
+  // 查看時直接攤開備忘；編輯時先收起來，讓第一個時段不用捲動就看得到
+  const [notesToggle, setNotesToggle] = useState<boolean | null>(null);
+  const notesOpen = notesToggle ?? (isLocked && Boolean(campNotes.trim()));
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
-    if (!notesToggledByUser && campNotes.trim()) {
-      setNotesOpen(true);
-    }
-  }, [campNotes, notesToggledByUser]);
+    setNotesToggle(null);
+    setSettingsOpen(false);
+  }, [isLocked]);
+
+  // 追蹤 lg 斷點以修正展開細項列的 colSpan（md–lg 隱藏分鐘欄）
+  const [isLg, setIsLg] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsLg(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  const pendingFocusRef = useRef<string | null>(null);
+  useEffect(() => {
+    const index = day.slots.findIndex((slot) => slot.id === pendingFocusRef.current);
+    if (index >= 0 && focusScheduleCell(index, "title")) pendingFocusRef.current = null;
+  }, [day.slots]);
+
   const [expandedSlotIds, setExpandedSlotIds] = useState<Set<string>>(() => new Set());
   const [editingSlot, setEditingSlot] = useState<ScheduleSlot | null>(null);
+  /** 手機新增：按下儲存才真的插入，取消就不會留下空白時段 */
+  const [insertAt, setInsertAt] = useState<number | null>(null);
   const [deleteSlotTarget, setDeleteSlotTarget] = useState<ScheduleSlot | null>(null);
   const [moveRequest, setMoveRequest] = useState<{
     slot: ScheduleSlot;
@@ -170,7 +243,8 @@ export function ScheduleAdminEditor({
   } | null>(null);
   const [confirmDeleteDay, setConfirmDeleteDay] = useState(false);
 
-  const { conflicts } = useMemo(() => recalculateDayTimes(day.slots, 0), [day.slots]);
+  const conflicts = useMemo(() => detectDayConflicts(day.slots), [day.slots]);
+  const clashCount = conflicts.filter((conflict) => conflict.kind !== "gap").length;
   const conflictsBySlot = useMemo(() => {
     const map = new Map<string, typeof conflicts>();
     for (const conflict of conflicts) {
@@ -181,6 +255,7 @@ export function ScheduleAdminEditor({
     return map;
   }, [conflicts]);
 
+  const timeHint = isEn ? "Try 930 or 9:30" : "看不懂這個時間，試試 930 或 9:30";
   const live = isToday ? getLiveSlotStatus(day, nowMinutes) : null;
 
   const toggleSubExpand = (slotId: string) => {
@@ -192,67 +267,86 @@ export function ScheduleAdminEditor({
     });
   };
 
+  /** field 相同的連續輸入會合成一步復原 */
   const commitSlotUpdate = (
     slotId: string,
     updater: (slot: ScheduleSlot) => ScheduleSlot,
-    recalcFromIndex?: number,
+    field?: string,
   ) => {
-    onUpdateDay(day.id, (current) => {
-      const nextSlots = current.slots.map((slot) =>
-        slot.id === slotId ? updater(slot) : slot,
-      );
-      if (typeof recalcFromIndex === "number") {
-        return { ...current, slots: recalculateDayTimes(nextSlots, recalcFromIndex).slots };
-      }
-      return { ...current, slots: nextSlots };
-    });
+    onUpdateDay(
+      day.id,
+      (current) => {
+        const slot = current.slots.find((item) => item.id === slotId);
+        return slot
+          ? { ...current, slots: applySlotEdit(current.slots, updater(slot)) }
+          : current;
+      },
+      field ? `${slotId}:${field}` : undefined,
+    );
   };
 
-  const handleAddSlot = () => {
-    onUpdateDay(day.id, (current) => {
-      const last = current.slots[current.slots.length - 1];
-      const nextStart = last
-        ? last.startMinutes + (last.durationMinutes ?? 30)
-        : 9 * 60;
-      return {
-        ...current,
-        slots: [...current.slots, createBlankSlot(nextStart)],
-      };
-    });
+  const updateSlots = (updater: (slots: ScheduleSlot[]) => ScheduleSlot[]) =>
+    onUpdateDay(day.id, (current) => ({ ...current, slots: updater(current.slots) }));
+
+  const handleInsertSlot = (index: number) => {
+    const blank = createBlankSlot();
+    pendingFocusRef.current = blank.id;
+    updateSlots((slots) => insertSlotAt(slots, index, blank, { fitGap: true }));
+  };
+
+  const openInsertSheet = (index: number, baseSlots: ScheduleSlot[] = day.slots) => {
+    const at = Math.max(0, Math.min(index, baseSlots.length));
+    const blank = createBlankSlot();
+    const preview = insertSlotAt(baseSlots, at, blank, { fitGap: true });
+    const placed = preview.find((slot) => slot.id === blank.id) ?? blank;
+    setInsertAt(at);
+    setEditingSlot(placed);
+  };
+
+  const handleSaveSlot = (updated: ScheduleSlot) => {
+    if (insertAt !== null) {
+      updateSlots((slots) => insertNewSlot(slots, updated));
+      setInsertAt(null);
+      return;
+    }
+    const current = day.slots.find((slot) => slot.id === updated.id);
+    if (JSON.stringify(current) === JSON.stringify(updated)) return;
+    commitSlotUpdate(updated.id, () => updated);
   };
 
   const handleDuplicateSlot = (target: ScheduleSlot) => {
-    onUpdateDay(day.id, (current) => {
-      const idx = current.slots.findIndex((s) => s.id === target.id);
-      const copy: ScheduleSlot = {
+    updateSlots((slots) => {
+      const index = slots.findIndex((slot) => slot.id === target.id);
+      return insertSlotAt(slots, index >= 0 ? index + 1 : slots.length, {
         ...target,
         id: createScheduleId("slot"),
-        startMinutes: target.startMinutes + (target.durationMinutes ?? 30),
         subItems: target.subItems?.map((sub) => ({ ...sub, id: createScheduleId("sub") })),
         rotation: target.rotation ? { ...target.rotation, linkedTableId: null } : undefined,
-      };
-      const nextSlots = [...current.slots];
-      nextSlots.splice(idx >= 0 ? idx + 1 : nextSlots.length, 0, copy);
-      return {
-        ...current,
-        slots: recalculateDayTimes(nextSlots, Math.max(0, idx)).slots,
-      };
+      });
     });
   };
+
+  const handlePasteTable = (row: number, column: ScheduleColumn, table: string[][]) => {
+    const { rowCount } = pasteIntoSlots(day.slots, row, column, table, createBlankSlot);
+    if (rowCount === 0) return;
+    updateSlots((slots) => pasteIntoSlots(slots, row, column, table, createBlankSlot).slots);
+    toast({
+      title: isEn ? `Pasted ${rowCount} row(s)` : `已貼上 ${rowCount} 列`,
+      description: isEn ? "Press Ctrl+Z to undo." : "貼錯位置的話，按 Ctrl+Z 就能復原。",
+    });
+  };
+
+  const handleAlign = (slotId: string) =>
+    updateSlots((slots) =>
+      alignToPrevious(slots, slots.findIndex((slot) => slot.id === slotId)),
+    );
 
   const handleDeleteSlotConfirmed = (slot: ScheduleSlot) => {
     const matched = detectRotationSlot(slot) ? matchRotationTable(slot, day, tables) : null;
     if (matched) {
       onUnlinkTable(matched.id);
     }
-    onUpdateDay(day.id, (current) => {
-      const idx = current.slots.findIndex((s) => s.id === slot.id);
-      const nextSlots = current.slots.filter((s) => s.id !== slot.id);
-      return {
-        ...current,
-        slots: recalculateDayTimes(nextSlots, Math.max(0, idx - 1)).slots,
-      };
-    });
+    updateSlots((slots) => slots.filter((item) => item.id !== slot.id));
     setDeleteSlotTarget(null);
   };
 
@@ -269,31 +363,22 @@ export function ScheduleAdminEditor({
     if (isLocked || !result.destination) return;
     const { source, destination } = result;
     if (source.index === destination.index) return;
-
-    onUpdateDay(day.id, (current) => {
-      const nextSlots = Array.from(current.slots);
-      const [moved] = nextSlots.splice(source.index, 1);
-      nextSlots.splice(destination.index, 0, moved);
-      return {
-        ...current,
-        slots: recalculateDayTimes(nextSlots, 0).slots,
-      };
-    });
+    if (day.slots[source.index]?.isPinned) {
+      toast({
+        title: isEn
+          ? "Unpin this slot before moving it"
+          : "固定時段不能拖曳，請先解除固定",
+      });
+      return;
+    }
+    updateSlots((slots) => reorderSlots(slots, source.index, destination.index));
   };
 
-  const handleCellEnter = (
-    e: KeyboardEvent<HTMLInputElement>,
-    rowIndex: number,
-  ) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    if (rowIndex >= day.slots.length - 1) {
-      handleAddSlot();
-    } else {
-      const nextInput = document.querySelector<HTMLInputElement>(
-        `[data-schedule-title-row="${rowIndex + 1}"]`,
-      );
-      nextInput?.focus();
+  const handleCellEnter = (rowIndex: number, column: ScheduleColumn) => {
+    if (focusScheduleCell(rowIndex + 1, column)) return;
+    // 最後一列打完名稱按 Enter 就接著新增；空白列不再往下長
+    if (column === "title" && day.slots[rowIndex]?.title.trim()) {
+      handleInsertSlot(day.slots.length);
     }
   };
 
@@ -317,12 +402,16 @@ export function ScheduleAdminEditor({
     subId: string,
     partial: Partial<ScheduleSubItem>,
   ) => {
-    commitSlotUpdate(slotId, (slot) => ({
-      ...slot,
-      subItems: (slot.subItems ?? []).map((sub) =>
-        sub.id === subId ? { ...sub, ...partial } : sub,
-      ),
-    }));
+    commitSlotUpdate(
+      slotId,
+      (slot) => ({
+        ...slot,
+        subItems: (slot.subItems ?? []).map((sub) =>
+          sub.id === subId ? { ...sub, ...partial } : sub,
+        ),
+      }),
+      `${subId}:${Object.keys(partial).join()}`,
+    );
   };
 
   const removeSubItem = (slotId: string, subId: string) => {
@@ -340,40 +429,59 @@ export function ScheduleAdminEditor({
 
   return (
     <div className="space-y-4" data-testid="schedule-admin-editor">
-      {/* Collapsible Camp Notes */}
+      {/* 備忘與這一天的設定：收成一列，點開才展開 */}
       <TonalCard className="overflow-hidden">
-        <button
-          type="button"
-          onClick={() => {
-            setNotesToggledByUser(true);
-            setNotesOpen((prev) => !prev);
-          }}
-          aria-expanded={notesOpen}
-          data-testid="schedule-camp-notes-toggle"
-          className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 px-5 py-3 text-left transition-colors hover:bg-surface-container/60"
-        >
-          <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
-            <StickyNote className="h-4 w-4 text-tonal-primary" aria-hidden="true" />
-            <span>{isEn ? "Camp-wide Notes" : "營期共通備忘"}</span>
-            {!notesOpen && campNotes.trim() && (
-              <span className="max-w-[200px] truncate text-xs font-normal text-muted-foreground sm:max-w-[360px]">
-                {campNotes.trim()}
-              </span>
+        <div className={cn("grid", !isLocked && "grid-cols-2")}>
+          <button
+            type="button"
+            onClick={() => setNotesToggle(!notesOpen)}
+            aria-expanded={notesOpen}
+            data-testid="schedule-camp-notes-toggle"
+            className="flex min-h-12 min-w-0 cursor-pointer items-center gap-2 rounded-[28px] px-4 py-2.5 text-left transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
+          >
+            <StickyNote className="h-4 w-4 shrink-0 text-tonal-primary" aria-hidden="true" />
+            <span className="shrink-0 text-sm font-semibold text-foreground">
+              {isEn ? "Notes" : "共通備忘"}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {!notesOpen && campNotes.trim()}
+            </span>
+            {notesOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             )}
-          </span>
-          {notesOpen ? (
-            <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+          {!isLocked && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-expanded={settingsOpen}
+              data-testid="schedule-day-settings-toggle"
+              className="flex min-h-12 min-w-0 cursor-pointer items-center gap-2 rounded-[28px] px-4 py-2.5 text-left transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
+            >
+              <Settings2 className="h-4 w-4 shrink-0 text-tonal-primary" aria-hidden="true" />
+              <span className="shrink-0 text-sm font-semibold text-foreground">
+                {isEn ? "Day setup" : "當天設定"}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
+                {[day.date?.slice(5).replace("-", "/"), day.venue].filter(Boolean).join(" · ")}
+              </span>
+              {settingsOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+            </button>
           )}
-        </button>
+        </div>
 
         {notesOpen && (
-          <div className="border-t border-foreground/[0.06] px-5 pb-4 pt-3">
+          <div className="px-4 pb-4 pt-1">
             {isLocked ? (
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg-secondary">
+              <div className="whitespace-pre-wrap text-sm leading-relaxed text-fg-secondary">
                 {campNotes.trim() || (isEn ? "No camp-wide notes yet." : "尚無營期共通備忘。")}
-              </p>
+              </div>
             ) : (
               <textarea
                 rows={3}
@@ -390,22 +498,20 @@ export function ScheduleAdminEditor({
             )}
           </div>
         )}
-      </TonalCard>
 
-      {/* Day Metadata Bar (unlocked admin only) */}
-      {!isLocked && (
-        <TonalCard className="p-4">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+        {!isLocked && settingsOpen && (
+          <div className="px-4 pb-4 pt-1">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
             <input
               type="text"
               data-testid="schedule-day-label-input"
               value={day.label}
               onChange={(e) =>
-                onUpdateDay(day.id, (cur) => ({ ...cur, label: e.target.value }))
+                onUpdateDay(day.id, (cur) => ({ ...cur, label: e.target.value }), "day:label")
               }
               placeholder={isEn ? "Day label" : "日期標題"}
               aria-label={isEn ? "Day label" : "日期標題"}
-              className="h-10 rounded-xl bg-surface-container px-3 text-base font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm lg:col-span-2"
+              className="h-11 rounded-xl bg-surface-container px-3 text-base font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm col-span-2"
             />
             <select
               value={day.phase}
@@ -416,7 +522,7 @@ export function ScheduleAdminEditor({
                   phase: e.target.value as SchedulePhase,
                 }))
               }
-              className="h-10 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
+              className="h-11 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
             >
               {SCHEDULE_PHASE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -434,7 +540,7 @@ export function ScheduleAdminEditor({
                   date: e.target.value || undefined,
                 }))
               }
-              className="h-10 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
+              className="h-11 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
             />
             <select
               value={day.campDayKey ?? ""}
@@ -445,7 +551,7 @@ export function ScheduleAdminEditor({
                   campDayKey: e.target.value || undefined,
                 }))
               }
-              className="h-10 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
+              className="h-11 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
             >
               <option value="">{isEn ? "No Day key" : "不對應 Day"}</option>
               {CAMP_DAYS.map((key) => (
@@ -454,19 +560,20 @@ export function ScheduleAdminEditor({
                 </option>
               ))}
             </select>
-            <div className="flex items-center gap-1.5">
+            <div className="col-span-2 flex items-center gap-1.5 sm:col-span-1">
               <input
                 type="text"
                 value={day.venue ?? ""}
                 onChange={(e) =>
-                  onUpdateDay(day.id, (cur) => ({
-                    ...cur,
-                    venue: e.target.value || undefined,
-                  }))
+                  onUpdateDay(
+                    day.id,
+                    (cur) => ({ ...cur, venue: e.target.value || undefined }),
+                    "day:venue",
+                  )
                 }
                 placeholder={isEn ? "Venue" : "主場地"}
                 aria-label={isEn ? "Venue" : "主場地"}
-                className="h-10 min-w-0 flex-1 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
+                className="h-11 min-w-0 flex-1 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
               />
               {allDays.length > 1 && (
                 <button
@@ -474,18 +581,19 @@ export function ScheduleAdminEditor({
                   onClick={() => setConfirmDeleteDay(true)}
                   aria-label={isEn ? "Delete day" : "刪除這一天"}
                   title={isEn ? "Delete day" : "刪除這一天"}
-                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-rose-600 transition-colors hover:bg-rose-500/10 dark:text-rose-400"
+                  className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-rose-600 transition-colors hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:w-10 dark:text-rose-400"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
-        </TonalCard>
-      )}
+          </div>
+        )}
+      </TonalCard>
 
       {/* Conflict Summary Banner */}
-      {conflicts.length > 0 && (
+      {clashCount > 0 && (
         <div
           data-testid="schedule-conflict-summary"
           className="flex flex-wrap items-center gap-2 rounded-2xl bg-tonal-alert-soft px-4 py-2.5 text-xs font-medium text-tonal-on-alert-soft"
@@ -493,8 +601,8 @@ export function ScheduleAdminEditor({
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             {isEn
-              ? `${conflicts.length} time warning(s) detected in this day.`
-              : `這一天有 ${conflicts.length} 筆時間衝突／空檔提醒。`}
+              ? `${clashCount} time conflict(s) on this day.`
+              : `這一天有 ${clashCount} 筆時間衝突。`}
           </span>
         </div>
       )}
@@ -503,18 +611,17 @@ export function ScheduleAdminEditor({
       <TonalCard className="hidden overflow-hidden md:block">
         <div className="overflow-x-auto">
           <DragDropContext onDragEnd={handleDragEnd}>
-            <table className="w-full min-w-[920px] border-collapse text-left text-sm">
+            <table className="w-full table-fixed border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-foreground/[0.08] bg-surface-container-high/65 text-xs font-semibold text-fg-secondary">
-                  {!isLocked && <th className="w-9 px-2 py-3" aria-label="排序" />}
-                  <th className="w-[152px] px-3 py-3">{isEn ? "Time" : "時間"}</th>
-                  <th className="w-[116px] px-2 py-3">{isEn ? "Dur." : "時長"}</th>
-                  <th className="min-w-[200px] px-3 py-3">{isEn ? "Item" : "項目"}</th>
-                  <th className="w-[128px] px-2 py-3">{isEn ? "Location" : "地點"}</th>
-                  <th className="w-[116px] px-2 py-3">{isEn ? "Assignee" : "負責人"}</th>
-                  <th className="min-w-[140px] px-2 py-3">{isEn ? "Remarks" : "備註"}</th>
-                  <th className="w-[136px] px-2 py-3">{isEn ? "Stations" : "闖關連結"}</th>
-                  {!isLocked && <th className="w-[84px] px-2 py-3 text-right">{isEn ? "Act." : "操作"}</th>}
+                <tr className="bg-surface-container-high text-xs font-semibold text-fg-secondary">
+                  {!isLocked && <th className="w-9 py-2.5" aria-label={isEn ? "Order" : "排序"} />}
+                  <th className={cn(COL.time, "px-3 py-2.5")}>{isEn ? "Time" : "時間"}</th>
+                  <th className={cn(COL.duration, "px-2 py-2.5")}>{isEn ? "Min" : "分鐘"}</th>
+                  <th className="px-3 py-2.5">{isEn ? "Item" : "項目"}</th>
+                  <th className={cn(COL.person, "px-3 py-2.5")}>{isEn ? "Assignee" : "負責人"}</th>
+                  <th className={cn(COL.person, "px-3 py-2.5")}>{isEn ? "Location" : "地點"}</th>
+                  <th className={cn(COL.remarks, "px-3 py-2.5")}>{isEn ? "Remarks" : "備註"}</th>
+                  {!isLocked && <th className={COL.actions} aria-label={isEn ? "Actions" : "操作"} />}
                 </tr>
               </thead>
 
@@ -531,7 +638,9 @@ export function ScheduleAdminEditor({
                       const matchedTable = isRotation
                         ? matchRotationTable(slot, day, tables)
                         : null;
-                      const slotConflicts = conflictsBySlot.get(slot.id) ?? [];
+                      const slotConflicts = (conflictsBySlot.get(slot.id) ?? []).filter(
+                        (conflict) => !isLocked || conflict.kind !== "gap",
+                      );
                       const colorMeta =
                         SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
                       const hasSubs = (slot.subItems?.length ?? 0) > 0;
@@ -551,7 +660,7 @@ export function ScheduleAdminEditor({
                                 data-testid={`schedule-row-${slot.id}`}
                                 className={cn(
                                   "group transition-colors duration-150",
-                                  snapshot.isDragging && "bg-surface-container shadow-xl",
+                                  snapshot.isDragging && "table table-fixed bg-surface-container shadow-xl",
                                   isActive
                                     ? "bg-tonal-primary-soft/55"
                                     : slotConflicts.some((c) => c.kind === "pinned_collision")
@@ -561,25 +670,34 @@ export function ScheduleAdminEditor({
                                 )}
                               >
                                 {!isLocked && (
-                                  <td className="px-2 py-2 align-middle">
+                                  <td className="w-9 py-1.5 pl-1.5 align-middle">
                                     <button
                                       type="button"
                                       {...dragProvided.dragHandleProps}
                                       aria-label={isEn ? "Drag to reorder" : "拖曳調整順序"}
-                                      className="flex h-8 w-7 cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-container-high hover:text-foreground active:cursor-grabbing"
+                                      className="flex h-11 w-7 cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing lg:h-8"
                                     >
                                       <GripVertical className="h-4 w-4" aria-hidden="true" />
                                     </button>
                                   </td>
                                 )}
 
-                                {/* Time */}
-                                <td className="px-3 py-2 align-middle">
+                                {/* 時間：開始與結束都能直接改 */}
+                                <td className={cn(COL.time, "px-1 py-1.5 align-middle")}>
                                   {isLocked ? (
-                                    <div className="space-y-0.5">
-                                      <span className="block font-semibold tabular-nums text-foreground">
-                                        {formatSlotTimeRange(slot)}
-                                      </span>
+                                    <div className="space-y-0.5 px-2">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-semibold tabular-nums text-foreground">
+                                          {formatSlotTimeRange(slot)}
+                                        </span>
+                                        {slot.isPinned && (
+                                          <Anchor
+                                            role="img"
+                                            className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300"
+                                            aria-label={isEn ? "Pinned" : "固定"}
+                                          />
+                                        )}
+                                      </div>
                                       {isActive && (
                                         <span className="inline-flex rounded-full bg-tonal-primary px-2 py-0.5 text-xs font-semibold text-tonal-on-primary">
                                           {isEn ? "Now" : "進行中"}
@@ -587,34 +705,67 @@ export function ScheduleAdminEditor({
                                       )}
                                     </div>
                                   ) : (
-                                    <div className="flex items-center gap-1">
-                                      <InlineTimeInput
-                                        valueMinutes={slot.startMinutes}
-                                        ariaLabel={isEn ? "Start time" : "開始時間"}
-                                        onCommit={(parsed) => {
-                                          commitSlotUpdate(
-                                            slot.id,
-                                            (cur) => ({
-                                              ...cur,
-                                              startMinutes: parsed.startMinutes,
-                                              ...(parsed.durationMinutes !== null
-                                                ? { durationMinutes: parsed.durationMinutes }
-                                                : {}),
-                                            }),
-                                            index,
-                                          );
+                                    <div className="flex items-center">
+                                      <TimeCell
+                                        minutes={slot.startMinutes}
+                                        label={isEn ? "Start time" : "開始時間"}
+                                        invalidHint={timeHint}
+                                        position={{
+                                          row: index,
+                                          column: "time",
+                                          onPasteTable: handlePasteTable,
+                                        }}
+                                        onCommit={(value) => {
+                                          if (!value) return;
+                                          commitSlotUpdate(slot.id, (cur) => ({
+                                            ...cur,
+                                            startMinutes: keepAcrossMidnight(
+                                              value.startMinutes,
+                                              cur.startMinutes,
+                                            ),
+                                            durationMinutes:
+                                              value.durationMinutes ?? cur.durationMinutes,
+                                          }));
                                         }}
                                       />
-                                      <span className="text-xs tabular-nums text-muted-foreground">
-                                        {slot.durationMinutes !== null
-                                          ? `–${formatMinutes(slot.startMinutes + slot.durationMinutes)}`
-                                          : "–"}
+                                      <span className="text-muted-foreground" aria-hidden="true">
+                                        –
                                       </span>
+                                      <TimeCell
+                                        minutes={
+                                          slot.durationMinutes === null
+                                            ? null
+                                            : slot.startMinutes + slot.durationMinutes
+                                        }
+                                        label={isEn ? "End time" : "結束時間"}
+                                        emptyText={isEn ? "Open" : "不限"}
+                                        allowEmpty
+                                        allowEndOfDay
+                                        invalidHint={timeHint}
+                                        position={{
+                                          row: index,
+                                          column: "time",
+                                          onPasteTable: handlePasteTable,
+                                        }}
+                                        className="font-medium text-fg-secondary"
+                                        onCommit={(value) =>
+                                          commitSlotUpdate(slot.id, (cur) => ({
+                                            ...cur,
+                                            durationMinutes: value
+                                              ? durationUntil(cur.startMinutes, value.startMinutes)
+                                              : null,
+                                          }))
+                                        }
+                                      />
                                       <button
                                         type="button"
                                         aria-pressed={Boolean(slot.isPinned)}
                                         aria-label={isEn ? "Pin anchor" : "固定錨點"}
-                                        title={isEn ? "Pin anchor" : "固定時間錨點"}
+                                        title={
+                                          isEn
+                                            ? "Pin: earlier changes won't move this"
+                                            : "固定時間：前面延後也不會推到它"
+                                        }
                                         onClick={() =>
                                           commitSlotUpdate(slot.id, (cur) => ({
                                             ...cur,
@@ -622,10 +773,10 @@ export function ScheduleAdminEditor({
                                           }))
                                         }
                                         className={cn(
-                                          "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors",
+                                          "ml-0.5 flex h-11 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary lg:h-9",
                                           slot.isPinned
                                             ? "bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                                            : "text-muted-foreground/60 hover:bg-surface-container-high hover:text-foreground",
+                                            : "text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
                                         )}
                                       >
                                         <Anchor className="h-3.5 w-3.5" aria-hidden="true" />
@@ -634,71 +785,83 @@ export function ScheduleAdminEditor({
                                   )}
                                 </td>
 
-                                {/* Duration */}
-                                <td className="px-2 py-2 align-middle">
+                                {/* 分鐘 */}
+                                <td className={cn(COL.duration, "px-1 py-1.5 align-middle")}>
                                   {isLocked ? (
-                                    <div className="flex items-center gap-1 tabular-nums text-xs text-fg-secondary">
+                                    <div className="flex items-center gap-1 px-1 text-xs tabular-nums text-fg-secondary">
                                       <span>
                                         {slot.durationMinutes !== null
-                                          ? `${slot.durationMinutes} 分`
-                                          : "不限"}
+                                          ? isEn
+                                            ? `${slot.durationMinutes} min`
+                                            : `${slot.durationMinutes} 分`
+                                          : isEn
+                                            ? "Open"
+                                            : "不限"}
                                       </span>
                                       {slot.isFlexible && (
                                         <Waves
+                                          role="img"
                                           className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400"
-                                          aria-label="彈性"
+                                          aria-label={isEn ? "Flexible" : "彈性"}
                                         />
                                       )}
                                     </div>
                                   ) : (
-                                    <div className="flex items-center gap-0.5">
-                                      <button
-                                        type="button"
-                                        aria-label={isEn ? "Minus 5 min" : "減 5 分"}
-                                        onClick={() =>
-                                          commitSlotUpdate(
-                                            slot.id,
-                                            (cur) => ({
-                                              ...cur,
-                                              durationMinutes: Math.max(
-                                                5,
-                                                (cur.durationMinutes ?? 10) - 5,
-                                              ),
-                                            }),
-                                            index,
-                                          )
-                                        }
-                                        className="flex h-7 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-container-high hover:text-foreground"
-                                      >
-                                        <Minus className="h-3 w-3" aria-hidden="true" />
-                                      </button>
-                                      <span className="min-w-[32px] text-center text-xs font-medium tabular-nums text-foreground">
-                                        {slot.durationMinutes !== null
-                                          ? `${slot.durationMinutes}′`
-                                          : "∞"}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        aria-label={isEn ? "Plus 5 min" : "加 5 分"}
-                                        onClick={() =>
-                                          commitSlotUpdate(
-                                            slot.id,
-                                            (cur) => ({
-                                              ...cur,
-                                              durationMinutes: (cur.durationMinutes ?? 10) + 5,
-                                            }),
-                                            index,
-                                          )
-                                        }
-                                        className="flex h-7 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-container-high hover:text-foreground"
-                                      >
-                                        <Plus className="h-3 w-3" aria-hidden="true" />
-                                      </button>
+                                    <div className="flex items-center">
+                                      {([-5, 5] as const).map((delta) => (
+                                        <Fragment key={delta}>
+                                          {delta > 0 && (
+                                            <DurationCell
+                                              minutes={slot.durationMinutes}
+                                              label={isEn ? "Minutes" : "時長（分鐘）"}
+                                              position={{
+                                                row: index,
+                                                column: "duration",
+                                                onPasteTable: handlePasteTable,
+                                              }}
+                                              onCommit={(durationMinutes) =>
+                                                commitSlotUpdate(slot.id, (cur) => ({
+                                                  ...cur,
+                                                  durationMinutes,
+                                                }))
+                                              }
+                                            />
+                                          )}
+                                          <button
+                                            type="button"
+                                            aria-label={
+                                              delta < 0
+                                                ? isEn ? "Minus 5 min" : "減 5 分"
+                                                : isEn ? "Plus 5 min" : "加 5 分"
+                                            }
+                                            onClick={() =>
+                                              commitSlotUpdate(slot.id, (cur) => ({
+                                                ...cur,
+                                                durationMinutes: Math.max(
+                                                  5,
+                                                  (cur.durationMinutes ?? 10) + delta,
+                                                ),
+                                              }))
+                                            }
+                                            className="flex h-9 w-6 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                                          >
+                                            {delta < 0 ? (
+                                              <Minus className="h-3 w-3" aria-hidden="true" />
+                                            ) : (
+                                              <Plus className="h-3 w-3" aria-hidden="true" />
+                                            )}
+                                          </button>
+                                        </Fragment>
+                                      ))}
                                       <button
                                         type="button"
                                         aria-pressed={Boolean(slot.isFlexible)}
                                         aria-label={isEn ? "Flexible" : "彈性緩衝"}
-                                        title={isEn ? "Flexible buffer" : "彈性緩衝時段"}
+                                        title={
+                                          isEn
+                                            ? "Flexible: shorten this first when running late"
+                                            : "彈性時段：時間不夠時優先縮短它"
+                                        }
                                         onClick={() =>
                                           commitSlotUpdate(slot.id, (cur) => ({
                                             ...cur,
@@ -706,196 +869,217 @@ export function ScheduleAdminEditor({
                                           }))
                                         }
                                         className={cn(
-                                          "flex h-7 w-6 cursor-pointer items-center justify-center rounded-md transition-colors",
+                                          "flex h-9 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                                           slot.isFlexible
                                             ? "bg-sky-500/20 text-sky-700 dark:text-sky-300"
-                                            : "text-muted-foreground/50 hover:bg-surface-container-high hover:text-foreground",
+                                            : "text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
                                         )}
                                       >
-                                        <Waves className="h-3 w-3" aria-hidden="true" />
+                                        <Waves className="h-3.5 w-3.5" aria-hidden="true" />
                                       </button>
                                     </div>
                                   )}
                                 </td>
 
-                                {/* Title + Color + Conflict */}
-                                <td className="px-3 py-2 align-middle">
-                                  <div className="space-y-1">
-                                    <div className="flex items-center gap-1.5">
-                                      {!isLocked ? (
-                                        <select
-                                          aria-label={isEn ? "Color tag" : "分類色標"}
-                                          value={slot.color}
-                                          onChange={(e) =>
-                                            commitSlotUpdate(slot.id, (cur) => ({
-                                              ...cur,
-                                              color: e.target.value as ScheduleHighlightColor,
-                                            }))
-                                          }
-                                          className="h-7 rounded-lg bg-transparent px-1 text-xs text-muted-foreground hover:bg-surface-container-high focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-                                        >
-                                          {SCHEDULE_COLOR_OPTIONS.map((opt) => (
-                                            <option key={opt.value} value={opt.value}>
-                                              {isEn ? opt.labelEn : opt.labelZh}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      ) : slot.color !== "none" ? (
-                                        <span
-                                          className={cn(
-                                            "inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                                            colorMeta.pillClass,
-                                          )}
-                                        >
-                                          {isEn ? colorMeta.labelEn : colorMeta.labelZh}
-                                        </span>
-                                      ) : null}
-
-                                      {isLocked ? (
-                                        <span className="font-medium text-foreground">
-                                          {slot.title || (isEn ? "Untitled" : "未命名時段")}
-                                        </span>
-                                      ) : (
-                                        <input
-                                          type="text"
-                                          data-schedule-title-row={index}
-                                          value={slot.title}
-                                          onChange={(e) =>
-                                            commitSlotUpdate(slot.id, (cur) => ({
-                                              ...cur,
-                                              title: e.target.value,
-                                            }))
-                                          }
-                                          onKeyDown={(e) => handleCellEnter(e, index)}
-                                          placeholder={isEn ? "Title..." : "輸入項目名稱…"}
-                                          className="h-8 min-w-0 flex-1 rounded-lg bg-transparent px-2 text-sm font-medium text-foreground placeholder:text-muted-foreground/60 hover:bg-surface-container/70 focus:bg-background focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-                                        />
-                                      )}
-
-                                      {hasSubs && (
-                                        <button
-                                          type="button"
-                                          onClick={() => toggleSubExpand(slot.id)}
-                                          className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-surface-container-high px-2 text-xs tabular-nums text-fg-secondary hover:bg-surface-container-hover"
-                                        >
-                                          <span>{slot.subItems!.length}</span>
-                                          {isExpanded ? (
-                                            <ChevronUp className="h-3 w-3" aria-hidden="true" />
-                                          ) : (
-                                            <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                                          )}
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    {slotConflicts.map((conflict, cIdx) => (
-                                      <p
-                                        key={`${conflict.slotId}-${cIdx}`}
-                                        className="flex items-center gap-1 text-xs text-tonal-on-alert-soft dark:text-rose-300"
+                                {/* 項目、闖關連結與時間提示 */}
+                                <td className="px-1 py-1.5 align-middle">
+                                  <div className="flex items-center gap-1">
+                                    {!isLocked ? (
+                                      <ColorPicker
+                                        color={slot.color}
+                                        isEn={isEn}
+                                        onChange={(color) =>
+                                          commitSlotUpdate(slot.id, (cur) => ({ ...cur, color }))
+                                        }
+                                      />
+                                    ) : slot.color !== "none" ? (
+                                      <span
+                                        className={cn(
+                                          "ml-2 inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                                          colorMeta.pillClass,
+                                        )}
                                       >
-                                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                        <span>{describeConflict(conflict, isEn)}</span>
-                                      </p>
-                                    ))}
+                                        {isEn ? colorMeta.labelEn : colorMeta.labelZh}
+                                      </span>
+                                    ) : null}
+
+                                    {isLocked ? (
+                                      <span className="min-w-0 break-words px-2 font-medium text-foreground">
+                                        {slot.title || (isEn ? "Untitled" : "未命名時段")}
+                                      </span>
+                                    ) : (
+                                      <TextCell
+                                        row={index}
+                                        column="title"
+                                        value={slot.title}
+                                        label={isEn ? "Title" : "項目名稱"}
+                                        placeholder={isEn ? "Title" : "輸入項目名稱"}
+                                        className="min-w-0 flex-1 font-medium"
+                                        onChange={(value) =>
+                                          commitSlotUpdate(
+                                            slot.id,
+                                            (cur) => ({ ...cur, title: value }),
+                                            "title",
+                                          )
+                                        }
+                                        onEnter={() => handleCellEnter(index, "title")}
+                                        onPasteTable={handlePasteTable}
+                                      />
+                                    )}
+
+                                    {hasSubs && (
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleSubExpand(slot.id)}
+                                        aria-expanded={isExpanded}
+                                        aria-label={isEn ? "Sub-items" : "細項"}
+                                        className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-surface-container-high px-2 text-xs tabular-nums text-fg-secondary hover:bg-surface-container-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary lg:h-7"
+                                      >
+                                        <span>{slot.subItems!.length}</span>
+                                        {isExpanded ? (
+                                          <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                                        ) : (
+                                          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    )}
                                   </div>
-                                </td>
 
-                                {/* Location */}
-                                <td className="px-2 py-2 align-middle">
-                                  {isLocked ? (
-                                    <span className="text-xs text-fg-secondary">{slot.location}</span>
-                                  ) : (
-                                    <input
-                                      type="text"
-                                      value={slot.location}
-                                      onChange={(e) =>
-                                        commitSlotUpdate(slot.id, (cur) => ({
-                                          ...cur,
-                                          location: e.target.value,
-                                        }))
-                                      }
-                                      placeholder="—"
-                                      className="h-8 w-full rounded-lg bg-transparent px-2 text-xs text-foreground placeholder:text-muted-foreground/40 hover:bg-surface-container/70 focus:bg-background focus:outline-none focus:ring-2 focus:ring-tonal-primary"
-                                    />
+                                  {(isRotation || slotConflicts.length > 0) && (
+                                    <div className="flex flex-col items-start gap-0.5 px-2">
+                                      {matchedTable ? (
+                                        <Link
+                                          href="/admin?tab=tables"
+                                          data-testid={`schedule-linked-badge-${slot.id}`}
+                                          className="inline-flex min-h-7 max-w-full items-center gap-1 rounded-full bg-tonal-ok-soft px-2.5 text-xs font-semibold text-tonal-on-ok-soft hover:opacity-90"
+                                          title={`已連結：${matchedTable.title}`}
+                                        >
+                                          <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                          <span className="truncate">{matchedTable.title}</span>
+                                        </Link>
+                                      ) : isRotation ? (
+                                        <Link
+                                          href={`/admin?tab=tables&openWizard=1&slotId=${encodeURIComponent(slot.id)}&dayId=${encodeURIComponent(day.id)}`}
+                                          data-testid={`schedule-wizard-link-${slot.id}`}
+                                          className="inline-flex min-h-7 items-center gap-1 whitespace-nowrap rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft hover:opacity-90"
+                                        >
+                                          <span>{isEn ? "Schedule" : "一鍵排關"}</span>
+                                          <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                        </Link>
+                                      ) : null}
+                                      {slotConflicts.map((conflict) => (
+                                        <ConflictNote
+                                          key={conflict.kind}
+                                          conflict={conflict}
+                                          isEn={isEn}
+                                          onAlign={
+                                            isLocked || slot.isPinned
+                                              ? undefined
+                                              : () => handleAlign(slot.id)
+                                          }
+                                        />
+                                      ))}
+                                    </div>
                                   )}
                                 </td>
 
-                                {/* Assignee */}
-                                <td className="px-2 py-2 align-middle">
+                                <td className={cn(COL.person, "px-1 py-1.5 align-middle")}>
                                   {isLocked ? (
-                                    <span className="text-xs text-fg-secondary">{slot.assignee}</span>
+                                    <span className="block whitespace-pre-line px-2 text-xs leading-5 text-fg-secondary">
+                                      {slot.assignee}
+                                    </span>
                                   ) : (
-                                    <input
-                                      type="text"
+                                    <TextCell
+                                      row={index}
+                                      column="assignee"
                                       value={slot.assignee}
-                                      onChange={(e) =>
-                                        commitSlotUpdate(slot.id, (cur) => ({
-                                          ...cur,
-                                          assignee: e.target.value,
-                                        }))
-                                      }
+                                      label={isEn ? "Assignee" : "負責人"}
                                       placeholder="—"
-                                      className="h-8 w-full rounded-lg bg-transparent px-2 text-xs text-foreground placeholder:text-muted-foreground/40 hover:bg-surface-container/70 focus:bg-background focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+                                      onChange={(value) =>
+                                        commitSlotUpdate(
+                                          slot.id,
+                                          (cur) => ({ ...cur, assignee: value }),
+                                          "assignee",
+                                        )
+                                      }
+                                      onEnter={() => handleCellEnter(index, "assignee")}
+                                      onPasteTable={handlePasteTable}
                                     />
                                   )}
                                 </td>
 
-                                {/* Remarks */}
-                                <td className="px-2 py-2 align-middle">
+                                <td className={cn(COL.person, "px-1 py-1.5 align-middle")}>
                                   {isLocked ? (
-                                    <span className="line-clamp-2 text-xs text-fg-secondary">
+                                    <span className="block whitespace-pre-line px-2 text-xs leading-5 text-fg-secondary">
+                                      {slot.location}
+                                    </span>
+                                  ) : (
+                                    <TextCell
+                                      row={index}
+                                      column="location"
+                                      value={slot.location}
+                                      label={isEn ? "Location" : "地點"}
+                                      placeholder="—"
+                                      onChange={(value) =>
+                                        commitSlotUpdate(
+                                          slot.id,
+                                          (cur) => ({ ...cur, location: value }),
+                                          "location",
+                                        )
+                                      }
+                                      onEnter={() => handleCellEnter(index, "location")}
+                                      onPasteTable={handlePasteTable}
+                                    />
+                                  )}
+                                </td>
+
+                                <td className={cn(COL.remarks, "px-1 py-1.5 align-middle")}>
+                                  {isLocked ? (
+                                    <span className="block whitespace-pre-line px-2 text-xs leading-5 text-fg-secondary">
                                       {slot.remarks}
                                     </span>
                                   ) : (
-                                    <input
-                                      type="text"
+                                    <TextCell
+                                      row={index}
+                                      column="remarks"
                                       value={slot.remarks}
-                                      onChange={(e) =>
-                                        commitSlotUpdate(slot.id, (cur) => ({
-                                          ...cur,
-                                          remarks: e.target.value,
-                                        }))
-                                      }
+                                      label={isEn ? "Remarks" : "備註"}
                                       placeholder="—"
-                                      className="h-8 w-full rounded-lg bg-transparent px-2 text-xs text-foreground placeholder:text-muted-foreground/40 hover:bg-surface-container/70 focus:bg-background focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+                                      onChange={(value) =>
+                                        commitSlotUpdate(
+                                          slot.id,
+                                          (cur) => ({ ...cur, remarks: value }),
+                                          "remarks",
+                                        )
+                                      }
+                                      onEnter={() => handleCellEnter(index, "remarks")}
+                                      onPasteTable={handlePasteTable}
                                     />
                                   )}
                                 </td>
 
-                                {/* Rotation link */}
-                                <td className="px-2 py-2 align-middle">
-                                  {matchedTable ? (
-                                    <Link
-                                      href="/admin?tab=tables"
-                                      data-testid={`schedule-linked-badge-${slot.id}`}
-                                      className="inline-flex max-w-[132px] items-center gap-1 rounded-full bg-tonal-ok-soft px-2.5 py-1 text-xs font-semibold text-tonal-on-ok-soft hover:opacity-90"
-                                      title={`已連結：${matchedTable.title}`}
-                                    >
-                                      <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                      <span className="truncate">{matchedTable.title}</span>
-                                    </Link>
-                                  ) : isRotation ? (
-                                    <Link
-                                      href={`/admin?tab=tables&openWizard=1&slotId=${encodeURIComponent(slot.id)}&dayId=${encodeURIComponent(day.id)}`}
-                                      data-testid={`schedule-wizard-link-${slot.id}`}
-                                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-tonal-primary-soft px-2.5 py-1 text-xs font-semibold text-tonal-on-primary-soft hover:opacity-90"
-                                    >
-                                      <span>{isEn ? "Schedule" : "一鍵排關"}</span>
-                                      <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                    </Link>
-                                  ) : null}
-                                </td>
-
-                                {/* Actions */}
                                 {!isLocked && (
-                                  <td className="px-2 py-2 text-right align-middle">
-                                    <div className="inline-flex items-center gap-0.5">
+                                  <td className={cn(COL.actions, "py-1.5 pr-1 text-right align-middle")}>
+                                    <div className="inline-flex items-center">
                                       <button
                                         type="button"
-                                        onClick={() => setEditingSlot(slot)}
+                                        onClick={() => handleInsertSlot(index + 1)}
+                                        data-testid={`schedule-insert-below-${slot.id}`}
+                                        aria-label={isEn ? "Insert below" : "在下方插入"}
+                                        title={isEn ? "Insert below" : "在下方插入"}
+                                        className={ACTION_CLASS}
+                                      >
+                                        <Plus className="h-4 w-4" aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setInsertAt(null);
+                                          setEditingSlot(slot);
+                                        }}
                                         aria-label={isEn ? "Edit details" : "詳細編輯"}
                                         title={isEn ? "Edit details" : "詳細編輯"}
-                                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-container-high hover:text-foreground"
+                                        className={ACTION_CLASS}
                                       >
                                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                                       </button>
@@ -904,7 +1088,10 @@ export function ScheduleAdminEditor({
                                         onClick={() => setDeleteSlotTarget(slot)}
                                         aria-label={isEn ? "Delete slot" : "刪除時段"}
                                         title={isEn ? "Delete slot" : "刪除時段"}
-                                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                                        className={cn(
+                                          ACTION_CLASS,
+                                          "hidden hover:bg-rose-500/10 hover:text-rose-600 lg:flex dark:hover:text-rose-400",
+                                        )}
                                       >
                                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                       </button>
@@ -918,7 +1105,7 @@ export function ScheduleAdminEditor({
                           {/* Expandable sub-items */}
                           {isExpanded && (
                             <tr className="bg-surface-container/40">
-                              <td colSpan={isLocked ? 7 : 9} className="px-6 py-3">
+                              <td colSpan={(isLocked ? 5 : 7) + (isLg ? 1 : 0)} className="px-6 py-3">
                                 <div className="space-y-2">
                                   {(slot.subItems ?? []).map((sub) => (
                                     <div key={sub.id} className="flex flex-wrap items-center gap-2 text-xs">
@@ -978,7 +1165,7 @@ export function ScheduleAdminEditor({
                                             type="button"
                                             onClick={() => removeSubItem(slot.id, sub.id)}
                                             aria-label="刪除細項"
-                                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                                            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-rose-600 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:text-rose-400"
                                           >
                                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                           </button>
@@ -990,7 +1177,7 @@ export function ScheduleAdminEditor({
                                     <button
                                       type="button"
                                       onClick={() => addSubItem(slot.id)}
-                                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-container-high px-3 text-xs font-semibold text-foreground hover:bg-surface-container-hover"
+                                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-container-high px-3 text-xs font-semibold text-foreground hover:bg-surface-container-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                                     >
                                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                                       <span>{isEn ? "Add sub-item" : "新增 Walk / 細項"}</span>
@@ -1017,7 +1204,7 @@ export function ScheduleAdminEditor({
               variant="tonal"
               size="sm"
               data-testid="schedule-add-slot-btn"
-              onClick={handleAddSlot}
+              onClick={() => handleInsertSlot(day.slots.length)}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>{isEn ? "Add Slot" : "新增時段"}</span>
@@ -1026,113 +1213,196 @@ export function ScheduleAdminEditor({
         )}
       </TonalCard>
 
-      {/* Mobile Card Timeline */}
-      <div className="space-y-2.5 md:hidden" data-testid="schedule-mobile-admin-list">
-        {day.slots.map((slot) => {
-          const isActive = isToday && live?.activeSlot?.id === slot.id;
-          const isRotation = detectRotationSlot(slot);
-          const matchedTable = isRotation ? matchRotationTable(slot, day, tables) : null;
-          const slotConflicts = conflictsBySlot.get(slot.id) ?? [];
-          const colorMeta =
-            SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
+      {/* 手機：點卡片編輯，按住右側把手拖曳換順序 */}
+      <div className="md:hidden" data-testid="schedule-mobile-admin-list">
+        <DragDropContext onDragEnd={handleDragEnd}>
+          <Droppable droppableId={`schedule-mobile-${day.id}`} isDropDisabled={isLocked}>
+            {(provided) => (
+              <div ref={provided.innerRef} {...provided.droppableProps}>
+                {day.slots.map((slot, index) => {
+                  const isActive = isToday && live?.activeSlot?.id === slot.id;
+                  const isRotation = detectRotationSlot(slot);
+                  const matchedTable = isRotation ? matchRotationTable(slot, day, tables) : null;
+                  const slotConflicts = (conflictsBySlot.get(slot.id) ?? []).filter(
+                    (conflict) => !isLocked || conflict.kind !== "gap",
+                  );
+                  const colorMeta =
+                    SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
+                  const openEditor = () => {
+                    setInsertAt(null);
+                    setEditingSlot(slot);
+                  };
 
-          return (
-            <div
-              key={slot.id}
-              role={isLocked ? undefined : "button"}
-              tabIndex={isLocked ? undefined : 0}
-              onClick={() => {
-                if (!isLocked) setEditingSlot(slot);
-              }}
-              onKeyDown={(e) => {
-                if (!isLocked && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  setEditingSlot(slot);
-                }
-              }}
-              className={cn(
-                "rounded-2xl bg-white p-4 ring-1 ring-foreground/[0.05] dark:bg-surface-container dark:ring-white/[0.06]",
-                !isLocked && "cursor-pointer active:scale-[0.99] transition-transform",
-                isActive && "bg-tonal-primary-soft/65 ring-tonal-primary/30",
-                slot.color !== "none" && !isActive && colorMeta.rowAccentClass,
-              )}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold tabular-nums text-foreground">
-                      {formatSlotTimeRange(slot)}
-                    </span>
-                    {slot.isPinned && (
-                      <Anchor className="h-3.5 w-3.5 text-amber-700 dark:text-amber-300" aria-label="固定" />
-                    )}
-                    {slot.isFlexible && (
-                      <Waves className="h-3.5 w-3.5 text-sky-700 dark:text-sky-300" aria-label="彈性" />
-                    )}
-                    {isActive && (
-                      <span className="rounded-full bg-tonal-primary px-2 py-0.5 text-xs font-semibold text-tonal-on-primary">
-                        {isEn ? "Now" : "進行中"}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[15px] font-semibold leading-snug text-foreground">
-                    {slot.title || (isEn ? "Untitled" : "未命名時段")}
-                  </p>
-                  {(slot.location || slot.assignee) && (
-                    <p className="text-xs text-muted-foreground">
-                      {[slot.location, slot.assignee].filter(Boolean).join(" · ")}
-                    </p>
-                  )}
-                  {slot.remarks && (
-                    <p className="text-xs leading-relaxed text-fg-secondary">{slot.remarks}</p>
-                  )}
-                </div>
+                  return (
+                    <Draggable
+                      key={slot.id}
+                      draggableId={`mobile-${slot.id}`}
+                      index={index}
+                      isDragDisabled={isLocked}
+                    >
+                      {(dragProvided, snapshot) => (
+                        <div
+                          ref={dragProvided.innerRef}
+                          {...dragProvided.draggableProps}
+                          data-testid={`schedule-card-${slot.id}`}
+                          className="pb-2"
+                        >
+                          <div
+                            className={cn(
+                              "flex rounded-2xl bg-white dark:bg-surface-container",
+                              isActive && "bg-tonal-primary-soft dark:bg-tonal-primary-soft",
+                              slot.color !== "none" && !isActive && colorMeta.rowAccentClass,
+                              snapshot.isDragging && "shadow-xl",
+                            )}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div
+                                role={isLocked ? undefined : "button"}
+                                tabIndex={isLocked ? undefined : 0}
+                                onClick={isLocked ? undefined : openEditor}
+                                onKeyDown={(e) => {
+                                  if (!isLocked && (e.key === "Enter" || e.key === " ")) {
+                                    e.preventDefault();
+                                    openEditor();
+                                  }
+                                }}
+                                className={cn(
+                                  "space-y-0.5 rounded-2xl px-4 py-3",
+                                  !isLocked &&
+                                    "cursor-pointer active:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                                )}
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-semibold tabular-nums text-foreground">
+                                    {formatSlotTimeRange(slot)}
+                                  </span>
+                                  {slot.isPinned && (
+                                    <Anchor
+                                      role="img"
+                                      className="h-3.5 w-3.5 text-amber-700 dark:text-amber-300"
+                                      aria-label={isEn ? "Pinned" : "固定"}
+                                    />
+                                  )}
+                                  {slot.isFlexible && (
+                                    <Waves
+                                      role="img"
+                                      className="h-3.5 w-3.5 text-sky-700 dark:text-sky-300"
+                                      aria-label={isEn ? "Flexible" : "彈性"}
+                                    />
+                                  )}
+                                  {isActive && (
+                                    <span className="rounded-full bg-tonal-primary px-2 py-0.5 text-xs font-semibold text-tonal-on-primary">
+                                      {isEn ? "Now" : "進行中"}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[15px] font-semibold leading-snug text-foreground">
+                                  {slot.title || (isEn ? "Untitled" : "未命名時段")}
+                                </div>
+                                {(slot.location || slot.assignee) && (
+                                  <div className="text-xs text-muted-foreground">
+                                    {[slot.location, slot.assignee].filter(Boolean).join(" · ")}
+                                  </div>
+                                )}
+                                {slot.remarks && (
+                                  <div className="whitespace-pre-line text-xs leading-relaxed text-fg-secondary">
+                                    {slot.remarks}
+                                  </div>
+                                )}
+                                {(slot.subItems?.length ?? 0) > 0 && (
+                                  <ul className="mt-1.5 space-y-1 rounded-xl bg-surface-container/60 px-2.5 py-1.5 text-xs leading-5 dark:bg-surface-container-high/60">
+                                    {slot.subItems!.map((sub) => (
+                                      <li key={sub.id} className="flex items-start gap-1.5">
+                                        <span
+                                          className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-tonal-primary"
+                                          aria-hidden="true"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <span className="font-medium text-foreground">
+                                            {sub.title}
+                                          </span>
+                                          {(sub.location || sub.assignee) && (
+                                            <span className="ml-1.5 text-muted-foreground">
+                                              {[sub.location, sub.assignee]
+                                                .filter(Boolean)
+                                                .join(" · ")}
+                                            </span>
+                                          )}
+                                          {sub.remarks && (
+                                            <span className="ml-1.5 text-fg-secondary">
+                                              {sub.remarks}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
 
-                {!isLocked && (
-                  <Pencil className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                )}
+                              {(isRotation || slotConflicts.length > 0) && (
+                                <div className="flex flex-col items-start gap-1 px-4 pb-3">
+                                  {matchedTable ? (
+                                    <Link
+                                      href="/admin?tab=tables"
+                                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-tonal-ok-soft px-3 text-xs font-semibold text-tonal-on-ok-soft"
+                                    >
+                                      <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>{matchedTable.title}</span>
+                                    </Link>
+                                  ) : isRotation ? (
+                                    <Link
+                                      href={`/admin?tab=tables&openWizard=1&slotId=${encodeURIComponent(slot.id)}&dayId=${encodeURIComponent(day.id)}`}
+                                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft"
+                                    >
+                                      <span>{isEn ? "Create Rotation Table" : "尚未排關 → 一鍵排關"}</span>
+                                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </Link>
+                                  ) : null}
+                                  {slotConflicts.map((conflict) => (
+                                    <ConflictNote
+                                      key={conflict.kind}
+                                      conflict={conflict}
+                                      isEn={isEn}
+                                      onAlign={
+                                        isLocked || slot.isPinned
+                                          ? undefined
+                                          : () => handleAlign(slot.id)
+                                      }
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            {!isLocked && (
+                              <button
+                                type="button"
+                                {...dragProvided.dragHandleProps}
+                                aria-label={isEn ? "Hold to reorder" : "按住拖曳調整順序"}
+                                className="flex min-h-11 w-11 shrink-0 cursor-grab select-none items-center justify-center rounded-2xl text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing active:bg-surface-container-high"
+                              >
+                                <GripVertical className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </Draggable>
+                  );
+                })}
+                {provided.placeholder}
               </div>
-
-              {(matchedTable || isRotation) && (
-                <div className="mt-2.5" onClick={(e) => e.stopPropagation()}>
-                  {matchedTable ? (
-                    <Link
-                      href="/admin?tab=tables"
-                      className="inline-flex min-h-9 items-center gap-1 rounded-full bg-tonal-ok-soft px-3 text-xs font-semibold text-tonal-on-ok-soft"
-                    >
-                      <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{matchedTable.title}</span>
-                    </Link>
-                  ) : (
-                    <Link
-                      href={`/admin?tab=tables&openWizard=1&slotId=${encodeURIComponent(slot.id)}&dayId=${encodeURIComponent(day.id)}`}
-                      className="inline-flex min-h-9 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft"
-                    >
-                      <span>{isEn ? "Create Rotation Table" : "尚未排關 → 一鍵排關"}</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              )}
-
-              {slotConflicts.map((conflict, idx) => (
-                <p
-                  key={`${conflict.slotId}-m-${idx}`}
-                  className="mt-2 flex items-center gap-1 text-xs text-tonal-on-alert-soft dark:text-rose-300"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{describeConflict(conflict, isEn)}</span>
-                </p>
-              ))}
-            </div>
-          );
-        })}
+            )}
+          </Droppable>
+        </DragDropContext>
 
         {!isLocked && (
           <TonalPillButton
             variant="tonal"
             size="md"
-            onClick={handleAddSlot}
+            data-testid="schedule-mobile-add-slot"
+            onClick={() => openInsertSheet(day.slots.length)}
             className="min-h-11 w-full"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -1145,7 +1415,10 @@ export function ScheduleAdminEditor({
       <ScheduleSlotSheet
         open={Boolean(editingSlot)}
         onOpenChange={(open) => {
-          if (!open) setEditingSlot(null);
+          if (!open) {
+            setEditingSlot(null);
+            setInsertAt(null);
+          }
         }}
         slot={editingSlot}
         day={day}
@@ -1156,9 +1429,12 @@ export function ScheduleAdminEditor({
             : null
         }
         isEn={isEn}
-        onSave={(updated) => {
-          const idx = day.slots.findIndex((s) => s.id === updated.id);
-          commitSlotUpdate(updated.id, () => updated, idx >= 0 ? idx : undefined);
+        isNew={insertAt !== null}
+        onSave={handleSaveSlot}
+        onInsertAfter={(slot) => {
+          const nextSlots = applySlotEdit(day.slots, slot);
+          const idx = nextSlots.findIndex((item) => item.id === slot.id);
+          openInsertSheet(idx >= 0 ? idx + 1 : nextSlots.length, nextSlots);
         }}
         onDuplicate={handleDuplicateSlot}
         onRequestDelete={(slot) => setDeleteSlotTarget(slot)}

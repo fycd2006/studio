@@ -20,12 +20,15 @@ import type { CampSchedule, ScheduleDay } from "@/types/schedule";
 const COLLECTION_NAME = "campSchedules";
 const AUTO_SAVE_DEBOUNCE_MS = 500;
 const MAX_HISTORY_SNAPSHOTS = 40;
+const HISTORY_MERGE_MS = 4000;
 
 export type ScheduleSaveStatus = "idle" | "saving" | "saved" | "error";
 
 export interface ScheduleSaveOptions {
   immediate?: boolean;
   skipHistory?: boolean;
+  /** 同一格連續打字共用一個 key，整段合成一步復原 */
+  historyKey?: string;
 }
 
 export function createEmptySchedule(campId: string, ownerId: string): CampSchedule {
@@ -134,6 +137,7 @@ export function useSchedule(campId: string | null | undefined) {
   const hasDirtyLocalRef = useRef(false);
   const pastRef = useRef<CampSchedule[]>([]);
   const futureRef = useRef<CampSchedule[]>([]);
+  const lastEditRef = useRef<{ key: string; at: number } | null>(null);
 
   // Flush pending edit for previous camp and reset local state when camp changes.
   useEffect(() => {
@@ -166,6 +170,7 @@ export function useSchedule(campId: string | null | undefined) {
     draftRef.current = null;
     pastRef.current = [];
     futureRef.current = [];
+    lastEditRef.current = null;
     setDraft(null);
     setSaveStatus("idle");
     setSaveError(null);
@@ -312,9 +317,17 @@ export function useSchedule(campId: string | null | undefined) {
       const campKey = normalizedCampId || next.campId;
       if (!campKey) return false;
 
-      if (!options?.skipHistory && draftRef.current) {
+      const now = Date.now();
+      const lastEdit = lastEditRef.current;
+      const continuesLastEdit = Boolean(
+        options?.historyKey &&
+          lastEdit?.key === options.historyKey &&
+          now - lastEdit.at < HISTORY_MERGE_MS,
+      );
+      if (!options?.skipHistory && !continuesLastEdit && draftRef.current) {
         pushHistory(draftRef.current);
       }
+      lastEditRef.current = options?.historyKey ? { key: options.historyKey, at: now } : null;
 
       const revision = ++localRevisionRef.current;
       const stamped: CampSchedule = {
