@@ -14,6 +14,10 @@ export interface ScheduleImportWarning {
   message: string;
 }
 
+export interface ScheduleImportOptions {
+  referenceDate?: string;
+}
+
 export interface ScheduleImportResult {
   days: ScheduleDay[];
   campNotes: string;
@@ -312,11 +316,59 @@ function extractDateFromLabel(text: string): string | undefined {
   return undefined;
 }
 
-function detectDayBanner(rawText: string): DetectedDayBanner | null {
+const MS_PER_DAY_UTC = 86_400_000;
+
+function inferDateFromLabel(text: string, referenceDate?: string): string | undefined {
+  const explicit = extractDateFromLabel(text);
+  if (explicit) return explicit;
+  if (!referenceDate) return undefined;
+
+  const refMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(referenceDate.trim());
+  if (!refMatch) return undefined;
+
+  const refYear = Number(refMatch[1]);
+  const refMonth = Number(refMatch[2]);
+  const refDay = Number(refMatch[3]);
+  const refUtc = Date.UTC(refYear, refMonth - 1, refDay);
+
+  const mdMatch = /(?:^|\s|[^\d])(\d{1,2})\/(\d{1,2})(?!\d)/.exec(text);
+  if (!mdMatch) return undefined;
+
+  const month = Number(mdMatch[1]);
+  const day = Number(mdMatch[2]);
+  if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > 31) {
+    return undefined;
+  }
+
+  let bestDate: string | undefined;
+  let bestDiff = Infinity;
+  for (const year of [refYear - 1, refYear, refYear + 1]) {
+    const candidate = new Date(Date.UTC(year, month - 1, day));
+    if (
+      candidate.getUTCFullYear() !== year ||
+      candidate.getUTCMonth() !== month - 1 ||
+      candidate.getUTCDate() !== day
+    ) {
+      continue;
+    }
+    const diff = Math.abs(candidate.getTime() - refUtc) / MS_PER_DAY_UTC;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestDate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  return bestDate;
+}
+
+function detectDayBanner(
+  rawText: string,
+  options?: ScheduleImportOptions,
+  sectionPhase?: SchedulePhase | null
+): DetectedDayBanner | null {
   const text = rawText.replace(/\s+/g, " ").trim();
   if (!text || text.length > 80) return null;
 
-  const date = extractDateFromLabel(text);
+  const date = inferDateFromLabel(text, options?.referenceDate);
 
   if (/(?:集訓|行前訓)/.test(text)) {
     return { phase: "training", date, label: text };
@@ -331,8 +383,11 @@ function detectDayBanner(rawText: string): DetectedDayBanner | null {
     return { phase: "camp", campDayKey: `Day ${num}`, date, label: text };
   }
 
-  const enDay = /\bDay\s*([1-5])\b/i.exec(text);
+  const enDay = /\bDay\s*0?([1-5])\b/i.exec(text);
   if (enDay?.[1]) {
+    if (sectionPhase === "training") {
+      return { phase: "training", date, label: text };
+    }
     return { phase: "camp", campDayKey: `Day ${enDay[1]}`, date, label: text };
   }
 
@@ -348,24 +403,29 @@ function isDivisionOfLaborHeader(cells: string[]): boolean {
 type ColumnRole = "time" | "title" | "assignee" | "location" | "remarks";
 
 function detectColumnRoles(cells: string[]): ColumnRole[] | null {
-  const mapped: Array<ColumnRole | null> = cells.map((raw) => {
-    const c = raw.replace(/\s+/g, "").toLowerCase();
+  const cleanedCells = cells.map((raw) => raw.replace(/\s+/g, "").replace(/[:：]+$/, ""));
+  if (cells.some((raw) => parseTimeRangeInline(raw) !== null)) return null;
+  if (cleanedCells.some((c) => c.length > 16)) return null;
+
+  const mapped: Array<ColumnRole | null> = cleanedCells.map((c) => {
     if (!c) return null;
-    if (/^(時間|時段|time)$/.test(c) || c.includes("時間")) return "time";
-    if (/^(內容|活動|活動內容|流程|項目|名稱|title|activity|program)$/.test(c)) return "title";
-    if (/(負責人|負責|講員|主持|工作人員|owner|assignee|lead)/.test(c)) return "assignee";
-    if (/(地點|場地|教室|位置|location|venue|room)/.test(c)) return "location";
-    if (/(備註|說明|注意事項|note|notes|remark|remarks)/.test(c)) return "remarks";
+    if (/^(時間|時段|起訖時間|活動時間|time)$/i.test(c)) return "time";
+    if (/^(內容|活動|活動內容|流程|流程內容|項目|名稱|項目名稱|title|activity|program)$/i.test(c)) return "title";
+    if (/^(負責人|負責|負責人員|講員|主持|主持人|工作人員|主責|owner|assignee|lead)$/i.test(c)) return "assignee";
+    if (/^(地點|場地|教室|位置|活動地點|location|venue|room)$/i.test(c)) return "location";
+    if (/^(備註|說明|注意事項|備忘|note|notes|remark|remarks)$/i.test(c)) return "remarks";
     return null;
   });
 
   const nonNullCount = mapped.filter(Boolean).length;
-  const hasTime = mapped.includes("time");
+  const timeCount = mapped.filter((r) => r === "time").length;
   const hasTitle = mapped.includes("title");
-  if (!hasTime || (!hasTitle && nonNullCount < 2)) return null;
+  if (timeCount !== 1 || (!hasTitle && nonNullCount < 2)) return null;
 
+  const used = new Set<ColumnRole>(mapped.filter((r): r is ColumnRole => r !== null));
   const fallbackOrder: ColumnRole[] = ["time", "title", "assignee", "location", "remarks"];
-  return mapped.map((role, idx) => role ?? fallbackOrder[idx] ?? "remarks");
+  const remaining = fallbackOrder.filter((role) => !used.has(role));
+  return mapped.map((role) => role ?? remaining.shift() ?? "remarks");
 }
 
 function defaultColumnRoles(colCount: number): ColumnRole[] {
@@ -538,6 +598,26 @@ function findChildren(node: XmlNode, tag: string): XmlNode[] {
   return node.children.filter((child) => child.tag === tag);
 }
 
+const DOCX_WRAPPER_TAGS = new Set([
+  "w:sdt",
+  "w:sdtContent",
+  "w:ins",
+  "w:customXml",
+  "w:smartTag",
+]);
+
+function collectDocxBodyBlocks(node: XmlNode): XmlNode[] {
+  const blocks: XmlNode[] = [];
+  for (const child of node.children) {
+    if (child.tag === "w:p" || child.tag === "w:tbl") {
+      blocks.push(child);
+    } else if (DOCX_WRAPPER_TAGS.has(child.tag)) {
+      blocks.push(...collectDocxBodyBlocks(child));
+    }
+  }
+  return blocks;
+}
+
 function extractParagraphText(p: XmlNode): string {
   const parts: string[] = [];
   const walk = (n: XmlNode) => {
@@ -611,7 +691,11 @@ function extractDocxCell(tc: XmlNode): ParsedCell {
   const paragraphs = findChildren(tc, "w:p");
   const textLines: string[] = [];
   for (const p of paragraphs) {
-    textLines.push(extractParagraphText(p));
+    const rawLines = extractParagraphText(p).split("\n");
+    for (const line of rawLines) {
+      const cleaned = line.replace(/\t+/g, " ").trim();
+      if (cleaned) textLines.push(cleaned);
+    }
     if (color === "none") {
       color = extractParagraphColor(p);
     }
@@ -628,6 +712,7 @@ function extractDocxCell(tc: XmlNode): ParsedCell {
 
 interface LogicalRowCell {
   text: string;
+  inheritedText: string;
   color: ScheduleHighlightColor;
   fillHex: string | null;
   isVMergeContinue: boolean;
@@ -644,6 +729,8 @@ interface RowBuilderState {
   daySeq: number;
   slotSeq: number;
   subSeq: number;
+  options?: ScheduleImportOptions;
+  sectionPhase: SchedulePhase | null;
 }
 
 function ensureDay(state: RowBuilderState, banner?: DetectedDayBanner | null): ScheduleDay {
@@ -697,30 +784,38 @@ function processLogicalRow(
   cells: LogicalRowCell[],
   options?: { allowHeaderSwitch?: boolean }
 ) {
-  const nonEmptyTexts = cells.map((c) => c.text.trim()).filter(Boolean);
-  if (nonEmptyTexts.length === 0) return;
+  // Skip visual-height merged spacer rows where every cell is a continuation with no own text
+  if (cells.length > 0 && cells.every((c) => (c.isVMergeContinue || c.isHMergeSpan) && !c.text.trim())) {
+    return;
+  }
+
+  const ownNonEmpty = cells.filter((c) => !c.isHMergeSpan && c.text.trim().length > 0);
+  if (ownNonEmpty.length === 0) return;
 
   const isSingleFullBanner =
-    nonEmptyTexts.length === 1 &&
-    (cells[0]?.gridSpan >= 2 || cells.length === 1 || cells.some((c) => isBannerFillHex(c.fillHex)));
+    ownNonEmpty.length === 1 &&
+    (ownNonEmpty[0].gridSpan >= 2 || cells.length === 1 || cells.some((c) => isBannerFillHex(c.fillHex))) &&
+    parseTimeRangeInline(ownNonEmpty[0].text) === null;
 
   if (isSingleFullBanner) {
-    const banner = detectDayBanner(nonEmptyTexts[0]);
+    const banner = detectDayBanner(ownNonEmpty[0].text, state.options, state.sectionPhase);
     if (banner) {
+      state.sectionPhase = banner.phase === "training" ? "training" : null;
       ensureDay(state, banner);
       return;
     }
-    if (cells.some((c) => isBannerFillHex(c.fillHex)) && nonEmptyTexts[0].length <= 60) {
-      ensureDay(state, { phase: "other", label: nonEmptyTexts[0] });
+    if (cells.some((c) => isBannerFillHex(c.fillHex)) && ownNonEmpty[0].text.trim().length <= 60) {
+      state.sectionPhase = null;
+      ensureDay(state, { phase: "other", label: ownNonEmpty[0].text.trim() });
       return;
     }
     // Single descriptive row before/after schedule -> keep in campNotes
-    state.notesLines.push(nonEmptyTexts[0]);
+    state.notesLines.push(ownNonEmpty[0].text.trim());
     return;
   }
 
   if (options?.allowHeaderSwitch !== false) {
-    const maybeRoles = detectColumnRoles(cells.map((c) => c.text));
+    const maybeRoles = detectColumnRoles(cells.map((c) => (c.isHMergeSpan ? "" : c.text)));
     if (maybeRoles) {
       state.currentRoles = maybeRoles;
       return;
@@ -730,6 +825,28 @@ function processLogicalRow(
   const roles = state.currentRoles.length > 0 ? state.currentRoles : defaultColumnRoles(cells.length);
   let timeText = "";
   let timeCell: LogicalRowCell | undefined;
+  let ownTitle = "";
+
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
+    if (cell.isHMergeSpan) continue;
+    const role = roles[i] ?? "remarks";
+    const ownVal = cell.text.trim();
+    if (role === "time") {
+      if (!timeCell) timeCell = cell;
+      if (ownVal && !timeText) timeText = ownVal;
+    } else if (role === "title" && ownVal && !ownTitle) {
+      ownTitle = ownVal;
+    }
+  }
+
+  // Check if this row is a sub-item (vertically merged time cell OR empty time following an existing slot)
+  const day = ensureDay(state);
+  const lastSlot = day.slots[day.slots.length - 1];
+  const isSubItemRow =
+    Boolean(lastSlot) &&
+    (timeCell?.isVMergeContinue === true || (!timeText && Boolean(ownTitle)));
+
   const titleParts: string[] = [];
   const assigneeParts: string[] = [];
   const locationParts: string[] = [];
@@ -737,17 +854,17 @@ function processLogicalRow(
 
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
+    if (cell.isHMergeSpan) continue;
     const role = roles[i] ?? "remarks";
-    const value = cell.text.trim();
-    if (role === "time") {
-      if (!timeCell) timeCell = cell;
-      if (value && !timeText) timeText = value;
-    } else if (value) {
-      if (role === "title") titleParts.push(value);
-      else if (role === "assignee") assigneeParts.push(value);
-      else if (role === "location") locationParts.push(value);
-      else remarksParts.push(value);
-    }
+    if (role === "time") continue;
+    const value = isSubItemRow
+      ? cell.text.trim()
+      : cell.text.trim() || (cell.isVMergeContinue ? cell.inheritedText.trim() : "");
+    if (!value) continue;
+    if (role === "title") titleParts.push(value);
+    else if (role === "assignee") assigneeParts.push(value);
+    else if (role === "location") locationParts.push(value);
+    else remarksParts.push(value);
   }
 
   const title = titleParts.join(" / ").trim();
@@ -756,13 +873,6 @@ function processLogicalRow(
   const remarks = remarksParts.join("\n").trim();
 
   if (!timeText && !title && !assignee && !location && !remarks) return;
-
-  // Check if this row is a sub-item (vertically merged time cell OR empty time following an existing slot)
-  const day = ensureDay(state);
-  const lastSlot = day.slots[day.slots.length - 1];
-  const isSubItemRow =
-    Boolean(lastSlot) &&
-    (timeCell?.isVMergeContinue === true || (!timeText && Boolean(title)));
 
   if (isSubItemRow && lastSlot) {
     state.subSeq += 1;
@@ -774,22 +884,49 @@ function processLogicalRow(
       remarks: title ? remarks : "",
     };
     if (!lastSlot.subItems) lastSlot.subItems = [];
-    lastSlot.subItems.push(subItem);
-    // If the sub-item carries rotation hints or remarks we keep them in subItem untouched.
+
+    // When a time-merged slot starts with "Walk" and the next merged row is the actual activity,
+    // promote the real activity to the main slot title so Crew View displays it instead of "Walk".
+    if (
+      /^walk$/i.test(lastSlot.title.trim()) &&
+      subItem.title.trim() &&
+      !/^walk$/i.test(subItem.title.trim())
+    ) {
+      const demotedWalk: ScheduleSubItem = {
+        id: subItem.id,
+        title: lastSlot.title,
+        assignee: lastSlot.assignee,
+        location: lastSlot.location,
+        remarks: lastSlot.remarks,
+      };
+      lastSlot.title = subItem.title;
+      lastSlot.assignee = subItem.assignee;
+      lastSlot.location = subItem.location;
+      lastSlot.remarks = subItem.remarks;
+      lastSlot.rotation = buildRotationMeta(lastSlot.title, lastSlot.remarks);
+      lastSlot.subItems = [demotedWalk, ...lastSlot.subItems];
+    } else {
+      lastSlot.subItems.push(subItem);
+    }
     return;
   }
 
   const parsedTime = parseTimeRangeInline(timeText);
   if (!parsedTime) {
     // Check if the time column actually holds a day banner
-    const fallbackBanner = detectDayBanner(nonEmptyTexts.join(" "));
+    const fallbackBanner = detectDayBanner(
+      ownNonEmpty.map((c) => c.text.trim()).join(" "),
+      state.options,
+      state.sectionPhase
+    );
     if (fallbackBanner) {
+      state.sectionPhase = fallbackBanner.phase === "training" ? "training" : null;
       ensureDay(state, fallbackBanner);
       return;
     }
     // If no previous slot and no time, avoid swallowing arbitrary notes as fake 00:00 slots
     if (!timeText) {
-      state.notesLines.push(nonEmptyTexts.join(" "));
+      state.notesLines.push(ownNonEmpty.map((c) => c.text.trim()).join(" "));
       return;
     }
     state.warnings.push({
@@ -845,7 +982,8 @@ function finalizeResult(
  * 解析 Word `.docx` 流程表（使用 `jszip` 直接讀取 `word/document.xml`，純 TypeScript，無外部腳本）。
  */
 export async function parseScheduleDocx(
-  data: ArrayBuffer | Uint8Array
+  data: ArrayBuffer | Uint8Array,
+  options?: ScheduleImportOptions
 ): Promise<ScheduleImportResult> {
   const zip = await JSZip.loadAsync(data);
   const docEntry = zip.file("word/document.xml");
@@ -870,16 +1008,20 @@ export async function parseScheduleDocx(
     daySeq: 0,
     slotSeq: 0,
     subSeq: 0,
+    options,
+    sectionPhase: null,
   };
 
-  for (const child of body.children) {
+  for (const child of collectDocxBodyBlocks(body)) {
     if (child.tag === "w:p") {
-      const text = extractParagraphText(child).trim();
+      const text = extractParagraphText(child).replace(/\t+/g, " ").trim();
       if (!text) continue;
-      const banner = detectDayBanner(text);
+      const banner = detectDayBanner(text, options, state.sectionPhase);
       if (banner) {
+        state.sectionPhase = banner.phase === "training" ? "training" : null;
         ensureDay(state, banner);
       } else {
+        state.sectionPhase = null;
         state.notesLines.push(text);
       }
       continue;
@@ -889,9 +1031,11 @@ export async function parseScheduleDocx(
       const trs = findChildren(child, "w:tr");
       if (trs.length === 0) continue;
 
-      // Expand rows with gridSpan & vMerge awareness
+      // Expand rows with gridSpan & vMerge awareness (keeping inherited text/color for non-time merges)
       const logicalRows: LogicalRowCell[][] = [];
       const prevRowActiveVMerge: boolean[] = [];
+      const prevRowVMergeText: string[] = [];
+      const prevRowVMergeColor: ScheduleHighlightColor[] = [];
 
       for (const tr of trs) {
         const tcs = findChildren(tr, "w:tc");
@@ -905,15 +1049,29 @@ export async function parseScheduleDocx(
           const effectiveContinue = isContinue && (prevRowActiveVMerge[colIdx] ?? true);
 
           for (let s = 0; s < parsed.gridSpan; s++) {
+            const targetCol = colIdx + s;
+            if (!effectiveContinue) {
+              prevRowVMergeText[targetCol] = s === 0 ? parsed.text : "";
+              prevRowVMergeColor[targetCol] = parsed.color;
+            }
+            const inheritedText = effectiveContinue && s === 0 ? (prevRowVMergeText[targetCol] ?? "") : "";
+            const color =
+              parsed.color !== "none"
+                ? parsed.color
+                : effectiveContinue
+                  ? (prevRowVMergeColor[targetCol] ?? "none")
+                  : "none";
+
             logicalRow.push({
               text: s === 0 ? parsed.text : "",
-              color: parsed.color,
+              inheritedText,
+              color,
               fillHex: parsed.fillHex,
               isVMergeContinue: effectiveContinue,
               isHMergeSpan: s > 0,
               gridSpan: parsed.gridSpan,
             });
-            prevRowActiveVMerge[colIdx + s] = isRestart || isContinue;
+            prevRowActiveVMerge[targetCol] = isRestart || isContinue;
           }
           colIdx += parsed.gridSpan;
         }
@@ -934,13 +1092,8 @@ export async function parseScheduleDocx(
       // Reset column roles per table so each table auto-detects its own header
       state.currentRoles = [];
       for (const row of logicalRows) {
-        // Collapse horizontal grid-span duplicates so column indices match headers cleanly
-        const compacted: LogicalRowCell[] = [];
-        for (const cell of row) {
-          if (cell.isHMergeSpan) continue;
-          compacted.push(cell);
-        }
-        processLogicalRow(state, compacted);
+        // Keep isHMergeSpan placeholders so columns to the right of a horizontal merge stay aligned
+        processLogicalRow(state, row);
       }
     }
   }
@@ -981,7 +1134,8 @@ function formatXlsxCellText(cell: XLSX.CellObject | undefined): string {
  * 解析 Excel `.xlsx` / `.xls` 流程表（支援單表多日、多工作表一日一表與 `!merges` 合併儲存格）。
  */
 export function parseScheduleXlsx(
-  data: ArrayBuffer | Uint8Array
+  data: ArrayBuffer | Uint8Array,
+  options?: ScheduleImportOptions
 ): ScheduleImportResult {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const workbook = XLSX.read(bytes, { type: "array", cellStyles: true });
@@ -995,6 +1149,8 @@ export function parseScheduleXlsx(
     daySeq: 0,
     slotSeq: 0,
     subSeq: 0,
+    options,
+    sectionPhase: null,
   };
 
   for (const sheetName of workbook.SheetNames) {
@@ -1029,12 +1185,18 @@ export function parseScheduleXlsx(
         const addr = XLSX.utils.encode_cell({ r, c });
         const cell = sheet[addr] as XLSX.CellObject | undefined;
         const merge = mergeMap.get(`${r}:${c}`);
-        const isVMergeContinue = merge ? r > merge.s.r && c === merge.s.c : false;
-        const isHMergeSpan = merge ? c > merge.s.c && r === merge.s.r : false;
+        const isVMergeContinue = merge ? r > merge.s.r : false;
+        const isHMergeSpan = merge ? c > merge.s.c : false;
         const gridSpan = merge && r === merge.s.r && c === merge.s.c ? merge.e.c - merge.s.c + 1 : 1;
-        const fillHex = getXlsxCellHex(cell);
+        const anchorCell =
+          merge && (isVMergeContinue || isHMergeSpan)
+            ? (sheet[XLSX.utils.encode_cell({ r: merge.s.r, c: merge.s.c })] as XLSX.CellObject | undefined)
+            : undefined;
+        const fillHex = getXlsxCellHex(cell) ?? (isVMergeContinue ? getXlsxCellHex(anchorCell) : null);
+        const inheritedText = isVMergeContinue && !isHMergeSpan ? formatXlsxCellText(anchorCell) : "";
         rowCells.push({
           text: isVMergeContinue || isHMergeSpan ? "" : formatXlsxCellText(cell),
+          inheritedText,
           color: fillHex ? mapHexColor(fillHex) : "none",
           fillHex,
           isVMergeContinue,
@@ -1056,20 +1218,24 @@ export function parseScheduleXlsx(
       continue;
     }
 
-    const sheetBanner = detectDayBanner(sheetName);
+    const sheetBanner = detectDayBanner(sheetName, options, state.sectionPhase);
     if (sheetBanner) {
+      state.sectionPhase = sheetBanner.phase === "training" ? "training" : null;
       ensureDay(state, sheetBanner);
     }
 
     state.currentRoles = [];
     for (const row of logicalRows) {
-      const hasAny = row.some((c) => c.text.trim().length > 0);
-      if (!hasAny) continue;
+      const ownNonEmpty = row.filter((c) => !c.isHMergeSpan && c.text.trim().length > 0);
+      const isAllMergedSpacer = row.length > 0 && row.every((c) => (c.isVMergeContinue || c.isHMergeSpan) && !c.text.trim());
+      if (ownNonEmpty.length === 0 && !isAllMergedSpacer) continue;
 
-      // If single cell spans the row, pass single cell so banner detection fires reliably
-      const nonEmpty = row.filter((c) => c.text.trim().length > 0);
-      if (nonEmpty.length === 1 && nonEmpty[0].gridSpan >= 2) {
-        processLogicalRow(state, [nonEmpty[0]]);
+      // If single cell spans the row (and isn't a time slot), pass single cell for reliable banner detection
+      const hasMergedTimeAnchor = row.some(
+        (c) => c.isVMergeContinue && parseTimeRangeInline(c.inheritedText) !== null
+      );
+      if (ownNonEmpty.length === 1 && ownNonEmpty[0].gridSpan >= 2 && !hasMergedTimeAnchor) {
+        processLogicalRow(state, [ownNonEmpty[0]]);
         continue;
       }
 
@@ -1101,7 +1267,8 @@ interface PdfLineItem {
  * 解析 PDF 流程表（僅動態載入 `pdfjs-dist`，避免 Next.js 15 SSR 觸發 `DOMMatrix is not defined`）。
  */
 export async function parseSchedulePdf(
-  data: ArrayBuffer | Uint8Array
+  data: ArrayBuffer | Uint8Array,
+  options?: ScheduleImportOptions
 ): Promise<ScheduleImportResult> {
   const pdfjs = await import("pdfjs-dist");
   try {
@@ -1128,6 +1295,8 @@ export async function parseSchedulePdf(
     daySeq: 0,
     slotSeq: 0,
     subSeq: 0,
+    options,
+    sectionPhase: null,
   };
 
   let columnBoundaries: Array<{ role: ColumnRole; xStart: number }> = [];
@@ -1174,9 +1343,10 @@ export async function parseSchedulePdf(
       const joinedLine = bucket.items.map((i) => i.text).join(" ").trim();
       if (!joinedLine) continue;
 
-      const banner = detectDayBanner(joinedLine);
+      const banner = detectDayBanner(joinedLine, options, state.sectionPhase);
       if (banner && bucket.items.length <= 4) {
         skipDivisionSection = false;
+        state.sectionPhase = banner.phase === "training" ? "training" : null;
         ensureDay(state, banner);
         continue;
       }
@@ -1218,6 +1388,7 @@ export async function parseSchedulePdf(
 
       const rowCells: LogicalRowCell[] = state.currentRoles.map((role) => ({
         text: (bucketByRole.get(role) ?? []).join(" ").trim(),
+        inheritedText: "",
         color: "none",
         fillHex: null,
         isVMergeContinue: false,
@@ -1256,18 +1427,21 @@ export async function parseSchedulePdf(
 /**
  * 依副檔名自動分派解析 `.docx`、`.xlsx`/`.xls`、`.pdf` 流程表。
  */
-export async function parseScheduleFile(file: File): Promise<ScheduleImportResult> {
+export async function parseScheduleFile(
+  file: File,
+  options?: ScheduleImportOptions
+): Promise<ScheduleImportResult> {
   const lowerName = file.name.toLowerCase();
   const buffer = await file.arrayBuffer();
 
   if (lowerName.endsWith(".docx")) {
-    return parseScheduleDocx(buffer);
+    return parseScheduleDocx(buffer, options);
   }
   if (lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls")) {
-    return parseScheduleXlsx(buffer);
+    return parseScheduleXlsx(buffer, options);
   }
   if (lowerName.endsWith(".pdf")) {
-    return parseSchedulePdf(buffer);
+    return parseSchedulePdf(buffer, options);
   }
 
   throw new Error("不支援的檔案格式，請上傳 .docx、.xlsx 或 .pdf 檔案。");

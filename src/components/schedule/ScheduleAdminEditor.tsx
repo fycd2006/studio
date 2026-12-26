@@ -153,6 +153,13 @@ export function ScheduleAdminEditor({
   onUnlinkTable,
 }: ScheduleAdminEditorProps) {
   const [notesOpen, setNotesOpen] = useState(Boolean(campNotes.trim()));
+  const [notesToggledByUser, setNotesToggledByUser] = useState(false);
+
+  useEffect(() => {
+    if (!notesToggledByUser && campNotes.trim()) {
+      setNotesOpen(true);
+    }
+  }, [campNotes, notesToggledByUser]);
   const [expandedSlotIds, setExpandedSlotIds] = useState<Set<string>>(() => new Set());
   const [editingSlot, setEditingSlot] = useState<ScheduleSlot | null>(null);
   const [deleteSlotTarget, setDeleteSlotTarget] = useState<ScheduleSlot | null>(null);
@@ -337,7 +344,10 @@ export function ScheduleAdminEditor({
       <TonalCard className="overflow-hidden">
         <button
           type="button"
-          onClick={() => setNotesOpen((prev) => !prev)}
+          onClick={() => {
+            setNotesToggledByUser(true);
+            setNotesOpen((prev) => !prev);
+          }}
           aria-expanded={notesOpen}
           data-testid="schedule-camp-notes-toggle"
           className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 px-5 py-3 text-left transition-colors hover:bg-surface-container/60"

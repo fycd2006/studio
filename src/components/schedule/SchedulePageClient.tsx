@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Copy,
   Download,
   Eye,
@@ -28,6 +29,7 @@ import {
   recalculateDayTimes,
   resolveDefaultScheduleDay,
 } from "@/lib/schedule-time";
+import { formatScheduleSyncError } from "@/lib/schedule-sync";
 import { downloadScheduleDocx, downloadScheduleXlsx } from "@/lib/schedule-export";
 import {
   createBlankDay,
@@ -83,7 +85,10 @@ export function SchedulePageClient() {
   const {
     schedule,
     isLoading: scheduleLoading,
+    error: scheduleError,
     saveStatus,
+    saveError,
+    retrySave,
     saveSchedule,
     updateDays,
     updateCampNotes,
@@ -392,6 +397,9 @@ export function SchedulePageClient() {
 
   const effectiveCrewMode = !isAdmin || previewCrew;
 
+  const syncErrorMessage =
+    saveError || (scheduleError ? formatScheduleSyncError(scheduleError, isEn) : null);
+
   return (
     <div className="min-h-[100dvh] bg-background font-sans text-foreground">
       <div className="mx-auto w-full max-w-[1360px] px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[calc(4.5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-28 md:pt-[calc(5rem+env(safe-area-inset-top))]">
@@ -404,7 +412,7 @@ export function SchedulePageClient() {
             saveStatusLabel && isAdmin ? (
               <span
                 className={cn(
-                  "hidden rounded-full px-2.5 py-0.5 text-xs font-medium sm:inline-flex",
+                  "inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium",
                   saveStatus === "error"
                     ? "bg-tonal-alert-soft text-tonal-on-alert-soft"
                     : "bg-surface-container text-muted-foreground",
@@ -535,6 +543,31 @@ export function SchedulePageClient() {
             </div>
           }
         />
+
+        {/* Sync Error Alert */}
+        {syncErrorMessage && (
+          <div
+            role="alert"
+            data-testid="schedule-sync-error"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-tonal-alert-soft px-4 py-3 text-xs font-medium text-tonal-on-alert-soft"
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="leading-relaxed">{syncErrorMessage}</span>
+            </div>
+            {isAdmin && saveStatus === "error" && (
+              <TonalPillButton
+                variant="tonal"
+                size="sm"
+                data-testid="schedule-retry-sync-btn"
+                onClick={() => void retrySave()}
+                className="min-h-11 shrink-0 sm:min-h-9"
+              >
+                <span>{isEn ? "Retry sync" : "重試同步"}</span>
+              </TonalPillButton>
+            )}
+          </div>
+        )}
 
         {/* Day Pills */}
         {days.length > 0 && (
@@ -694,6 +727,11 @@ export function SchedulePageClient() {
             open={importOpen}
             onOpenChange={setImportOpen}
             isEn={isEn}
+            referenceDate={
+              activeCamp?.campStartDate ||
+              activeCamp?.trainingStartDate ||
+              activeCamp?.siteStartDate
+            }
             onApplyImport={handleApplyImport}
           />
           <ScheduleCopyDialog

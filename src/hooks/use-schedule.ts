@@ -7,8 +7,14 @@ import {
   setDoc,
   type Firestore,
 } from "firebase/firestore";
-import { useDoc, useFirestore, useMemoFirebase } from "@/firebase";
+import { useDoc, useFirestore, useMemoFirebase, useUser } from "@/firebase";
 import { useAuth } from "@/lib/auth-context";
+import {
+  formatScheduleSyncError,
+  shouldAcceptRemoteSchedule,
+  shouldApplyDeferredRemoteAfterFlush,
+  shouldClearDirtyOnWriteComplete,
+} from "@/lib/schedule-sync";
 import type { CampSchedule, ScheduleDay } from "@/types/schedule";
 
 const COLLECTION_NAME = "campSchedules";
@@ -49,6 +55,20 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+function normalizeRemoteSchedule(
+  remoteData: Partial<CampSchedule>,
+  campId: string,
+): CampSchedule {
+  return {
+    campId: remoteData.campId || campId,
+    ownerId: remoteData.ownerId || "",
+    campNotes: typeof remoteData.campNotes === "string" ? remoteData.campNotes : "",
+    days: Array.isArray(remoteData.days) ? remoteData.days : [],
+    updatedAt: typeof remoteData.updatedAt === "number" ? remoteData.updatedAt : Date.now(),
+    updatedBy: remoteData.updatedBy,
+  };
+}
+
 function cloneSchedule(schedule: CampSchedule): CampSchedule {
   return {
     ...schedule,
@@ -71,107 +91,180 @@ export async function loadCampScheduleOnce(
   const snap = await getDoc(doc(db, COLLECTION_NAME, campId));
   if (!snap.exists()) return null;
   const data = snap.data() as Partial<CampSchedule>;
-  return {
-    campId: data.campId || snap.id,
-    ownerId: data.ownerId || "",
-    campNotes: typeof data.campNotes === "string" ? data.campNotes : "",
-    days: Array.isArray(data.days) ? data.days : [],
-    updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : Date.now(),
-    updatedBy: data.updatedBy,
-  };
+  return normalizeRemoteSchedule(data, snap.id);
 }
 
 export function useSchedule(campId: string | null | undefined) {
   const firestore = useFirestore();
-  const { member } = useAuth();
+  const { user: identity, isUserLoading } = useUser();
+  const { member, isLoading: authLoading } = useAuth();
 
+  const activeUser = member ? identity : null;
   const normalizedCampId = campId || null;
 
+  // Gate Firestore subscription until both Firebase Auth and membership are ready
+  // so onSnapshot does not fail permanently with permission-denied on cold load.
   const docRef = useMemoFirebase(
-    () => (normalizedCampId ? doc(firestore, COLLECTION_NAME, normalizedCampId) : null),
-    [firestore, normalizedCampId],
+    () =>
+      firestore && activeUser && normalizedCampId
+        ? doc(firestore, COLLECTION_NAME, normalizedCampId)
+        : null,
+    [firestore, activeUser, normalizedCampId],
   );
 
-  const { data: remoteData, isLoading, error } = useDoc<CampSchedule>(docRef);
+  const { data: remoteData, isLoading: docLoading, error } = useDoc<CampSchedule>(docRef);
+
+  const isLoading =
+    Boolean(normalizedCampId) &&
+    (isUserLoading || authLoading || (Boolean(activeUser) && docLoading));
 
   const [draft, setDraft] = useState<CampSchedule | null>(null);
   const [saveStatus, setSaveStatus] = useState<ScheduleSaveStatus>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [historyTick, setHistoryTick] = useState(0);
 
   const activeCampRef = useRef<string | null>(normalizedCampId);
   const draftRef = useRef<CampSchedule | null>(null);
   const pendingSaveRef = useRef<CampSchedule | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveSeqRef = useRef(0);
+  const localRevisionRef = useRef(0);
+  const lastWrittenAtRef = useRef(0);
+  const lastSyncedRef = useRef<CampSchedule | null>(null);
+  const latestRemoteRef = useRef<CampSchedule | null>(null);
   const hasDirtyLocalRef = useRef(false);
   const pastRef = useRef<CampSchedule[]>([]);
   const futureRef = useRef<CampSchedule[]>([]);
 
-  // Reset local state & history when camp changes.
+  // Flush pending edit for previous camp and reset local state when camp changes.
   useEffect(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+
+    const prevCampKey = activeCampRef.current;
+    const prevPending = pendingSaveRef.current;
+    if (prevCampKey && prevCampKey !== normalizedCampId && prevPending && firestore) {
+      const payload = stripUndefinedDeep<CampSchedule>({
+        ...prevPending,
+        campId: prevCampKey,
+        ownerId: prevPending.ownerId || member?.uid || "",
+        updatedAt: Date.now(),
+        updatedBy: member?.uid,
+      });
+      void setDoc(doc(firestore, COLLECTION_NAME, prevCampKey), payload).catch((err) => {
+        console.error("[useSchedule] Camp-switch flush failed:", err);
+      });
+    }
+
     activeCampRef.current = normalizedCampId;
     pendingSaveRef.current = null;
     hasDirtyLocalRef.current = false;
+    lastSyncedRef.current = null;
+    latestRemoteRef.current = null;
+    lastWrittenAtRef.current = 0;
+    draftRef.current = null;
     pastRef.current = [];
     futureRef.current = [];
     setDraft(null);
     setSaveStatus("idle");
+    setSaveError(null);
     setHistoryTick((n) => n + 1);
-  }, [normalizedCampId]);
+  }, [normalizedCampId, firestore, member?.uid]);
 
   // Sync incoming remote snapshots unless there is an unsaved local edit waiting.
   useEffect(() => {
     if (!normalizedCampId) {
       draftRef.current = null;
+      lastSyncedRef.current = null;
+      latestRemoteRef.current = null;
       setDraft(null);
       return;
     }
-    if (hasDirtyLocalRef.current) return;
+
     if (remoteData) {
-      const normalized: CampSchedule = {
-        campId: remoteData.campId || normalizedCampId,
-        ownerId: remoteData.ownerId || "",
-        campNotes: typeof remoteData.campNotes === "string" ? remoteData.campNotes : "",
-        days: Array.isArray(remoteData.days) ? remoteData.days : [],
-        updatedAt: typeof remoteData.updatedAt === "number" ? remoteData.updatedAt : Date.now(),
-        updatedBy: remoteData.updatedBy,
-      };
-      draftRef.current = normalized;
-      setDraft(normalized);
+      const normalized = normalizeRemoteSchedule(remoteData, normalizedCampId);
+      latestRemoteRef.current = normalized;
+      lastSyncedRef.current = normalized;
+
+      if (
+        shouldAcceptRemoteSchedule({
+          hasDirtyLocal: hasDirtyLocalRef.current,
+          remoteUpdatedAt: normalized.updatedAt,
+          lastWrittenAt: lastWrittenAtRef.current,
+        })
+      ) {
+        draftRef.current = normalized;
+        setDraft(normalized);
+      }
     } else if (!isLoading) {
-      draftRef.current = null;
-      setDraft(null);
+      latestRemoteRef.current = null;
+      lastSyncedRef.current = null;
+      if (!hasDirtyLocalRef.current) {
+        draftRef.current = null;
+        setDraft(null);
+      }
     }
   }, [remoteData, isLoading, normalizedCampId]);
 
   const flushWrite = useCallback(
-    async (target: CampSchedule, campKey: string): Promise<boolean> => {
-      const seq = ++saveSeqRef.current;
+    async (
+      target: CampSchedule,
+      campKey: string,
+      revision: number,
+      isImmediate: boolean,
+    ): Promise<boolean> => {
       setSaveStatus("saving");
+      setSaveError(null);
+      const writtenAt = Date.now();
+      lastWrittenAtRef.current = writtenAt;
       try {
         const payload = stripUndefinedDeep<CampSchedule>({
           ...target,
           campId: campKey,
           ownerId: target.ownerId || member?.uid || "",
-          updatedAt: Date.now(),
+          updatedAt: writtenAt,
           updatedBy: member?.uid,
         });
         await setDoc(doc(firestore, COLLECTION_NAME, campKey), payload);
-        if (activeCampRef.current === campKey && seq === saveSeqRef.current) {
+        if (
+          activeCampRef.current === campKey &&
+          shouldClearDirtyOnWriteComplete(revision, localRevisionRef.current)
+        ) {
           pendingSaveRef.current = null;
           hasDirtyLocalRef.current = false;
+          lastSyncedRef.current = payload;
           setSaveStatus("saved");
+          setSaveError(null);
+
+          const deferredRemote = latestRemoteRef.current;
+          if (
+            deferredRemote &&
+            shouldApplyDeferredRemoteAfterFlush({
+              remoteUpdatedAt: deferredRemote.updatedAt,
+              flushedUpdatedAt: writtenAt,
+            })
+          ) {
+            draftRef.current = deferredRemote;
+            setDraft(deferredRemote);
+          }
         }
         return true;
       } catch (err) {
         console.error("[useSchedule] Failed to save schedule:", err);
-        if (activeCampRef.current === campKey && seq === saveSeqRef.current) {
-          hasDirtyLocalRef.current = false;
+        if (activeCampRef.current === campKey && revision === localRevisionRef.current) {
           setSaveStatus("error");
+          setSaveError(formatScheduleSyncError(err, false));
+          if (isImmediate) {
+            pendingSaveRef.current = null;
+            hasDirtyLocalRef.current = false;
+            draftRef.current = lastSyncedRef.current;
+            setDraft(lastSyncedRef.current);
+          } else {
+            // Preserve pending local edits so user can click Retry without losing typing.
+            pendingSaveRef.current = target;
+            hasDirtyLocalRef.current = true;
+          }
         }
         return false;
       }
@@ -188,7 +281,7 @@ export function useSchedule(campId: string | null | undefined) {
       }
       const pending = pendingSaveRef.current;
       const campKey = activeCampRef.current;
-      if (pending && campKey) {
+      if (pending && campKey && firestore) {
         const payload = stripUndefinedDeep<CampSchedule>({
           ...pending,
           campId: campKey,
@@ -223,6 +316,7 @@ export function useSchedule(campId: string | null | undefined) {
         pushHistory(draftRef.current);
       }
 
+      const revision = ++localRevisionRef.current;
       const stamped: CampSchedule = {
         ...next,
         campId: campKey,
@@ -234,6 +328,7 @@ export function useSchedule(campId: string | null | undefined) {
       draftRef.current = stamped;
       pendingSaveRef.current = stamped;
       hasDirtyLocalRef.current = true;
+      setSaveError(null);
       setDraft(stamped);
 
       if (debounceTimerRef.current) {
@@ -242,7 +337,7 @@ export function useSchedule(campId: string | null | undefined) {
       }
 
       if (options?.immediate) {
-        return flushWrite(stamped, campKey);
+        return flushWrite(stamped, campKey, revision, true);
       }
 
       setSaveStatus("saving");
@@ -250,7 +345,7 @@ export function useSchedule(campId: string | null | undefined) {
         debounceTimerRef.current = null;
         const latest = pendingSaveRef.current;
         if (latest && activeCampRef.current === campKey) {
-          void flushWrite(latest, campKey);
+          void flushWrite(latest, campKey, localRevisionRef.current, false);
         }
       }, AUTO_SAVE_DEBOUNCE_MS);
 
@@ -258,6 +353,17 @@ export function useSchedule(campId: string | null | undefined) {
     },
     [normalizedCampId, member?.uid, pushHistory, flushWrite],
   );
+
+  const retrySave = useCallback(async (): Promise<boolean> => {
+    const pending = pendingSaveRef.current;
+    const campKey = activeCampRef.current;
+    if (!pending || !campKey) return false;
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    return flushWrite(pending, campKey, localRevisionRef.current, false);
+  }, [flushWrite]);
 
   const updateDays = useCallback(
     async (
@@ -356,6 +462,8 @@ export function useSchedule(campId: string | null | undefined) {
     isLoading,
     error,
     saveStatus,
+    saveError,
+    retrySave,
     saveSchedule,
     updateDays,
     updateCampNotes,

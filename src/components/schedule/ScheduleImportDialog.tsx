@@ -20,6 +20,7 @@ interface ScheduleImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isEn: boolean;
+  referenceDate?: string;
   onApplyImport: (payload: {
     days: ScheduleDay[];
     campNotes: string;
@@ -32,6 +33,7 @@ export function ScheduleImportDialog({
   open,
   onOpenChange,
   isEn,
+  referenceDate,
   onApplyImport,
 }: ScheduleImportDialogProps) {
   const [sourceMode, setSourceMode] = useState<"file" | "google">("file");
@@ -66,7 +68,7 @@ export function ScheduleImportDialog({
     setError(null);
     setIsParsing(true);
     try {
-      const result = await parseScheduleFile(file);
+      const result = await parseScheduleFile(file, { referenceDate });
       applyParsedResult(result);
     } catch (err) {
       setError(
@@ -108,8 +110,8 @@ export function ScheduleImportDialog({
       const buffer = await res.arrayBuffer();
       const result =
         kind === "google-sheets" || kind === "sheet" || kind === "xlsx" || kind === "spreadsheet"
-          ? await parseScheduleXlsx(buffer)
-          : await parseScheduleDocx(buffer);
+          ? await parseScheduleXlsx(buffer, { referenceDate })
+          : await parseScheduleDocx(buffer, { referenceDate });
       applyParsedResult(result);
     } catch (err) {
       setError(
