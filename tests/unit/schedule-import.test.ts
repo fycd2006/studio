@@ -244,6 +244,147 @@ describe("parseScheduleDocx", () => {
     assert.ok(result.warnings.some((w) => w.message.includes("自動依起訖修正")));
     assert.ok(result.warnings.some((w) => w.message.includes("已略過分工表")));
   });
+
+  it("reads tables wrapped inside w:sdt/w:sdtContent (Google Docs content controls)", async () => {
+    const bodyXml = `
+      <w:tbl>
+        <w:tr>${wCell("01/26第二天", { gridSpan: 5, shdFill: "A6A6A6" })}</w:tr>
+        <w:tr>${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}</w:tr>
+        <w:tr>${wCell("09:00-09:30(30)")}${wCell("早操")}${wCell("教學組")}${wCell("活動中心")}${wCell("")}</w:tr>
+      </w:tbl>
+      <w:sdt>
+        <w:sdtPr><w:lock w:val="contentLocked"/></w:sdtPr>
+        <w:sdtContent>
+          <w:tbl>
+            <w:tr>${wCell("01/27第三天", { gridSpan: 5, shdFill: "A6A6A6" })}</w:tr>
+            <w:tr>${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}</w:tr>
+            <w:tr>${wCell("14:40-15:20(40)")}${wCell("結業式")}${wCell("總召")}${wCell("禮堂")}${wCell("")}</w:tr>
+          </w:tbl>
+        </w:sdtContent>
+      </w:sdt>
+    `;
+    const bytes = await buildSyntheticDocx(bodyXml);
+    const result = await parseScheduleDocx(bytes, { referenceDate: "2026-01-25" });
+
+    assert.equal(result.days.length, 2);
+    assert.equal(result.days[0].campDayKey, "Day 2");
+    assert.equal(result.days[0].date, "2026-01-26");
+    assert.equal(result.days[1].campDayKey, "Day 3");
+    assert.equal(result.days[1].date, "2026-01-27");
+    assert.equal(result.days[1].slots[0].title, "結業式");
+  });
+
+  it("never misclassifies data rows with 時間/地點/教室 as table headers", async () => {
+    const bodyXml = `
+      <w:tbl>
+        <w:tr>${wCell("01/25第一天", { gridSpan: 5, shdFill: "A6A6A6" })}</w:tr>
+        <w:tr>${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}</w:tr>
+        <w:tr>${wCell("10:30-10:40(10)")}${wCell("休息時間")}${wCell("總召")}${wCell("活動中心")}${wCell("宣布闖關地點")}</w:tr>
+        <w:tr>${wCell("13:10-13:30(20)")}${wCell("小隊時間")}${wCell("隊輔")}${wCell("活動中心")}${wCell("帶隊回教室")}</w:tr>
+        <w:tr>${wCell("19:30~21:30(120)")}${wCell("晚會")}${wCell("裕喆")}${wCell("英文教室")}${wCell("發卡片")}</w:tr>
+      </w:tbl>
+    `;
+    const bytes = await buildSyntheticDocx(bodyXml);
+    const result = await parseScheduleDocx(bytes);
+
+    assert.equal(result.days[0].slots.length, 3);
+    assert.equal(result.days[0].slots[0].title, "休息時間");
+    assert.equal(result.days[0].slots[0].location, "活動中心");
+    assert.equal(result.days[0].slots[1].title, "小隊時間");
+    assert.equal(result.days[0].slots[2].title, "晚會");
+    assert.equal(result.days[0].slots[2].assignee, "裕喆");
+    assert.equal(result.days[0].slots[2].location, "英文教室");
+    assert.equal(result.days[0].slots[2].remarks, "發卡片");
+  });
+
+  it("inherits non-time vMerge cells, preserves remarks after horizontal gridSpan, and skips empty spacer rows", async () => {
+    const bodyXml = `
+      <w:tbl>
+        <w:tr>${wCell("01/24 Day 00 (駐站)", { gridSpan: 5, shdFill: "B7B7B7" })}</w:tr>
+        <w:tr>${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}</w:tr>
+        <w:tr>${wCell("09:00-09:10(10)")}${wCell("簽到")}${wCell("淑玲")}${wCell("204", { vMerge: "restart" })}${wCell("訂便當")}</w:tr>
+        <w:tr>${wCell("09:10-09:30(20)")}${wCell("相見歡")}${wCell("庭逸")}${wCell("", { vMerge: "continue" })}${wCell("破冰")}</w:tr>
+        <w:tr>${wCell("09:30-10:00(30)")}${wCell("說明會")}${wCell("召組")}${wCell("", { vMerge: "continue" })}${wCell("注意事項")}</w:tr>
+        <w:tr>${wCell("16:00~19:00(180)", { vMerge: "restart" })}${wCell("宣布吃晚餐時間", { gridSpan: 3, vMerge: "restart" })}${wCell("教室18:30上鎖", { vMerge: "restart" })}</w:tr>
+        <w:tr>${wCell("", { vMerge: "continue" })}${wCell("", { gridSpan: 3, vMerge: "continue" })}${wCell("", { vMerge: "continue" })}</w:tr>
+        <w:tr>${wCell("", { vMerge: "continue" })}${wCell("", { gridSpan: 3, vMerge: "continue" })}${wCell("", { vMerge: "continue" })}</w:tr>
+        <w:tr>${wCell("19:00-20:00(60)")}${wCell("晚會")}${wCell("裕喆")}${wCell("")}${wCell("")}</w:tr>
+      </w:tbl>
+    `;
+    const bytes = await buildSyntheticDocx(bodyXml);
+    const result = await parseScheduleDocx(bytes);
+
+    assert.equal(result.days.length, 1);
+    const slots = result.days[0].slots;
+    assert.equal(slots.length, 5);
+    assert.equal(slots[0].location, "204");
+    assert.equal(slots[1].location, "204");
+    assert.equal(slots[2].location, "204");
+
+    assert.equal(slots[3].title, "宣布吃晚餐時間");
+    assert.equal(slots[3].assignee, "");
+    assert.equal(slots[3].location, "");
+    assert.equal(slots[3].remarks, "教室18:30上鎖");
+    assert.equal(slots[3].subItems, undefined);
+
+    assert.equal(slots[4].title, "晚會");
+    assert.equal(slots[4].assignee, "裕喆");
+  });
+
+  it("classifies Day 01..03 under 集訓 heading as training phase with cross-year referenceDate inference", async () => {
+    const bodyXml = `
+      <w:p><w:r><w:t>集訓：</w:t></w:r></w:p>
+      <w:tbl>
+        <w:tr>${wCell("01/21 Day 01 北科四教", { gridSpan: 5, shdFill: "FFFF00" })}</w:tr>
+        <w:tr>${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}</w:tr>
+        <w:tr>${wCell("09:00-09:10(10)")}${wCell("簽到")}${wCell("淑玲")}${wCell("204")}${wCell("")}</w:tr>
+      </w:tbl>
+      <w:tbl>
+        <w:tr>${wCell("01/22 Day 02 北科四教", { gridSpan: 5, shdFill: "FFFF00" })}</w:tr>
+        <w:tr>${wCell("09:00-09:10(10)")}${wCell("簽到")}${wCell("淑玲")}${wCell("204")}${wCell("")}</w:tr>
+      </w:tbl>
+      <w:tbl>
+        <w:tr>${wCell("01/25第一天", { gridSpan: 5, shdFill: "A6A6A6" })}</w:tr>
+        <w:tr>${wCell("09:00-09:20(20)")}${wCell("相見歡")}${wCell("庭逸")}${wCell("操場")}${wCell("")}</w:tr>
+      </w:tbl>
+    `;
+    const bytes = await buildSyntheticDocx(bodyXml);
+    const result = await parseScheduleDocx(bytes, { referenceDate: "2025-12-30" });
+
+    assert.equal(result.days.length, 3);
+    assert.equal(result.days[0].phase, "training");
+    assert.equal(result.days[0].campDayKey, undefined);
+    assert.equal(result.days[0].date, "2026-01-21");
+    assert.equal(result.days[1].phase, "training");
+    assert.equal(result.days[1].campDayKey, undefined);
+    assert.equal(result.days[1].date, "2026-01-22");
+    assert.equal(result.days[2].phase, "camp");
+    assert.equal(result.days[2].campDayKey, "Day 1");
+    assert.equal(result.days[2].date, "2026-01-25");
+  });
+
+  it("promotes actual activity over leading Walk in vertically merged time slots", async () => {
+    const bodyXml = `
+      <w:tbl>
+        <w:tr>${wCell("01/25第一天", { gridSpan: 5, shdFill: "A6A6A6" })}</w:tr>
+        <w:tr>${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}</w:tr>
+        <w:tr>${wCell("15:10-15:20(10)", { vMerge: "restart" })}${wCell("Walk")}${wCell("")}${wCell("")}${wCell("隊輔帶隊前往放學地點")}</w:tr>
+        <w:tr>${wCell("", { vMerge: "continue" })}${wCell("老鷹抓小雞")}${wCell("庭逸/見地")}${wCell("戶外")}${wCell("先拿書包找空地玩遊戲")}</w:tr>
+      </w:tbl>
+    `;
+    const bytes = await buildSyntheticDocx(bodyXml);
+    const result = await parseScheduleDocx(bytes);
+
+    assert.equal(result.days[0].slots.length, 1);
+    const slot = result.days[0].slots[0];
+    assert.equal(slot.title, "老鷹抓小雞");
+    assert.equal(slot.assignee, "庭逸/見地");
+    assert.equal(slot.location, "戶外");
+    assert.equal(slot.remarks, "先拿書包找空地玩遊戲");
+    assert.equal(slot.subItems?.length, 1);
+    assert.equal(slot.subItems?.[0].title, "Walk");
+    assert.equal(slot.subItems?.[0].remarks, "隊輔帶隊前往放學地點");
+  });
 });
 
 describe("parseScheduleXlsx", () => {
@@ -280,6 +421,43 @@ describe("parseScheduleXlsx", () => {
     assert.equal(result.days[1].phase, "camp");
     assert.equal(result.days[1].campDayKey, "Day 2");
     assert.equal(result.days[1].slots[0].durationMinutes, 20);
+  });
+
+  it("inherits vertically merged non-time cells, preserves remarks after 2D merges, and skips spacer rows", () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["01/25第一天", "", "", "", ""],
+      ["時間", "內容", "負責人", "地點", "備註"],
+      ["09:00-09:10(10)", "簽到", "淑玲", "204", "點名"],
+      ["09:10-09:30(20)", "相見歡", "庭逸", "", "破冰"],
+      ["16:00~19:00(180)", "晚餐時間", "", "", "18:30上鎖"],
+      ["", "", "", "", ""],
+      ["19:00-20:00(60)", "晚會", "裕喆", "英文教室", ""],
+    ]);
+    ws["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
+      { s: { r: 2, c: 3 }, e: { r: 3, c: 3 } },
+      { s: { r: 4, c: 0 }, e: { r: 5, c: 0 } },
+      { s: { r: 4, c: 1 }, e: { r: 5, c: 3 } },
+      { s: { r: 4, c: 4 }, e: { r: 5, c: 4 } },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, "總流程");
+
+    const bytes = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+    const result = parseScheduleXlsx(bytes, { referenceDate: "2026-01-25" });
+
+    assert.equal(result.days.length, 1);
+    assert.equal(result.days[0].date, "2026-01-25");
+    const slots = result.days[0].slots;
+    assert.equal(slots.length, 4);
+    assert.equal(slots[0].location, "204");
+    assert.equal(slots[1].location, "204");
+    assert.equal(slots[2].title, "晚餐時間");
+    assert.equal(slots[2].remarks, "18:30上鎖");
+    assert.equal(slots[2].subItems, undefined);
+    assert.equal(slots[3].title, "晚會");
+    assert.equal(slots[3].assignee, "裕喆");
+    assert.equal(slots[3].location, "英文教室");
   });
 });
 
