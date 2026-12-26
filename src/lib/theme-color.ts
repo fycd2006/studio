@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId } from "react";
+import { syncNativeSystemBars } from "@/lib/capacitor-bridge";
 
 export const THEME_COLOR_LIGHT = "#F7F4F0";
 export const THEME_COLOR_DARK = "#0B1012";
@@ -118,6 +119,8 @@ function applyChromeToDocument() {
   document.documentElement.style.colorScheme = scheme;
   // Keep <html> canvas aligned with the active surface (Light/Dark, Login wall, Saver Mode, dimmed scrims)
   document.documentElement.style.backgroundColor = color;
+  // Sync native Android status & navigation bars when running inside Capacitor shell
+  syncNativeSystemBars(color, scheme);
 }
 
 export function setBaseThemeChrome(color: string, scheme: "light" | "dark") {

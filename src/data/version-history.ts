@@ -19,6 +19,27 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.6.0",
+    "version": "2.6.0",
+    "label": "功能更新",
+    "date": "2026-12-26",
+    "title": "新增 Android 原生殼（Capacitor）、頂底系統列即時同色與原生 Google 登入",
+    "summary": "新增 Capacitor 7 Android 原生殼並整合 GitHub Actions 雲端自動打包正式簽章 APK；在 Android App 內可毫秒級同步頂部狀態列與底部系統手勢列顏色、鎖定外層縮放、啟用原生觸覺回饋與 Android 原生 Google 登入（iOS 維持免費 PWA 體驗）。",
+    "changes": {
+      "added": [
+        "新增 Capacitor 7 Android 原生殼專案（tw.edu.ntut.cdcamp），指向正式線上工作台並附離線備援頁與品牌啟動圖示；網站日後更新免重包 APK。",
+        "新增 Android 原生 SystemChromePlugin，即時同步系統頂部狀態列與底部手勢導覽列底色及圖示深淺反白（支援深淺主題、抽屜彈窗變暗與計時省電模式）。",
+        "整合 @capacitor-firebase/authentication 原生 Android Google 登入，避開 Google 封鎖 WebView 彈窗登入的限制，並串接 @capacitor/haptics 觸覺回饋與實體返回鍵。",
+        "新增 GitHub Actions 雲端打包 APK 工作流程（Build Android APK）與設定文件（docs/android-capacitor.md），簽章金鑰與 Firebase 設定皆透過 GitHub Secrets 安全管理。"
+      ],
+      "improved": [
+        "於 Android 原生 WebView 層停用外層頁面縮放，保留內層闖關表格、教案表格與繪圖藍圖的獨立縮放手勢。",
+        "改善瀏覽器環境偵測，避免 Capacitor 原生殼被誤判為第三方內建瀏覽器或重複跳出 PWA 安裝提示。"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "id": "release-2.5.4",
     "version": "2.5.4",
     "label": "更新項目",

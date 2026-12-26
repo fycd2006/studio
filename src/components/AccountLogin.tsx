@@ -8,10 +8,12 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth";
+import { getNativeGoogleIdToken, isCapacitorNative } from "@/lib/capacitor-bridge";
 import { useFirebase } from "@/firebase/provider";
 import { useAuth } from "@/lib/auth-context";
 import { updateAccount } from "@/lib/update-account";
@@ -201,6 +203,11 @@ export function AccountLogin() {
           {login && <>
             <Button type="button" variant="outline" className="h-11 w-full gap-2.5 rounded-full border-0 bg-surface-container-high text-foreground hover:bg-surface-container-hover hover:text-foreground"
               disabled={busy || isLoading} onClick={() => void perform(async () => {
+                if (isCapacitorNative()) {
+                  const idToken = await getNativeGoogleIdToken();
+                  await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+                  return;
+                }
                 const env = detectBrowserEnv();
                 if (env.isInAppBrowser) {
                   throw new Error(`Google 安全性政策禁止於 ${env.inAppName} 內建瀏覽器登入，請點上方「用外部瀏覽器開啟」改用 ${env.isIOS ? "Safari" : "Chrome"}，或直接使用下方 Email 密碼登入。`);

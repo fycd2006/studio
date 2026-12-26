@@ -8,6 +8,7 @@ import {
   THEME_COLOR_LIGHT,
   setBaseThemeChrome,
 } from "@/lib/theme-color"
+import { registerNativeBackHandler } from "@/lib/capacitor-bridge"
 
 function ThemeColorSync() {
   const { resolvedTheme } = useTheme()
@@ -123,6 +124,11 @@ function ViewportZoomGuard() {
   return null
 }
 
+function CapacitorAppBridge() {
+  useEffect(() => registerNativeBackHandler(), [])
+  return null
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <NextThemesProvider
@@ -133,6 +139,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     >
       <ThemeColorSync />
       <ViewportZoomGuard />
+      <CapacitorAppBridge />
       {children}
     </NextThemesProvider>
   )

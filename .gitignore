@@ -69,5 +69,15 @@ ts_errors.txt
 client_secret_*.json
 *firebase-adminsdk*.json
 .agents/
+# Capacitor Android secrets & build artifacts (NEVER commit keys or google-services.json)
+android/app/google-services.json
+android/app/*.jks
+android/app/*.keystore
+android/key.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+
 __pycache__/
 *.pyc
