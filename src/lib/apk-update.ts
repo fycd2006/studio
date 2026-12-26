@@ -4,7 +4,7 @@
  * App 開的就是線上網站，網站更新不用重裝；只有 `android/`、`capacitor.config.ts` 或 Capacitor 套件
  * 變了才需要，所以不能拿網站版本來比。忘記改這裡，`tests/unit/apk-update.test.ts` 會紅。
  */
-export const ANDROID_SHELL_VERSION = "2.6.2";
+export const ANDROID_SHELL_VERSION = "2.9.0";
 
 const LATEST_RELEASE_API = "https://api.github.com/repos/fycd2006/studio/releases/latest";
 const APK_ASSET = "NTUT-CD-Camp-android.apk";

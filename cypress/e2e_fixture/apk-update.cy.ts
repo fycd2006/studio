@@ -9,6 +9,7 @@
  * 測不到的部分要用真手機確認：按下載會不會交給瀏覽器、裝完版本有沒有變。
  */
 import type { CampScenario } from '../plugins/firestore';
+import { ANDROID_SHELL_VERSION } from '../../src/lib/apk-update';
 
 const insideApp = (version: string) => (win: Cypress.AUTWindow) => {
   Object.assign(win, {
@@ -64,14 +65,14 @@ describe('Android App 更新提醒', () => {
   });
 
   it('App 本身是新的就不提醒，也不去查 GitHub', () => {
-    visit('/settings', '2.6.2');
+    visit('/settings', ANDROID_SHELL_VERSION);
     cy.contains('button', '登出系統').should('be.visible');
     cy.get('@getInfo').should('have.been.calledWith', 'App', 'getInfo');
     cy.getByTestId('settings-mobile-apk-download').should('not.exist');
     cy.getByTestId('apk-update-prompt').should('not.exist');
     cy.get('@release.all').should('have.length', 0);
 
-    visit('/settings?tab=preferences', '2.6.2');
+    visit('/settings?tab=preferences', ANDROID_SHELL_VERSION);
     cy.getByTestId('settings-android-apk').should('contain.text', '目前已使用 App');
   });
 });

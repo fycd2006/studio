@@ -20,6 +20,50 @@ import type { UserSettings } from '@/types/plan';
 /** 沒有設定時長時的退路，與 `timer-context` 原本的 `40 * 60` 一致。 */
 export const DEFAULT_DURATION_SECONDS = 40 * 60;
 
+/** 全體統一的時間到響鈴長度（秒）。 */
+export const DEFAULT_ALARM_DURATION_SECONDS = 5;
+export const ALARM_DURATION_OPTIONS = [3, 5, 10, 15, 30] as const;
+const MIN_ALARM_DURATION_SECONDS = 1;
+const MAX_ALARM_DURATION_SECONDS = 60;
+
+/** 兩短聲 × 兩輪（毫秒）。 */
+export const REMINDER_BEEP_OFFSETS_MS = [0, 300, 1000, 1300] as const;
+/** 急促高頻四連響（每組 880ms）。 */
+const TIMEUP_GROUP_OFFSETS_MS = [0, 165, 330, 495] as const;
+const TIMEUP_GROUP_STRIDE_MS = 880;
+
+/** 將響鈴秒數正規化至 1..60 的整數，無效值退回預設 5 秒。 */
+export function normalizeAlarmDuration(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_ALARM_DURATION_SECONDS;
+  }
+  const rounded = Math.round(value);
+  return Math.min(MAX_ALARM_DURATION_SECONDS, Math.max(MIN_ALARM_DURATION_SECONDS, rounded));
+}
+
+/**
+ * 產生響鈴排程（毫秒偏移量）。
+ * - `reminder`：兩短聲 × 兩輪（`[0, 300, 1000, 1300]`）。
+ * - `timeup`：急促四連響每 880ms 重複一組，直到滿 `durationSeconds` 秒（至少一組）。
+ */
+export function buildAlarmSchedule(
+  pattern: 'reminder' | 'timeup',
+  durationSeconds?: number,
+): number[] {
+  if (pattern === 'reminder') {
+    return [...REMINDER_BEEP_OFFSETS_MS];
+  }
+  const limitMs = normalizeAlarmDuration(durationSeconds) * 1000;
+  const groupSpanMs = TIMEUP_GROUP_OFFSETS_MS[TIMEUP_GROUP_OFFSETS_MS.length - 1];
+  const offsets: number[] = [];
+  for (let base = 0; base === 0 || base + groupSpanMs < limitMs; base += TIMEUP_GROUP_STRIDE_MS) {
+    for (const rel of TIMEUP_GROUP_OFFSETS_MS) {
+      offsets.push(base + rel);
+    }
+  }
+  return offsets;
+}
+
 /**
  * 一輪走到哪裡了。
  *
@@ -213,4 +257,25 @@ export function writeClaimed(roundKey: number, ids: ReadonlySet<string>): void {
   } catch {
     /* 無痕模式：這一輪可能重複響一次，但不影響其他行為 */
   }
+}
+
+/**
+ * 將校正後的伺服器截止時刻（`targetEndTime`）換算回裝置本機時鐘毫秒，
+ * 供 Android 原生 `AlarmManager.setAlarmClock()` 排程鎖屏／省電模式強制喚醒。
+ */
+export function computeNativeAlarmTimestamps(args: {
+  targetEndTime: number;
+  durationSeconds: number;
+  serverTimeOffsetMs: number;
+  nowMs?: number;
+}): { reminderAtMs: number | null; timeupAtMs: number | null } {
+  const nowMs = args.nowMs ?? Date.now();
+  const localEndMs = Math.round(args.targetEndTime - args.serverTimeOffsetMs);
+  const timeupAtMs = localEndMs > nowMs + 500 ? localEndMs : null;
+  const reminderCandidate = localEndMs - 180_000;
+  const reminderAtMs =
+    args.durationSeconds > 180 && reminderCandidate > nowMs + 500
+      ? reminderCandidate
+      : null;
+  return { reminderAtMs, timeupAtMs };
 }
