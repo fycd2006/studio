@@ -50,7 +50,7 @@ export function MobileFloatingDock({
   isItemActive,
   onNavClick,
   isPlanDetail,
-  isNavbarVisible,
+  isNavbarVisible: _isNavbarVisible,
   audioUnlocked,
   onToggleAudio,
 }: MobileFloatingDockProps) {
@@ -243,27 +243,24 @@ export function MobileFloatingDock({
 
   return (
     <>
-      {/* Breathable bottom veil so scrolling cards dissolve softly behind the dock */}
+      {/* Seamless bottom fade veil extending cleanly into safe area */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 inset-x-0 z-40 h-28 md:hidden bg-gradient-to-t from-background via-background/85 to-transparent"
+        className="pointer-events-none fixed bottom-0 inset-x-0 z-40 h-24 md:hidden bg-gradient-to-t from-background via-background/80 to-transparent"
       />
 
-      {/* Unified Floating Glass Island */}
+      {/* Unified Floating Glass Island — pinned rock-solid (no scroll-driven translate jitter) */}
       <div
         ref={dockRef}
-        className={cn(
-          "fixed inset-x-4 z-50 md:hidden transition-[transform,opacity] duration-300",
-          !isNavbarVisible && !isDrawerOpen && "translate-y-1 opacity-90"
-        )}
+        className="fixed inset-x-4 z-50 md:hidden [transform:translateZ(0)]"
         style={{ bottom: "max(0.875rem, env(safe-area-inset-bottom))" }}
       >
         <div
           data-testid="mobile-dock"
           className={cn(
-            "rounded-[30px] overflow-hidden backdrop-blur-[32px] backdrop-saturate-[1.85] border-[0.5px] transition-colors duration-300",
-            "bg-[#FFFEFB]/[0.82] border-[#1F1915]/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_16px_38px_-12px_rgba(31,25,21,0.14)]",
-            "dark:bg-[#12181C]/[0.74] dark:border-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_14px_34px_-10px_rgba(0,0,0,0.55)]",
+            "rounded-[30px] overflow-hidden backdrop-blur-[28px] backdrop-saturate-[1.7] border-[0.5px] transition-colors duration-300",
+            "bg-[#FFFEFB]/[0.88] border-[#1F1915]/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_8px_24px_-8px_rgba(31,25,21,0.12)]",
+            "dark:bg-[#12181C]/[0.82] dark:border-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_10px_28px_-8px_rgba(0,0,0,0.48)]",
             isAlertTone && "border-red-500/35 dark:border-red-400/35"
           )}
         >

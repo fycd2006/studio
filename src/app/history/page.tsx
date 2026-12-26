@@ -4,6 +4,7 @@ import { usePlans } from "@/hooks/use-plans";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
+import { useTranslation } from "@/lib/i18n-context";
 import { withPersonnelNames } from "@/lib/plan-personnel";
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
@@ -32,6 +33,8 @@ function getLastEditorLabel(plan: LessonPlan): string | null {
 
 export default function HistoryOverview() {
   const prefersReducedMotion = useReducedMotion();
+  const { language } = useTranslation();
+  const isEn = language === "en";
   const { memberNicknames, nicknameIndex } = useAuth();
   const { plans, groups, setActivePlanId } = usePlans();
   const router = useRouter();
@@ -56,14 +59,14 @@ export default function HistoryOverview() {
           g.slug.toLowerCase() === (plan.category || "").toLowerCase(),
       );
       const label = matchedGroup
-        ? matchedGroup.nameZh
+        ? (isEn ? matchedGroup.nameEn : matchedGroup.nameZh)
         : plan.category === "activity"
-          ? "活動組"
+          ? (isEn ? "Activity Group" : "活動組")
           : plan.category === "teaching"
-            ? "教學組"
-            : plan.category || "未分類";
+            ? (isEn ? "Teaching Group" : "教學組")
+            : plan.category || (isEn ? "Uncategorized" : "未分類");
       const badge = getUnifiedGroupBadgeParams(matchedGroup?.slug || plan.category, label);
-      const title = stripHtml(plan.activityName) || "未命名文件";
+      const title = stripHtml(plan.activityName) || (isEn ? "Untitled Document" : "未命名文件");
       const category = plan.scheduledName || "";
       const members = withPersonnelNames(plan, memberNicknames, nicknameIndex).members;
       const lastEditor = getLastEditorLabel(plan);
@@ -78,7 +81,7 @@ export default function HistoryOverview() {
         lastEditor,
       };
     });
-  }, [recentPlans, groups, memberNicknames, nicknameIndex]);
+  }, [recentPlans, groups, memberNicknames, nicknameIndex, isEn]);
 
   const filteredPlans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -99,14 +102,14 @@ export default function HistoryOverview() {
       <div className="mx-auto max-w-[1060px] px-4 pb-28 pt-20 sm:px-8 md:pt-24">
         <div className="mb-6">
           <PageHeader
-            title="近期異動紀錄"
-            subtitle="僅顯示最近 30 天內有異動的教案與活動"
+            title={isEn ? "Recent Activity" : "近期異動紀錄"}
+            subtitle={isEn ? "Plans and activities updated in the last 30 days" : "僅顯示最近 30 天內有異動的教案與活動"}
             extra={
               <TonalPillButton
                 variant="tonal"
                 size="icon"
-                aria-label="返回首頁"
-                title="返回首頁"
+                aria-label={isEn ? "Back to Home" : "返回首頁"}
+                title={isEn ? "Back to Home" : "返回首頁"}
                 onClick={() => router.push("/")}
                 className="order-first min-h-11 min-w-11 bg-surface-container hover:bg-surface-container-high md:min-h-9 md:min-w-9"
               >
@@ -189,8 +192,8 @@ export default function HistoryOverview() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜尋標題、分類、組別或成員…"
-                aria-label="搜尋近期異動紀錄"
+                placeholder={isEn ? "Search title, type, group, or member…" : "搜尋標題、分類、組別或成員…"}
+                aria-label={isEn ? "Search recent activity" : "搜尋近期異動紀錄"}
                 className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10"
               />
               {searchQuery && (
@@ -206,8 +209,8 @@ export default function HistoryOverview() {
             </div>
             <p className="text-xs tabular-nums text-muted-foreground">
               {searchQuery.trim()
-                ? `符合 ${filteredPlans.length} / ${recentPlans.length} 筆`
-                : `共 ${recentPlans.length} 筆異動`}
+                ? (isEn ? `${filteredPlans.length} / ${recentPlans.length} matched` : `符合 ${filteredPlans.length} / ${recentPlans.length} 筆`)
+                : (isEn ? `${recentPlans.length} updates` : `共 ${recentPlans.length} 筆異動`)}
             </p>
           </div>
         )}
@@ -217,9 +220,9 @@ export default function HistoryOverview() {
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-container-high text-muted-foreground">
               <History className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h3 className="mb-1.5 text-lg font-medium text-foreground">最近無異動紀錄</h3>
+            <h3 className="mb-1.5 text-lg font-medium text-foreground">{isEn ? "No Recent Activity" : "最近無異動紀錄"}</h3>
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-              過去 30 天內沒有任何教案被新增或修改。團隊的最新進度將會即時顯示於此。
+              {isEn ? "No plans have been added or modified in the past 30 days." : "過去 30 天內沒有任何教案被新增或修改。團隊的最新進度將會即時顯示於此。"}
             </p>
           </TonalCard>
         ) : filteredPlans.length === 0 ? (
@@ -227,9 +230,9 @@ export default function HistoryOverview() {
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-container-high text-muted-foreground">
               <Search className="h-5 w-5" aria-hidden="true" />
             </div>
-            <h3 className="mb-1 text-base font-medium text-foreground">找不到符合條件的紀錄</h3>
+            <h3 className="mb-1 text-base font-medium text-foreground">{isEn ? "No matching records" : "找不到符合條件的紀錄"}</h3>
             <p className="mb-4 max-w-sm text-sm text-muted-foreground">
-              試試其他標題、分類、組別或成員關鍵字。
+              {isEn ? "Try another title, category, group, or member keyword." : "試試其他標題、分類、組別或成員關鍵字。"}
             </p>
             <TonalPillButton
               variant="tonal"
@@ -237,7 +240,7 @@ export default function HistoryOverview() {
               className="min-h-11 px-4 md:min-h-9"
               onClick={() => setSearchQuery("")}
             >
-              清除搜尋
+              {isEn ? "Clear search" : "清除搜尋"}
             </TonalPillButton>
           </TonalCard>
         ) : viewType === "grid" ? (
@@ -306,10 +309,10 @@ export default function HistoryOverview() {
           <div className="overflow-hidden bg-transparent dark:rounded-[24px] dark:bg-surface-container md:dark:rounded-[28px]">
             <div className="hidden grid-cols-[28px_minmax(0,1.8fr)_104px_minmax(0,1fr)_164px] items-center gap-4 border-b border-foreground/[0.08] px-2 py-3 text-[13px] font-medium text-fg-secondary dark:px-6 md:grid">
               <div aria-hidden="true" />
-              <div>教案名稱</div>
-              <div>組別</div>
-              <div>負責人</div>
-              <div className="text-right">最後修改 / 編輯者</div>
+              <div>{isEn ? "Plan Name" : "教案名稱"}</div>
+              <div>{isEn ? "Group" : "組別"}</div>
+              <div>{isEn ? "Owner" : "負責人"}</div>
+              <div className="text-right">{isEn ? "Last Updated / Editor" : "最後修改 / 編輯者"}</div>
             </div>
 
             <div className="divide-y divide-foreground/[0.08]">

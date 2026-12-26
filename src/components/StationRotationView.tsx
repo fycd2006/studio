@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { m, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Flag, MapPin, RotateCcw } from "lucide-react";
 import type { LessonPlan, RotationTableData } from "@/types/plan";
 import { useAuth } from "@/lib/auth-context";
@@ -8,7 +9,8 @@ import { rotationStop, REST, shortTeamLabel, teamInCell } from "@/lib/rotation-i
 import { stationAssignees } from "@/lib/rotation-personnel";
 import { cn, stripHtml } from "@/lib/utils";
 import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
-import { triggerHaptic } from "@/lib/m3-motion";
+import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
+import { useTranslation } from "@/lib/i18n-context";
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
@@ -72,6 +74,9 @@ export function StationRotationView({
   initialRoundIndex?: number;
 }) {
   const { member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
+  const { language } = useTranslation();
+  const isEn = language === "en";
+  const prefersReducedMotion = useReducedMotion();
   const [showAll, setShowAll] = useState(false);
   const [focusedRound, setFocusedRound] = useState(Math.max(0, initialRoundIndex));
 
@@ -118,70 +123,79 @@ export function StationRotationView({
     <section aria-labelledby="station-itinerary-title" className="mx-auto w-full max-w-[920px] space-y-3.5">
       <h2 id="station-itinerary-title" className="sr-only">關卡行程</h2>
 
-      {/* Slim single-row control bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <div role="group" aria-label="關卡篩選" className="inline-flex rounded-full bg-surface-container p-1 gap-0.5">
-          <button
-            type="button"
-            aria-pressed={!showAll}
-            onClick={() => { setShowAll(false); triggerHaptic(6); }}
-            className={cn(
-              "h-9 md:h-8 rounded-full px-3.5 text-xs font-medium cursor-pointer tabular-nums transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-              !showAll
-                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            我的關卡 ({myStationCount})
-          </button>
-          <button
-            type="button"
-            aria-pressed={showAll}
-            onClick={() => { setShowAll(true); triggerHaptic(6); }}
-            className={cn(
-              "h-9 md:h-8 rounded-full px-3.5 text-xs font-medium cursor-pointer tabular-nums transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
-              showAll
-                ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            全部 ({totalStations})
-          </button>
+      {/* Slim single-row control bar (unified 40px mobile / 32px desktop heights) */}
+      <div className="no-print flex items-center justify-between gap-2 px-0.5">
+        <div role="group" aria-label="關卡篩選" className="inline-flex h-10 md:h-8 shrink-0 items-center rounded-full bg-surface-container p-1 md:p-0.5 gap-0.5">
+          {(
+            [
+              { value: false, label: isEn ? `My Stations (${myStationCount})` : `我的關卡 (${myStationCount})` },
+              { value: true, label: isEn ? `All (${totalStations})` : `全部 (${totalStations})` },
+            ] as const
+          ).map(({ value, label }) => {
+            const active = showAll === value;
+            return (
+              <button
+                key={String(value)}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setShowAll(value);
+                  triggerHaptic(6);
+                }}
+                className={cn(
+                  "relative h-8 md:h-7 rounded-full px-3 text-xs tabular-nums whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                  active
+                    ? "text-tonal-on-primary-soft font-semibold"
+                    : "text-muted-foreground hover:text-foreground font-medium",
+                )}
+              >
+                {active && (
+                  <m.span
+                    layoutId="station-filter-pill"
+                    transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-tonal-primary-soft"
+                  />
+                )}
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {maxRounds > 0 && (
-          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             {clampedGlobalRound !== liveRoundIdx && (
-              <>
+              <div className="hidden sm:inline-flex items-center gap-1.5">
                 <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                  預覽中
+                  {isEn ? "Preview" : "預覽中"}
                 </span>
                 <button
                   type="button"
                   onClick={() => { setFocusedRound(liveRoundIdx); triggerHaptic(6); }}
-                  className="inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft cursor-pointer transition-[transform,border-radius] duration-150 active:scale-[0.95] active:rounded-[10px] motion-reduce:transition-none"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                 >
                   <RotateCcw className="size-3" aria-hidden="true" />
-                  <span className="tabular-nums">回到第 {liveRoundIdx + 1} 輪</span>
+                  <span className="tabular-nums whitespace-nowrap">{isEn ? `Back to R${liveRoundIdx + 1}` : `回到第 ${liveRoundIdx + 1} 輪`}</span>
                 </button>
-              </>
+              </div>
             )}
             <button
               type="button"
-              aria-label="上一輪"
+              aria-label={isEn ? "Previous round" : "上一輪"}
               disabled={clampedGlobalRound <= 0}
               onClick={() => { setFocusedRound(Math.max(0, clampedGlobalRound - 1)); triggerHaptic(6); }}
-              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[11px] motion-reduce:transition-none"
+              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
-            <span className="px-1 tabular-nums">第 {clampedGlobalRound + 1} 輪</span>
+            <span className="px-0.5 tabular-nums whitespace-nowrap">{isEn ? `R${clampedGlobalRound + 1}` : `第 ${clampedGlobalRound + 1} 輪`}</span>
             <button
               type="button"
-              aria-label="下一輪"
+              aria-label={isEn ? "Next round" : "下一輪"}
               disabled={clampedGlobalRound >= maxRounds - 1}
               onClick={() => { setFocusedRound(Math.min(maxRounds - 1, clampedGlobalRound + 1)); triggerHaptic(6); }}
-              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[11px] motion-reduce:transition-none"
+              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
             >
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
@@ -189,8 +203,28 @@ export function StationRotationView({
         )}
       </div>
 
+      {maxRounds > 0 && clampedGlobalRound !== liveRoundIdx && (
+        <div className="no-print flex sm:hidden items-center justify-between gap-2 px-0.5">
+          <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+            {isEn ? "Preview" : "預覽中"}
+          </span>
+          <button
+            type="button"
+            onClick={() => { setFocusedRound(liveRoundIdx); triggerHaptic(6); }}
+            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+          >
+            <RotateCcw className="size-3" aria-hidden="true" />
+            <span className="tabular-nums whitespace-nowrap">{isEn ? `Back to R${liveRoundIdx + 1}` : `回到第 ${liveRoundIdx + 1} 輪`}</span>
+          </button>
+        </div>
+      )}
+
       {maxRounds > 1 && (
-        <div className="no-print flex flex-wrap items-center justify-center gap-0.5 px-0.5" role="group" aria-label="切換輪次">
+        <div
+          className="no-print flex items-center justify-center gap-0.5 overflow-x-auto no-scrollbar overscroll-x-contain px-0.5"
+          role="group"
+          aria-label="切換輪次"
+        >
           {Array.from({ length: maxRounds }, (_, i) => (
             <button
               key={i}
@@ -225,16 +259,16 @@ export function StationRotationView({
           </div>
           <p className="text-sm text-muted-foreground">
             {!tables.length
-              ? "此日期尚無已發布的闖關表。請確認上方日期，或等待活動組發布排程。"
+              ? (isEn ? "No published rotation tables for this day." : "此日期尚無已發布的闖關表。請確認上方日期，或等待活動組發布排程。")
               : showAll
-                ? "此闖關表尚未新增任何關卡。"
+                ? (isEn ? "No stations added to this table yet." : "此闖關表尚未新增任何關卡。")
                 : memberDirectoryReady
-                  ? "此日期沒有指派你擔任主／副關主的關卡。若需查看其他關卡，請切換至「全部」。"
-                  : "正在載入關主資料…"}
+                  ? (isEn ? "No stations assigned to you on this day. Switch to \"All\" to view all stations." : "此日期沒有指派你擔任主／副關主的關卡。若需查看其他關卡，請切換至「全部」。")
+                  : (isEn ? "Loading station hosts…" : "正在載入關主資料…")}
           </p>
           {tables.length > 0 && !showAll && memberDirectoryReady && (
             <TonalPillButton variant="tonal" size="sm" onClick={() => setShowAll(true)}>
-              切換至全部關卡
+              {isEn ? "Show All Stations" : "切換至全部關卡"}
             </TonalPillButton>
           )}
         </TonalCard>
@@ -257,7 +291,13 @@ export function StationRotationView({
               {stations.map(({ station, column, lead, assistant, isLead, isAssistant }) => {
                 const leadNames = lead.map((entry) => (entry.uid && memberNicknames.get(entry.uid)) || entry.name).join("、");
                 const assistantNames = assistant.map((entry) => (entry.uid && memberNicknames.get(entry.uid)) || entry.name).join("、");
-                const roleLabel = isLead && isAssistant ? "主 / 副關主" : isLead ? "主關主" : isAssistant ? "副關主" : null;
+                const roleLabel = isLead && isAssistant
+                  ? (isEn ? "Lead & Asst" : "主 / 副關主")
+                  : isLead
+                    ? (isEn ? "Lead Host" : "主關主")
+                    : isAssistant
+                      ? (isEn ? "Co-Host" : "副關主")
+                      : null;
 
                 return (
                   <TonalCard
@@ -279,11 +319,11 @@ export function StationRotationView({
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1 font-medium text-tonal-primary">
                           <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span>{stripHtml(station.location) || "未填寫"}</span>
+                          <span>{stripHtml(station.location) || (isEn ? "TBD" : "未填寫")}</span>
                         </span>
                         <span className="text-muted-foreground/50" aria-hidden="true">·</span>
                         <span className="truncate">
-                          主 {leadNames || "—"} / 副 {assistantNames || "—"}
+                          {isEn ? `Lead ${leadNames || "—"} / Asst ${assistantNames || "—"}` : `主 ${leadNames || "—"} / 副 ${assistantNames || "—"}`}
                         </span>
                       </div>
                     </header>
@@ -305,7 +345,7 @@ export function StationRotationView({
                                 aria-pressed={isFocused}
                                 onClick={() => setFocusedRound(index)}
                                 className={cn(
-                                  "flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                                  "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-left transition-[background-color,transform] duration-150 active:scale-[0.99] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                                   isLive
                                     ? "py-2.5 bg-tonal-primary-soft/65"
                                     : isFocused
@@ -322,10 +362,10 @@ export function StationRotationView({
                                     R{pad2(index + 1)}
                                   </span>
                                   {isLive ? (
-                                    <span className="text-xs font-semibold text-tonal-primary">現在</span>
+                                    <span className="text-xs font-semibold text-tonal-primary">{isEn ? "Now" : "現在"}</span>
                                   ) : isNext ? (
                                     <span className="rounded-full bg-surface-container-high px-2 py-0.5 text-xs text-muted-foreground">
-                                      下一輪
+                                      {isEn ? "Next" : "下一輪"}
                                     </span>
                                   ) : null}
                                 </div>

@@ -100,13 +100,13 @@ function MenuGlyph({ open, hovered = false }: { open: boolean; hovered?: boolean
 
 function menuButtonClass(open: boolean) {
   return cn(
-    "group h-11 w-11 md:h-9 md:w-9 inline-flex items-center justify-center cursor-pointer select-none",
-    "transition-[background-color,color,box-shadow,transform,border-radius] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
-    "active:scale-[0.92] motion-reduce:transition-none motion-reduce:active:scale-100",
+    "group h-11 w-11 md:h-9 md:w-9 inline-flex items-center justify-center rounded-full cursor-pointer select-none",
+    "transition-[background-color,color,box-shadow,transform,filter] duration-150 ease-out",
+    "active:scale-[0.94] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none motion-reduce:active:scale-100",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
     open
-      ? "rounded-[13px] bg-tonal-primary-soft text-tonal-on-primary-soft ring-1 ring-tonal-primary/25 shadow-[0_4px_14px_-4px_rgba(194,65,12,0.22)] dark:ring-tonal-primary/35 dark:shadow-[inset_0_1px_0_rgba(255,210,180,0.18),0_6px_18px_-6px_rgba(0,0,0,0.55)]"
-      : "rounded-full active:rounded-[13px] bg-white/90 text-foreground ring-1 ring-foreground/[0.07] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white hover:shadow-[0_4px_14px_-4px_rgba(37,30,25,0.16)] dark:bg-surface-container/90 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_4px_14px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high",
+      ? "bg-tonal-primary-soft text-tonal-on-primary-soft ring-1 ring-tonal-primary/25 shadow-[0_4px_14px_-4px_rgba(194,65,12,0.22)] dark:ring-tonal-primary/35 dark:shadow-[inset_0_1px_0_rgba(255,210,180,0.18),0_6px_18px_-6px_rgba(0,0,0,0.55)]"
+      : "bg-white/90 text-foreground ring-1 ring-foreground/[0.07] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white hover:shadow-[0_4px_14px_-4px_rgba(37,30,25,0.16)] dark:bg-surface-container/90 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_4px_14px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high",
   );
 }
 
@@ -330,6 +330,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
     const handleScroll = () => {
       const currentY = window.scrollY;
+      // Ignore top/bottom overscroll rubber-banding so bars never jitter at edges.
+      if (currentY <= 0) {
+        setIsNavbarVisible(true);
+        lastScrollY.current = 0;
+        return;
+      }
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      if (maxScroll <= 0 || currentY >= maxScroll - 2) return;
       if (Math.abs(currentY - lastScrollY.current) < THRESHOLD) return;
       const goingDown = currentY > lastScrollY.current && currentY > 60;
       setIsNavbarVisible(!goingDown);
@@ -388,7 +396,8 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   }, [router]);
 
   const displayNickname = member?.nickname?.trim() || "";
-  const roleLabel = role === "admin" ? "管理員" : "組員";
+  const isEn = language === "en";
+  const roleLabel = role === "admin" ? (isEn ? "Admin" : "管理員") : (isEn ? "Crew" : "組員");
   const avatarInitial = (displayNickname || roleLabel).slice(0, 1);
   const activeThemeMode: "light" | "dark" =
     themeMounted && resolvedTheme === "dark" ? "dark" : "light";
@@ -564,7 +573,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                                 language === "zh" ? group.nameZh : group.nameEn,
                               );
                             }}
-                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white px-2.5 py-2 text-left text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(37,30,25,0.06)] ring-1 ring-foreground/[0.04] transition-[background-color,color,transform,border-radius] duration-150 hover:bg-tonal-primary-soft hover:text-tonal-on-primary-soft active:scale-[0.96] active:rounded-[9px] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:bg-tonal-primary-soft md:min-h-9"
+                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white px-2.5 py-2 text-left text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(37,30,25,0.06)] ring-1 ring-foreground/[0.04] transition-[background-color,color,transform,filter] duration-150 ease-out hover:bg-tonal-primary-soft hover:text-tonal-on-primary-soft active:scale-[0.97] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:bg-tonal-primary-soft md:min-h-9"
                           >
                             <span
                               className="h-2 w-2 shrink-0 rounded-full"
@@ -646,8 +655,16 @@ export function TransparentNavbar({ groups }: NavbarProps) {
         >
           {(
             [
-              { value: "light", label: "淺色", Icon: Sun },
-              { value: "dark", label: "深色", Icon: Moon },
+              {
+                value: "light",
+                label: isEn ? "Light" : "淺色",
+                Icon: Sun,
+              },
+              {
+                value: "dark",
+                label: isEn ? "Dark" : "深色",
+                Icon: Moon,
+              },
             ] as const
           ).map(({ value, label, Icon }) => {
             const isSelected = themeMounted && activeThemeMode === value;
@@ -709,7 +726,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
-          <span>近期異動紀錄</span>
+          <span>{isEn ? "Recent Activity" : "近期異動紀錄"}</span>
         </Link>
 
         <Link
@@ -752,7 +769,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
-          <span>回報網站問題</span>
+          <span>{isEn ? "Report Issue" : "回報網站問題"}</span>
         </Link>
       </div>
     </div>
@@ -763,10 +780,10 @@ export function TransparentNavbar({ groups }: NavbarProps) {
       {/* ── 1. TOP HEADER ── */}
       <header
         className={cn(
-          "pointer-events-none fixed left-0 top-0 z-40 w-full px-4 py-3 transition-[background-color,border-color] duration-200 motion-reduce:transition-none sm:px-8 sm:py-3.5",
+          "pointer-events-none fixed left-0 top-0 z-40 w-full px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-[background-color,border-color] duration-200 motion-reduce:transition-none sm:px-8 sm:pb-3.5 sm:pt-[max(0.875rem,env(safe-area-inset-top))]",
           isPlanDetail && "hidden",
           isScrolled
-            ? "border-b border-foreground/[0.08] bg-background/90 backdrop-blur-md"
+            ? "border-b border-foreground/[0.06] bg-background/85 backdrop-blur-md"
             : "border-b border-transparent bg-transparent",
         )}
       >
@@ -791,7 +808,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 />
               </div>
               <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-foreground sm:text-[16px]">
-                北科崇德
+                {isEn ? "NTUT CD" : "北科崇德"}
               </span>
             </Link>
           </div>
@@ -894,7 +911,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 setIsMobileMenuOpen(false);
                 setIsCampSwitcherExpanded(false);
               }}
-              aria-label="關閉選單"
+              aria-label={isEn ? "Close menu" : "關閉選單"}
               className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-surface-container text-foreground transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <X className="h-4 w-4" aria-hidden="true" />

@@ -26,6 +26,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = language === 'en' ? 'en' : 'zh-TW';
+  }, [language]);
+
   const changeLanguage = useCallback((lang: Language) => {
     setLanguage(lang);
     localStorage.setItem('app_lang', lang);

@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/lib/i18n-context";
 
 /* ── 1. PageHeader — 全站統一單行頁首（無 eyebrow、無 //、無外框） ── */
 
@@ -110,10 +111,10 @@ const PILL_VARIANT_CLASS: Record<NonNullable<TonalPillButtonProps["variant"]>, s
 };
 
 const PILL_SIZE_CLASS: Record<NonNullable<TonalPillButtonProps["size"]>, string> = {
-  sm: "relative h-9 px-3 text-xs rounded-full active:rounded-[11px] after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] md:after:hidden",
-  md: "h-10 px-4 text-sm rounded-full active:rounded-[13px]",
-  lg: "h-[54px] px-6 text-[15px] rounded-full active:rounded-[18px]",
-  icon: "relative h-9 w-9 p-0 rounded-full active:rounded-[11px] after:absolute after:-inset-1 after:content-[''] md:after:hidden",
+  sm: "relative h-9 px-3 text-xs rounded-full after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] md:after:hidden",
+  md: "h-10 px-4 text-sm rounded-full",
+  lg: "h-[54px] px-6 text-[15px] rounded-full",
+  icon: "relative h-9 w-9 p-0 rounded-full after:absolute after:-inset-1 after:content-[''] md:after:hidden",
 };
 
 export const TonalPillButton = React.forwardRef<HTMLButtonElement, TonalPillButtonProps>(
@@ -134,10 +135,10 @@ export const TonalPillButton = React.forwardRef<HTMLButtonElement, TonalPillButt
         type={type}
         className={cn(
           "inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap cursor-pointer select-none",
-          "transition-[background-color,color,opacity,transform,border-radius,box-shadow] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
-          "active:scale-[0.95] motion-reduce:transition-none motion-reduce:active:scale-100 motion-reduce:active:rounded-full",
+          "transition-[background-color,color,opacity,transform,box-shadow,filter] duration-150 ease-out",
+          "active:scale-[0.97] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none motion-reduce:active:scale-100",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          "disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 disabled:active:rounded-full",
+          "disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 disabled:active:brightness-100",
           PILL_VARIANT_CLASS[variant],
           PILL_SIZE_CLASS[size],
           className,
@@ -167,6 +168,12 @@ export function LockTogglePill({
   className,
 }: LockTogglePillProps) {
   const prefersReducedMotion = useReducedMotion();
+  const { language } = useTranslation();
+  const isEn = language === "en";
+  const label = isLocked ? (isEn ? "Locked" : "已鎖定") : (isEn ? "Unlocked" : "已解鎖");
+  const ariaTitle = isLocked
+    ? (isEn ? "Tap to unlock editing" : "點擊解鎖編輯")
+    : (isEn ? "Tap to lock editing" : "點擊鎖定編輯");
 
   return (
     <TonalPillButton
@@ -178,13 +185,13 @@ export function LockTogglePill({
         onToggle();
       }}
       aria-pressed={!isLocked}
-      aria-label={isLocked ? "點擊解鎖編輯" : "點擊鎖定編輯"}
-      title={isLocked ? "點擊解鎖編輯" : "點擊鎖定編輯"}
+      aria-label={ariaTitle}
+      title={ariaTitle}
       className={cn(
         "h-10 md:h-9 px-3 md:px-3.5 text-xs font-semibold gap-1.5",
         isLocked
           ? "rounded-full bg-white/90 text-foreground ring-1 ring-foreground/[0.08] shadow-[0_2px_8px_-2px_rgba(37,30,25,0.10)] backdrop-blur-md hover:bg-white dark:bg-surface-container/90 dark:ring-white/[0.08] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.45)] dark:hover:bg-surface-container-high"
-          : "rounded-[12px] bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-5px_hsl(var(--tonal-primary)/0.55)] ring-1 ring-tonal-primary/30 hover:opacity-95",
+          : "rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_6px_18px_-5px_hsl(var(--tonal-primary)/0.55)] ring-1 ring-tonal-primary/30 hover:opacity-95",
         className,
       )}
     >
@@ -205,7 +212,7 @@ export function LockTogglePill({
           <Unlock className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
         )}
       </m.span>
-      <span>{isLocked ? "已鎖定" : "已解鎖"}</span>
+      <span>{label}</span>
     </TonalPillButton>
   );
 }
@@ -378,9 +385,11 @@ export function BottomSheet({
         tabIndex={-1}
         style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] shadow-[0_-14px_38px_rgba(37,30,25,0.14)] dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.11),0_-18px_44px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden outline-none will-change-transform",
-          !isDragging && "transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-          open ? "translate-y-0 pointer-events-auto" : "translate-y-full pointer-events-none",
+          "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] dark:bg-surface-container dark:ring-0 flex flex-col overflow-hidden outline-none will-change-transform",
+          !isDragging && "transition-[transform,opacity,box-shadow,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          open
+            ? "translate-y-0 opacity-100 visible pointer-events-auto shadow-[0_-14px_38px_rgba(37,30,25,0.14)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.11),0_-18px_44px_rgba(0,0,0,0.65)]"
+            : "translate-y-full opacity-0 invisible pointer-events-none shadow-none",
           className,
         )}
       >
@@ -444,7 +453,7 @@ export function ResponsiveSheetDialog({
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="關閉"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.94] active:rounded-[11px] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <X className="size-4" aria-hidden="true" />
             </button>

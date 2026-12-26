@@ -7,6 +7,7 @@ import { cn, stripHtml } from "@/lib/utils";
 import { rotationStop, shortTeamLabel, teamKey } from "@/lib/rotation-itinerary";
 import { ResponsiveSheetDialog, TonalCard } from "@/components/ui/studio-primitives";
 import { triggerHaptic } from "@/lib/m3-motion";
+import { useTranslation } from "@/lib/i18n-context";
 
 interface Choice {
   id: string;
@@ -53,6 +54,8 @@ function TeamHeroCarousel({
   selectedLabel: string;
 }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const { language } = useTranslation();
+  const isEn = language === "en";
   const scrollTimerRef = useRef<number | null>(null);
   const programmaticTimerRef = useRef<number | null>(null);
   const isProgrammaticRef = useRef(false);
@@ -61,9 +64,9 @@ function TeamHeroCarousel({
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || roundCount <= 1) return;
-    const width = el.clientWidth + 12;
-    if (width <= 20) return;
-    const targetLeft = rIdx * width;
+    const slide = el.children[rIdx] as HTMLElement | undefined;
+    if (!slide) return;
+    const targetLeft = Math.max(0, slide.offsetLeft - el.offsetLeft);
     if (Math.abs(el.scrollLeft - targetLeft) > 8) {
       if (scrollTimerRef.current !== null) {
         window.clearTimeout(scrollTimerRef.current);
@@ -93,10 +96,17 @@ function TeamHeroCarousel({
     if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = window.setTimeout(() => {
       const el = scrollerRef.current;
-      if (!el) return;
-      const width = el.clientWidth + 12;
-      if (width <= 20) return;
-      const nextIdx = Math.max(0, Math.min(roundCount - 1, Math.round(el.scrollLeft / width)));
+      if (!el || el.children.length === 0) return;
+      let nextIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < Math.min(roundCount, el.children.length); i++) {
+        const child = el.children[i] as HTMLElement;
+        const dist = Math.abs(child.offsetLeft - el.offsetLeft - el.scrollLeft);
+        if (dist < bestDist) {
+          bestDist = dist;
+          nextIdx = i;
+        }
+      }
       if (nextIdx !== rIdx) {
         onSelectRound(nextIdx);
         triggerHaptic(6);
@@ -106,24 +116,24 @@ function TeamHeroCarousel({
 
   return (
     <div className="space-y-2.5">
-      {/* Compact Header Strip */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Compact Header Strip (Reserved min-h prevents vertical shift on preview toggle) */}
+      <div className="flex min-h-10 md:min-h-8 items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-1.5 min-w-0">
           {roundCount === 0 && (
-            <span className="text-xs font-semibold text-muted-foreground">待機中</span>
+            <span className="text-xs font-semibold text-muted-foreground">{isEn ? "Standby" : "待機中"}</span>
           )}
           {roundCount > 0 && rIdx !== liveRoundIdx && (
             <>
               <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                預覽中
+                {isEn ? "Preview" : "預覽中"}
               </span>
               <button
                 type="button"
                 onClick={() => { onSelectRound(liveRoundIdx); triggerHaptic(6); }}
-                className="no-print inline-flex h-8 md:h-7 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft cursor-pointer transition-[transform,border-radius] duration-150 active:scale-[0.95] active:rounded-[10px] motion-reduce:transition-none"
+                className="no-print inline-flex h-9 md:h-8 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
               >
-                <RotateCcw className="size-3" aria-hidden="true" />
-                <span className="tabular-nums">回到第 {liveRoundIdx + 1} 輪</span>
+                <RotateCcw className="size-3 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums whitespace-nowrap">{isEn ? `Back to R${liveRoundIdx + 1}` : `回到第 ${liveRoundIdx + 1} 輪`}</span>
               </button>
             </>
           )}
@@ -133,23 +143,25 @@ function TeamHeroCarousel({
           type="button"
           aria-haspopup="dialog"
           onClick={onOpenPicker}
-          className="inline-flex h-10 md:h-8 shrink-0 items-center gap-1.5 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary hover:opacity-90 cursor-pointer transition-[transform,border-radius,opacity] duration-150 active:scale-[0.95] active:rounded-[12px] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          className="inline-flex h-10 md:h-8 shrink-0 items-center gap-1.5 rounded-full bg-tonal-primary px-3.5 text-xs font-semibold text-tonal-on-primary hover:opacity-90 select-none cursor-pointer transition-[transform,opacity,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         >
           <span className="max-w-[120px] truncate">{selectedLabel}</span>
           <ChevronDown className="size-3.5 shrink-0 opacity-80" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Swipeable Scroll-Snap Focus Cards */}
+      {/* Swipeable Scroll-Snap Focus Cards (buffered padding preserves card ring/shadow) */}
       {roundCount === 0 ? (
         <TonalCard as="article" className="p-5 sm:px-7 sm:py-6">
-          <p className="py-2 text-sm text-muted-foreground">此闖關表尚未安排任何輪次，請等待活動組完成排程。</p>
+          <p className="py-2 text-sm text-muted-foreground">
+            {isEn ? "No rounds scheduled yet. Please wait for the activity team." : "此闖關表尚未安排任何輪次，請等待活動組完成排程。"}
+          </p>
         </TonalCard>
       ) : (
         <div
           ref={scrollerRef}
           onScroll={handleScroll}
-          className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory gap-3 pb-0.5"
+          className="relative flex overflow-x-auto no-scrollbar overscroll-x-contain snap-x snap-mandatory gap-3 -mx-1 px-1 py-1"
         >
           {table.rounds.map((_, idx) => {
             const curStop = rotationStop(table, team, idx);
@@ -167,7 +179,9 @@ function TeamHeroCarousel({
               >
                 <div className="flex items-center justify-between text-xs tabular-nums">
                   <span className="font-semibold text-tonal-primary">
-                    第 {idx + 1} 輪{idx === liveRoundIdx ? " · 現在" : " · 預覽"}
+                    {isEn
+                      ? `Round ${idx + 1}${idx === liveRoundIdx ? " · Now" : " · Preview"}`
+                      : `第 ${idx + 1} 輪${idx === liveRoundIdx ? " · 現在" : " · 預覽"}`}
                   </span>
                   <span className="text-fg-secondary">
                     {idx + 1} / {roundCount}
@@ -182,17 +196,17 @@ function TeamHeroCarousel({
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm">
                       <span className="inline-flex items-center gap-1 font-medium text-tonal-primary">
                         <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span>{locationText || "地點待填"}</span>
+                        <span>{locationText || (isEn ? "Location TBD" : "地點待填")}</span>
                       </span>
                       {opponentText && (
                         <>
                           <span className="text-muted-foreground" aria-hidden="true">·</span>
-                          <span className="font-semibold text-foreground">對手 {opponentText}</span>
+                          <span className="font-semibold text-foreground">{isEn ? `vs ${opponentText}` : `對手 ${opponentText}`}</span>
                         </>
                       )}
                       <span className="hidden sm:inline text-muted-foreground" aria-hidden="true">·</span>
                       <span className="w-full sm:w-auto text-xs sm:text-sm text-muted-foreground">
-                        主 {leadText || "—"} / 副 {assistantText || "—"}
+                        {isEn ? `Lead ${leadText || "—"} / Asst ${assistantText || "—"}` : `主 ${leadText || "—"} / 副 ${assistantText || "—"}`}
                       </span>
                     </div>
                   </div>
@@ -203,10 +217,12 @@ function TeamHeroCarousel({
                     </span>
                     <div>
                       <h3 className="text-[24px] sm:text-[28px] font-medium tracking-tight text-foreground">
-                        {curStop.label || "待安排"}
+                        {isRest ? (isEn ? "Rest" : curStop.label) : curStop.label || (isEn ? "TBD" : "待安排")}
                       </h3>
                       <p className="text-xs text-muted-foreground">
-                        {isRest ? "補水整隊" : curStop.detail || "尚未指派"}
+                        {isRest
+                          ? (isEn ? "Hydrate & regroup" : "補水整隊")
+                          : curStop.detail || (isEn ? "Not assigned yet" : "尚未指派")}
                       </p>
                     </div>
                   </div>
@@ -225,12 +241,16 @@ function TeamHeroCarousel({
             aria-label="上一輪"
             disabled={rIdx <= 0}
             onClick={() => { onSelectRound(Math.max(0, rIdx - 1)); triggerHaptic(6); }}
-            className="flex size-11 md:size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[12px] motion-reduce:transition-none"
+            className="flex size-11 md:size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
           </button>
 
-          <div className="flex flex-1 flex-wrap items-center justify-center gap-0.5" role="group" aria-label="切換輪次">
+          <div
+            className="flex flex-1 items-center justify-center gap-0.5 overflow-x-auto no-scrollbar overscroll-x-contain"
+            role="group"
+            aria-label="切換輪次"
+          >
             {table.rounds.map((_, i) => (
               <button
                 key={i}
@@ -259,7 +279,7 @@ function TeamHeroCarousel({
             aria-label="下一輪"
             disabled={rIdx >= roundCount - 1}
             onClick={() => { onSelectRound(Math.min(roundCount - 1, rIdx + 1)); triggerHaptic(6); }}
-            className="flex size-11 md:size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high disabled:opacity-30 cursor-pointer transition-[transform,border-radius,background-color] duration-150 active:scale-[0.94] active:rounded-[12px] motion-reduce:transition-none"
+            className="flex size-11 md:size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
           >
             <ChevronRight className="size-4" aria-hidden="true" />
           </button>
@@ -267,7 +287,7 @@ function TeamHeroCarousel({
       )}
       {roundCount > 1 && (
         <p className="no-print sm:hidden text-center text-[11px] text-muted-foreground">
-          左右滑動卡片或點進度條可切換輪次
+          {isEn ? "Swipe cards or tap dots to switch rounds" : "左右滑動卡片或點進度條可切換輪次"}
         </p>
       )}
     </div>
@@ -284,6 +304,8 @@ export function TeamRotationView({
   initialRoundIndex?: number;
 }) {
   const [choice, setChoice] = useState<Choice | null>(null);
+  const { language } = useTranslation();
+  const isEn = language === "en";
   const [focusedRound, setFocusedRound] = useState(Math.max(0, initialRoundIndex));
   const [teamDialogOpen, setTeamDialogOpen] = useState(false);
 
@@ -330,12 +352,14 @@ export function TeamRotationView({
       <section aria-labelledby="team-itinerary-title" className="mx-auto w-full max-w-[680px]">
         <TonalCard className="px-6 py-14 text-center space-y-2.5">
           <h2 id="team-itinerary-title" className="text-lg font-medium tracking-tight text-foreground">
-            {!tables.length ? "此日期尚無已發布的闖關表" : "此闖關表尚未新增小隊"}
+            {!tables.length
+              ? (isEn ? "No published rotation tables for this day" : "此日期尚無已發布的闖關表")
+              : (isEn ? "No teams added yet" : "此闖關表尚未新增小隊")}
           </h2>
           <p className="text-xs text-muted-foreground">
             {!tables.length
-              ? "請確認上方日期是否選對，或等待活動組發布排程。"
-              : "請管理員切換至「完整總表」新增小隊後再檢視。"}
+              ? (isEn ? "Check the selected day above or wait for the schedule." : "請確認上方日期是否選對，或等待活動組發布排程。")
+              : (isEn ? "Ask an admin to add teams in Full Matrix view." : "請管理員切換至「完整總表」新增小隊後再檢視。")}
           </p>
         </TonalCard>
       </section>
@@ -348,10 +372,10 @@ export function TeamRotationView({
         <TonalCard className="p-6 space-y-4">
           <div className="space-y-1">
             <h2 id="team-itinerary-title" className="font-headline text-xl font-bold tracking-[-0.02em] text-foreground">
-              選擇你的小隊
+              {isEn ? "Choose Your Team" : "選擇你的小隊"}
             </h2>
             <p className="text-xs text-muted-foreground">
-              選擇後將在這台裝置記住，下次打開直接顯示行程。
+              {isEn ? "Saved on this device so your itinerary opens right away." : "選擇後將在這台裝置記住，下次打開直接顯示行程。"}
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -360,7 +384,7 @@ export function TeamRotationView({
                 key={option.id}
                 type="button"
                 onClick={() => selectTeam(option)}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-4 py-3 text-left transition-[background-color,color,transform,box-shadow,border-radius] duration-150 hover:bg-tonal-primary-soft active:scale-[0.97] active:rounded-[14px] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:hover:bg-tonal-primary-soft"
+                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-4 py-3 text-left select-none transition-[background-color,color,transform,box-shadow,filter] duration-150 ease-out hover:bg-tonal-primary-soft active:scale-[0.98] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:hover:bg-tonal-primary-soft"
               >
                 <span className="inline-flex min-w-0 items-center gap-3">
                   <span className="font-headline text-sm font-semibold tabular-nums text-tonal-primary">
@@ -476,10 +500,10 @@ export function TeamRotationView({
 
                           <div className="shrink-0 text-xs">
                             {isLive ? (
-                              <span className="font-semibold text-tonal-primary">現在</span>
+                              <span className="font-semibold text-tonal-primary">{isEn ? "Now" : "現在"}</span>
                             ) : isNext ? (
                               <span className="rounded-full bg-surface-container-high px-2.5 py-0.5 font-medium text-foreground">
-                                下一輪
+                                {isEn ? "Next" : "下一輪"}
                               </span>
                             ) : oppShort ? (
                               <span className="tabular-nums text-muted-foreground">vs {shortTeamLabel(oppShort)}</span>
@@ -502,8 +526,8 @@ export function TeamRotationView({
       <ResponsiveSheetDialog
         open={teamDialogOpen}
         onOpenChange={setTeamDialogOpen}
-        title="選擇小隊"
-        description="選擇要檢視行程的小隊"
+        title={isEn ? "Select Team" : "選擇小隊"}
+        description={isEn ? "Choose which team's itinerary to view" : "選擇要檢視行程的小隊"}
       >
         <div className="grid grid-cols-2 gap-2 pt-1">
           {options.map((option, idx) => {
@@ -515,7 +539,7 @@ export function TeamRotationView({
                 aria-pressed={active}
                 onClick={() => selectTeam(option)}
                 className={cn(
-                  "flex min-h-[52px] items-center justify-between gap-2 rounded-2xl px-4 text-sm font-semibold cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.96] active:rounded-[14px] motion-reduce:transition-none",
+                  "flex min-h-[52px] items-center justify-between gap-2 rounded-2xl px-4 text-sm font-semibold select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                   active
                     ? "bg-tonal-primary text-tonal-on-primary"
                     : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",

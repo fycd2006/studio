@@ -720,7 +720,7 @@ export default function PlansOverview() {
               className={MENU_ITEM_CLASS}
             >
               <Download className="h-4 w-4 text-tonal-primary" aria-hidden="true" />
-              <span>下載 Word (.docx)</span>
+              <span>{language === "en" ? "Download Word (.docx)" : "下載 Word (.docx)"}</span>
             </DropdownMenuItem>
             <DropdownMenuItem
               data-testid={`plan-action-pdf-${plan.id}`}
@@ -732,13 +732,13 @@ export default function PlansOverview() {
               className={MENU_ITEM_CLASS}
             >
               <FileText className="h-4 w-4 text-rose-500" aria-hidden="true" />
-              <span>下載 PDF (.pdf)</span>
+              <span>{language === "en" ? "Download PDF (.pdf)" : "下載 PDF (.pdf)"}</span>
             </DropdownMenuItem>
             {isAdmin && groups.length > 0 && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>
                   <Users className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  <span>更換組別</span>
+                  <span>{language === "en" ? "Move Group" : "更換組別"}</span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className={cn("w-48", MENU_CONTENT_CLASS)}>
                   {groups.map((group) => {
@@ -780,7 +780,7 @@ export default function PlansOverview() {
                 )}
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                <span>刪除教案</span>
+                <span>{language === "en" ? "Delete Plan" : "刪除教案"}</span>
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>
@@ -847,7 +847,7 @@ export default function PlansOverview() {
 
   return (
     <div
-      className="relative flex min-h-screen flex-col overflow-x-clip overscroll-x-none bg-background font-sans text-foreground transition-colors sm:block touch-auto"
+      className="relative flex min-h-[100dvh] flex-col overflow-x-clip overscroll-x-none bg-background font-sans text-foreground transition-colors sm:block touch-auto"
       onTouchStart={handleSwipeStart}
       onTouchEnd={handleSwipeEnd}
     >
@@ -943,7 +943,7 @@ export default function PlansOverview() {
                       disabled={isBatchDownloading || plans.length === 0}
                     >
                       <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{isBatchDownloading ? "封裝下載中..." : "批次匯出"}</span>
+                      <span>{isBatchDownloading ? (language === "en" ? "Exporting…" : "封裝下載中...") : (language === "en" ? "Batch Export" : "批次匯出")}</span>
                     </TonalPillButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className={cn("w-56", MENU_CONTENT_CLASS)}>
@@ -956,7 +956,7 @@ export default function PlansOverview() {
                       className={MENU_ITEM_CLASS}
                     >
                       <FileText className="h-4 w-4 text-tonal-primary" aria-hidden="true" />
-                      <span>所有 Word (.docx)</span>
+                      <span>{language === "en" ? "All Word (.docx)" : "所有 Word (.docx)"}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       data-testid="plans-batch-export-pdf-all"
@@ -967,7 +967,7 @@ export default function PlansOverview() {
                       className={MENU_ITEM_CLASS}
                     >
                       <FileText className="h-4 w-4 text-rose-500" aria-hidden="true" />
-                      <span>所有 PDF (.pdf)</span>
+                      <span>{language === "en" ? "All PDF (.pdf)" : "所有 PDF (.pdf)"}</span>
                     </DropdownMenuItem>
                     <div className="mx-2 my-1 border-t border-foreground/[0.08]" />
                     <DropdownMenuItem
@@ -979,7 +979,7 @@ export default function PlansOverview() {
                       className={cn(MENU_ITEM_CLASS, "text-muted-foreground")}
                     >
                       <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>僅限目前篩選 (Word)</span>
+                      <span>{language === "en" ? "Filtered only (Word)" : "僅限目前篩選 (Word)"}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       data-testid="plans-batch-export-pdf-filtered"
@@ -990,7 +990,7 @@ export default function PlansOverview() {
                       className={cn(MENU_ITEM_CLASS, "text-muted-foreground")}
                     >
                       <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>僅限目前篩選 (PDF)</span>
+                      <span>{language === "en" ? "Filtered only (PDF)" : "僅限目前篩選 (PDF)"}</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -1009,7 +1009,7 @@ export default function PlansOverview() {
                       ) : (
                         <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                       )}
-                      <span>{isCreating ? "建立中…" : "新增檔案"}</span>
+                      <span>{isCreating ? (language === "en" ? "Creating…" : "建立中…") : (language === "en" ? "New Plan" : "新增檔案")}</span>
                     </TonalPillButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className={cn("w-48", MENU_CONTENT_CLASS)}>
@@ -1190,7 +1190,7 @@ export default function PlansOverview() {
               aria-label={language === "zh" ? "搜尋教案" : "Search plans"}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜尋教案名稱、類別、場地或負責人"
+              placeholder={language === "en" ? "Search title, type, venue, or owner" : "搜尋教案名稱、類別、場地或負責人"}
               className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-base text-foreground placeholder:text-muted-foreground transition-shadow duration-150 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-tonal-primary md:pr-10 md:text-sm"
             />
             {searchQuery && (
@@ -1369,7 +1369,7 @@ export default function PlansOverview() {
                           }}
                         >
                           <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          <span>{isCreating ? "建立中…" : "立即新增教案"}</span>
+                          <span>{isCreating ? (language === "en" ? "Creating…" : "建立中…") : (language === "en" ? "Create Plan" : "立即新增教案")}</span>
                         </TonalPillButton>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent
@@ -1553,7 +1553,7 @@ export default function PlansOverview() {
                         })}
                         {items.length === 0 && (
                           <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-                            尚無教案
+                            {language === "en" ? "No plans yet" : "尚無教案"}
                           </p>
                         )}
                       </div>
@@ -1571,10 +1571,10 @@ export default function PlansOverview() {
                   )}
                 >
                   <div aria-hidden="true" />
-                  <div>教案名稱</div>
-                  <div>組別</div>
-                  <div>負責人</div>
-                  <div>更新</div>
+                  <div>{language === "en" ? "Plan Name" : "教案名稱"}</div>
+                  <div>{language === "en" ? "Group" : "組別"}</div>
+                  <div>{language === "en" ? "Owner" : "負責人"}</div>
+                  <div>{language === "en" ? "Updated" : "更新"}</div>
                   <div />
                 </div>
 

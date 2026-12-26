@@ -439,14 +439,14 @@ export default function Home() {
                 onClick={() => setSelectedStage(currentFocusedIdx)}
                 className="h-8 px-2.5 text-xs"
               >
-                回到{timeline[currentFocusedIdx]?.label}
+                {language === "zh" ? `回到${timeline[currentFocusedIdx]?.label}` : `Back to ${timeline[currentFocusedIdx]?.label}`}
               </TonalPillButton>
             )}
             <Link
               href="/admin?tab=timer"
               className="group inline-flex items-center gap-1 text-[13px] font-medium text-tonal-primary transition-opacity hover:opacity-80"
             >
-              <span>當前進行：{timeline[currentFocusedIdx]?.label}</span>
+              <span>{language === "zh" ? `當前進行：${timeline[currentFocusedIdx]?.label}` : `Current: ${timeline[currentFocusedIdx]?.label}`}</span>
               <ArrowRight
                 className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
                 aria-hidden="true"
@@ -535,12 +535,12 @@ export default function Home() {
                       </span>
                       {st === "current" && (
                         <span className="rounded-full bg-tonal-primary px-2.5 py-1 text-xs font-semibold text-tonal-on-primary">
-                          進行中
+                          {language === "zh" ? "進行中" : "Active"}
                         </span>
                       )}
                       {st === "past" && (
                         <span className="rounded-full bg-surface-container px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                          已完成
+                          {language === "zh" ? "已完成" : "Done"}
                         </span>
                       )}
                     </div>
@@ -684,12 +684,12 @@ export default function Home() {
                 </span>
                 {activeNodeState === "current" && (
                   <span className="rounded-full bg-tonal-primary px-2.5 py-0.5 text-xs font-semibold text-tonal-on-primary">
-                    進行中
+                    {language === "zh" ? "進行中" : "Active"}
                   </span>
                 )}
                 {activeNodeState === "past" && (
                   <span className="rounded-full bg-surface-container px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                    已完成
+                    {language === "zh" ? "已完成" : "Done"}
                   </span>
                 )}
               </div>
@@ -722,7 +722,7 @@ export default function Home() {
         <div className="space-y-3 lg:col-span-7">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">
-              組別教案清冊
+              {language === "zh" ? "組別教案清冊" : "Division Plans"}
             </h2>
             <Link
               href="/plans"
@@ -781,12 +781,12 @@ export default function Home() {
         {/* Right: Recent Activity (single borderless tonal card, no nested boxes) */}
         <TonalCard className="space-y-4 p-5 sm:p-6 lg:col-span-5">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-foreground">即時動態</h2>
+            <h2 className="text-base font-semibold text-foreground">{language === "zh" ? "即時動態" : "Recent Activity"}</h2>
             <Link
               href="/history"
               className="text-[13px] font-medium text-tonal-primary transition-opacity hover:opacity-80"
             >
-              近期修改紀錄
+              {language === "zh" ? "近期修改紀錄" : "View all"}
             </Link>
           </div>
 
@@ -798,7 +798,7 @@ export default function Home() {
                 className="flex items-center justify-between gap-3 py-3 text-left transition-colors duration-150 hover:text-tonal-primary motion-reduce:transition-none"
               >
                 <span className="truncate text-sm font-medium text-foreground">
-                  {stripHtml(plan.activityName) || "未命名教案"}
+                  {stripHtml(plan.activityName) || (language === "zh" ? "未命名教案" : "Untitled Plan")}
                 </span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {plan.updatedAt ? format(new Date(plan.updatedAt), "MM/dd") : "—"}
@@ -807,7 +807,9 @@ export default function Home() {
             ))}
 
             {recentPlans.length === 0 && (
-              <p className="py-8 text-center text-sm text-muted-foreground">目前尚無教案紀錄</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                {language === "zh" ? "目前尚無教案紀錄" : "No plans yet"}
+              </p>
             )}
           </div>
 
