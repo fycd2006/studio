@@ -19,6 +19,28 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.9.0",
+    "version": "2.9.0",
+    "label": "更新項目",
+    "date": "2026-12-26",
+    "title": "統一急促鬧鐘、Android 原生通知與鎖屏強制喚醒、流程表匯入與即時同步強化",
+    "summary": "計時器改為全體統一急促鬧鐘並支援管理員設定全體響鈴秒數，Android 原生 App 新增系統通知與鎖屏／省電模式強制喚醒；流程表修正 Google Docs／Word／Excel 匯入漏天數、表頭誤判與合併儲存格錯位，並修復冷啟動即時同步與寫入競態。",
+    "changes": {
+      "added": [
+        "計時器時間到全體統一播放急促鬧鐘音效，管理員解鎖後可同步設定全體響鈴長度（3／5／10／15／30 秒，預設 5 秒），剩餘三分鐘固定為兩短聲 × 兩輪；計時卡、省電模式與提示窗皆提供一鍵「關閉鬧鐘」。",
+        "Android 原生 App 新增系統通知頻道與 Android 13+ 通知權限請求，透過 AlarmManager.setAlarmClock() 搭配 WakeLock、全螢幕喚醒與系統鬧鐘音軌（USAGE_ALARM，媒體靜音仍會響），在鎖屏或省電模式下仍可準時喚醒發通知與響鈴，並與前景自動去重不雙響。"
+      ],
+      "improved": [
+        "流程表匯入支援依營期基準日自動補齊跨年日期（MM/DD → YYYY-MM-DD），並將「集訓」區塊下的日程正確歸類為集訓階段；時間合併列先寫 Walk 後接實際活動時自動將實際活動升為主標題。",
+        "流程頁手機版同步顯示雲端儲存狀態，遇到權限或連線異常時顯示明確錯誤橫幅與「重試同步」按鈕，遠端更新營期共通備忘時自動展開。"
+      ],
+      "fixed": [
+        "修正 Google Docs／Word 流程表匯入時，包在內容控制項（w:sdt）內的日期表格整天遺失、資料列（如「休息時間」「小隊時間」）被誤判成表頭導致吞列與欄位錯位，以及 DOCX／XLSX 垂直與水平合併儲存格遺漏地點或備註移位的問題。",
+        "修正流程頁冷啟動未等登入身分就緒即訂閱 Firestore 導致即時同步中斷，以及連續打字時的寫入競態問題。"
+      ]
+    }
+  },
+  {
     "id": "release-2.8.0",
     "version": "2.8.0",
     "label": "更新項目",
