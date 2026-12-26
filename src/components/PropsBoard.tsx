@@ -36,7 +36,7 @@ const confirmTone = (first?: boolean, second?: boolean): Tone =>
 
 const count = <T,>(list: readonly T[], test: (item: T) => unknown) => list.filter(test).length;
 
-const PAGE_BG = "bg-[#FAF8F5] dark:bg-[#0B1012]";
+const PAGE_BG = "bg-background";
 const LINE = "border-stone-200 dark:border-white/[0.08]";
 const MUTED = "text-stone-600 dark:text-stone-400";
 const ACCENT = "text-orange-800 dark:text-orange-400";
@@ -323,7 +323,7 @@ function Band({ children, group, marks, progress }: {
   const animatePop = popKey > 0 && !prefersReducedMotion;
 
   return (
-    <div data-testid="props-band" className={cn("sticky top-[6.5rem] z-10 md:top-[7.25rem]", PAGE_BG)}>
+    <div data-testid="props-band" className={cn("sticky top-[calc(6.5rem+env(safe-area-inset-top))] z-10 md:top-[calc(7.25rem+env(safe-area-inset-top))]", PAGE_BG)}>
       <div className="flex min-h-10 items-center gap-2 bg-[#E4DCD2] pl-4 pr-2 md:rounded-lg md:pr-3 dark:bg-[#27333A]">
         <m.span
           key={popKey}

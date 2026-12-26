@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { usePathname } from "next/navigation"
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes"
 
 const THEME_COLOR_LIGHT = "#F7F4F0"
@@ -8,10 +9,12 @@ const THEME_COLOR_DARK = "#0B1012"
 
 function ThemeColorSync() {
   const { resolvedTheme } = useTheme()
+  const pathname = usePathname()
 
   useEffect(() => {
     if (!resolvedTheme) return
-    const isDark = resolvedTheme === "dark"
+    const isLoginWall = pathname?.startsWith("/login")
+    const isDark = isLoginWall || resolvedTheme === "dark"
     const color = isDark ? THEME_COLOR_DARK : THEME_COLOR_LIGHT
 
     // Update content on all existing theme-color meta tags in place without
@@ -29,8 +32,8 @@ function ThemeColorSync() {
       })
     }
 
-    document.documentElement.style.colorScheme = isDark ? "dark" : "light"
-  }, [resolvedTheme])
+    document.documentElement.style.colorScheme = resolvedTheme === "dark" ? "dark" : "light"
+  }, [resolvedTheme, pathname])
 
   return null
 }

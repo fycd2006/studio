@@ -1038,7 +1038,7 @@ export default function PlansOverview() {
         </div>
 
         {/* ── STICKY TOP BAR (MOBILE HEADER + GROUP TABS) ── */}
-        <div className="sticky top-[56px] z-30 -mx-4 mb-4 overflow-hidden border-b border-foreground/[0.08] bg-background/95 px-4 pt-1 backdrop-blur-md sm:top-[60px] sm:-mx-8 sm:mb-5 sm:px-8 md:-mx-10 md:px-10">
+        <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-30 -mx-4 mb-4 overflow-hidden border-b border-foreground/[0.08] bg-background/90 px-4 pt-1 backdrop-blur-md md:top-[calc(3.75rem+env(safe-area-inset-top))] sm:-mx-8 sm:mb-5 sm:px-8 md:-mx-10 md:px-10">
           <div className="pb-1 md:hidden">
             <PageHeader
               title={language === "zh" ? "教案總覽" : "Plans"}

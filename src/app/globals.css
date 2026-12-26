@@ -230,6 +230,33 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+/* Progressive Frosted Edge Mist — adapts dynamically to --background (Light/Dark) */
+.edge-mist-top {
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--background) / 0.96) 0%,
+    hsl(var(--background) / 0.78) 54%,
+    hsl(var(--background) / 0) 100%
+  );
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, rgba(0, 0, 0, 0.72) 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, rgba(0, 0, 0, 0.72) 72%, transparent 100%);
+}
+
+.edge-mist-bottom {
+  background: linear-gradient(
+    to top,
+    hsl(var(--background) / 0.98) 0%,
+    hsl(var(--background) / 0.80) 48%,
+    hsl(var(--background) / 0) 100%
+  );
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  mask-image: linear-gradient(to top, #000 0%, #000 42%, rgba(0, 0, 0, 0.72) 70%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 42%, rgba(0, 0, 0, 0.72) 70%, transparent 100%);
+}
+
 /* Architectural Hairline 1px Dividers */
 .hairline-divider {
   border-color: rgba(0, 0, 0, 0.08);
