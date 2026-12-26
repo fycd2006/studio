@@ -21,6 +21,7 @@ let baseColor = THEME_COLOR_LIGHT;
 let baseScheme: "light" | "dark" = "light";
 let overrides: OverrideEntry[] = [];
 let scrims: ScrimEntry[] = [];
+let bottomSurfaces: OverrideEntry[] = [];
 
 function clamp01(value: number): number {
   if (Number.isNaN(value)) return 0;
@@ -67,26 +68,37 @@ export function hexLuminance(hex: string): number {
 export function computeEffectiveChrome(): {
   color: string;
   scheme: "light" | "dark";
+  bottomColor: string;
+  bottomScheme: "light" | "dark";
 } {
   const activeOverride = overrides.length > 0 ? overrides[overrides.length - 1] : null;
   const startColor = activeOverride ? activeOverride.color : baseColor;
   const startScheme = activeOverride ? activeOverride.scheme : baseScheme;
 
+  let color: string;
+  let scheme: "light" | "dark";
   if (scrims.length === 0) {
-    return { color: startColor.toUpperCase(), scheme: startScheme };
+    color = startColor.toUpperCase();
+    scheme = startScheme;
+  } else {
+    // Combine stacked translucent black scrims: 1 - Π(1 - αi)
+    const remaining = scrims.reduce((acc, s) => acc * (1 - clamp01(s.opacity)), 1);
+    const combinedOpacity = 1 - remaining;
+    color = blendHexWithBlackScrim(startColor, combinedOpacity);
+    scheme = hexLuminance(color) < 0.45 ? "dark" : startScheme;
   }
 
-  // Combine stacked translucent black scrims: 1 - Π(1 - αi)
-  const remaining = scrims.reduce((acc, s) => acc * (1 - clamp01(s.opacity)), 1);
-  const combinedOpacity = 1 - remaining;
-  const color = blendHexWithBlackScrim(startColor, combinedOpacity);
-  const scheme: "light" | "dark" = hexLuminance(color) < 0.45 ? "dark" : startScheme;
-  return { color, scheme };
+  const activeBottom =
+    bottomSurfaces.length > 0 ? bottomSurfaces[bottomSurfaces.length - 1] : null;
+  const bottomColor = activeBottom ? activeBottom.color.toUpperCase() : color;
+  const bottomScheme = activeBottom ? activeBottom.scheme : scheme;
+
+  return { color, scheme, bottomColor, bottomScheme };
 }
 
 function applyChromeToDocument() {
   if (typeof document === "undefined") return;
-  const { color, scheme } = computeEffectiveChrome();
+  const { color, scheme, bottomColor, bottomScheme } = computeEffectiveChrome();
 
   // Mutate all existing Next.js/React-managed theme-color meta tags in place
   // (never call .remove(), which breaks React 19 route transitions).
@@ -120,7 +132,7 @@ function applyChromeToDocument() {
   // Keep <html> canvas aligned with the active surface (Light/Dark, Login wall, Saver Mode, dimmed scrims)
   document.documentElement.style.backgroundColor = color;
   // Sync native Android status & navigation bars when running inside Capacitor shell
-  syncNativeSystemBars(color, scheme);
+  syncNativeSystemBars(color, scheme, bottomColor, bottomScheme);
 }
 
 export function setBaseThemeChrome(color: string, scheme: "light" | "dark") {
@@ -162,12 +174,71 @@ export function popOverlayScrim(id: string) {
   applyChromeToDocument();
 }
 
+export function pushBottomSurfaceChrome(
+  id: string,
+  color: string,
+  scheme: "light" | "dark",
+) {
+  bottomSurfaces = [
+    ...bottomSurfaces.filter((entry) => entry.id !== id),
+    { id, color, scheme },
+  ];
+  applyChromeToDocument();
+}
+
+export function popBottomSurfaceChrome(id: string) {
+  const next = bottomSurfaces.filter((entry) => entry.id !== id);
+  if (next.length === bottomSurfaces.length) return;
+  bottomSurfaces = next;
+  applyChromeToDocument();
+}
+
 /** Test helper to reset module state cleanly. */
 export function _resetThemeChromeStateForTest() {
   baseColor = THEME_COLOR_LIGHT;
   baseScheme = "light";
   overrides = [];
   scrims = [];
+  bottomSurfaces = [];
+}
+
+/**
+ * Registers a bottom-anchored sheet/drawer surface so Android's system
+ * navigation bar matches the sheet's own background instead of the top scrim.
+ */
+export function useBottomSurfaceChrome(
+  active: boolean,
+  lightColor = "#FFFFFF",
+  darkColor = "#161B1E",
+) {
+  const id = useId();
+  useEffect(() => {
+    if (!active || typeof document === "undefined") {
+      popBottomSurfaceChrome(id);
+      return;
+    }
+
+    const sync = () => {
+      const isDark = document.documentElement.classList.contains("dark");
+      pushBottomSurfaceChrome(
+        id,
+        isDark ? darkColor : lightColor,
+        isDark ? "dark" : "light",
+      );
+    };
+
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
+    return () => {
+      observer.disconnect();
+      popBottomSurfaceChrome(id);
+    };
+  }, [active, id, lightColor, darkColor]);
 }
 
 /**

@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/studio-primitives";
 import { useToast } from "@/hooks/use-toast";
 import { M3_SPRING_DEFAULT_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
+import { setNativeKeepAwake } from "@/lib/capacitor-bridge";
 import { cn } from "@/lib/utils";
 import { useServerTime } from "@/hooks/use-server-time";
 import { useTranslation } from "@/lib/i18n-context";
@@ -456,6 +457,10 @@ export function AdminTimer({
   }, []);
 
   const requestWakeLock = useCallback(async () => {
+    if (setNativeKeepAwake(true)) {
+      setWakeLockFailed(false);
+      return;
+    }
     if (!("wakeLock" in navigator)) {
       setWakeLockFailed(true);
       return;
@@ -476,6 +481,7 @@ export function AdminTimer({
   }, []);
 
   const releaseWakeLock = useCallback(() => {
+    setNativeKeepAwake(false);
     if (wakeLockRef.current) {
       wakeLockRef.current.release().catch(() => {});
       wakeLockRef.current = null;

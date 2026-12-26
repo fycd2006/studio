@@ -1,12 +1,20 @@
 package tw.edu.ntut.cdcamp;
 
 import android.app.Activity;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
@@ -25,13 +33,49 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "SystemChrome")
 public class SystemChromePlugin extends Plugin {
 
-    private static volatile Integer lastColor = null;
-    private static volatile boolean lastDarkIcons = true;
+    private static volatile Integer lastTopColor = null;
+    private static volatile boolean lastTopDarkIcons = true;
+    private static volatile Integer lastBottomColor = null;
+    private static volatile boolean lastBottomDarkIcons = true;
+
+    private static final class SplitBarDrawable extends Drawable {
+        private final Paint paint = new Paint();
+        private final int topColor;
+        private final int bottomColor;
+
+        SplitBarDrawable(int topColor, int bottomColor) {
+            this.topColor = topColor;
+            this.bottomColor = bottomColor;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            Rect bounds = getBounds();
+            int midY = bounds.top + (bounds.height() / 2);
+            paint.setColor(topColor);
+            canvas.drawRect(bounds.left, bounds.top, bounds.right, midY, paint);
+            paint.setColor(bottomColor);
+            canvas.drawRect(bounds.left, midY, bounds.right, bounds.bottom, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {}
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.OPAQUE;
+        }
+    }
 
     @PluginMethod
     public void setBars(PluginCall call) {
         String colorHex = call.getString("color", "#0B1012");
         boolean darkIcons = Boolean.TRUE.equals(call.getBoolean("darkIcons", false));
+        String bottomColorHex = call.getString("bottomColor", colorHex);
+        boolean bottomDarkIcons = call.getBoolean("bottomDarkIcons", darkIcons);
 
         Activity activity = getActivity();
         if (activity == null) {
@@ -39,31 +83,67 @@ public class SystemChromePlugin extends Plugin {
             return;
         }
 
-        final int parsedColor;
+        final int parsedTop;
+        final int parsedBottom;
         try {
-            parsedColor = Color.parseColor(colorHex);
+            parsedTop = Color.parseColor(colorHex);
+            parsedBottom = Color.parseColor(bottomColorHex);
         } catch (IllegalArgumentException e) {
-            call.reject("Invalid color hex: " + colorHex);
+            call.reject("Invalid color hex: " + colorHex + " / " + bottomColorHex);
             return;
         }
 
         activity.runOnUiThread(() -> {
-            applyBarColors(activity, parsedColor, darkIcons);
+            applyBarColors(activity, parsedTop, darkIcons, parsedBottom, bottomDarkIcons);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void setKeepAwake(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
+            if (window != null) {
+                if (enabled) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
             call.resolve();
         });
     }
 
     public static void reapplyLastBarColors(Activity activity) {
-        Integer color = lastColor;
-        if (color != null && activity != null) {
-            applyBarColors(activity, color, lastDarkIcons);
+        Integer top = lastTopColor;
+        Integer bottom = lastBottomColor;
+        if (top != null && activity != null) {
+            applyBarColors(activity, top, lastTopDarkIcons, bottom != null ? bottom : top, lastBottomDarkIcons);
         }
     }
 
-    @SuppressWarnings("deprecation")
     public static void applyBarColors(Activity activity, int color, boolean darkIcons) {
-        lastColor = color;
-        lastDarkIcons = darkIcons;
+        applyBarColors(activity, color, darkIcons, color, darkIcons);
+    }
+
+    @SuppressWarnings("deprecation")
+    public static void applyBarColors(
+            Activity activity,
+            int topColor,
+            boolean topDarkIcons,
+            int bottomColor,
+            boolean bottomDarkIcons
+    ) {
+        lastTopColor = topColor;
+        lastTopDarkIcons = topDarkIcons;
+        lastBottomColor = bottomColor;
+        lastBottomDarkIcons = bottomDarkIcons;
 
         Window window = activity.getWindow();
         if (window == null) return;
@@ -81,11 +161,15 @@ public class SystemChromePlugin extends Plugin {
         }
 
         View decorView = window.getDecorView();
-        decorView.setBackgroundColor(color);
+        decorView.setBackgroundColor(topColor);
 
         View contentView = activity.findViewById(android.R.id.content);
         if (contentView != null) {
-            contentView.setBackgroundColor(color);
+            if (topColor == bottomColor) {
+                contentView.setBackgroundColor(topColor);
+            } else {
+                contentView.setBackground(new SplitBarDrawable(topColor, bottomColor));
+            }
         }
 
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -101,7 +185,7 @@ public class SystemChromePlugin extends Plugin {
         }
 
         WindowInsetsControllerCompat controller = new WindowInsetsControllerCompat(window, decorView);
-        controller.setAppearanceLightStatusBars(darkIcons);
-        controller.setAppearanceLightNavigationBars(darkIcons);
+        controller.setAppearanceLightStatusBars(topDarkIcons);
+        controller.setAppearanceLightNavigationBars(bottomDarkIcons);
     }
 }

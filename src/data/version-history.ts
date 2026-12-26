@@ -19,6 +19,32 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.6.2",
+    "version": "2.6.2",
+    "label": "更新項目",
+    "date": "2026-12-26",
+    "title": "CD CAMP 更名、刪表復原與確認框修復、急促鬧鐘、道具表縮放與底列同色",
+    "summary": "將 App 統一更名為 CD CAMP 並讓 Android 網頁／舊 PWA 自動彈出升級提示；修復闖關表刪除確認框被遮罩擋住並提供獨立刪表鈕與一鍵復原 Toast；同步加入急促高頻時間到音效、Android 原生計時常亮、教案道具表縮放、BottomSheet 頂暗底亮系統列與營隊單一日期結束日邏輯。",
+    "changes": {
+      "added": [
+        "每張闖關表工具列（桌機／手機解鎖時）新增獨立刪除鈕（與設定鈕以細分隔線區隔防誤觸），刪除後立即跳出含「復原」按鈕的 Toast，可直接一鍵還原整張表格。",
+        "新增急促高頻雙音時間到警示音（public/alarm-urgent.wav，1760Hz→2093Hz 四連響 × 4 組共 16 響，並預快取於 Service Worker v12 離線可用）；3 分鐘提醒維持溫和提示音。",
+        "新增 Android 原生計時螢幕常亮（SystemChromePlugin.setKeepAwake / FLAG_KEEP_SCREEN_ON），在計時分頁自動維持亮屏、離開自動釋放。",
+        "教案編輯器道具表（PropsTable）接入 PinchZoomContainer，恢復兩指捏合（55%–180%）與單手縮放控制。"
+      ],
+      "improved": [
+        "將 Android 原生 App 名稱、PWA manifest 與 iOS 主畫面標題統一更名為 CD CAMP。",
+        "Android 網頁版與既有 Android PWA 改用獨立靜音鍵並在載入 1.5s 後自動彈出 CD CAMP 原生 App 升級下載提示（Capacitor App 本體內隱藏），系統選單亦保留常駐入口。",
+        "擴充系統列中控（theme-color.ts 與 Android SplitBarDrawable），讓 BottomSheet 升起時頂部狀態列隨暗幕變暗、底部導覽列則獨立跟隨抽屜底色與深淺圖示反白。",
+        "表格設定中的 Day 1–Day 5 按鈕改為固定等寬 5 欄（grid-cols-5）並移除點擊縮放變形，消除跳動感。"
+      ],
+      "fixed": [
+        "修復 AlertDialogContent 被 z-[60] 覆蓋導致刪除表格／刪除回合／移除關卡／刪除小隊全部點不到的嚴重問題（預設升至 z-[101]），並於移除關卡與小隊前先收合外層編輯抽屜。",
+        "修正首頁營隊時程邏輯：階段僅設定單一日期（無 end）時視為該階段「結束日／截止日」，並支援只設單一日期時的營期倒數顯示。"
+      ]
+    }
+  },
+  {
     "id": "release-2.6.1",
     "version": "2.6.1",
     "label": "功能更新",

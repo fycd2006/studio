@@ -789,16 +789,30 @@ export function AdminRotationTable({
             {gifPill}
             {swapPill}
             {!isReadOnly && (
-              <TonalPillButton
-                variant="tonal"
-                size="icon"
-                className="h-10 w-10 shrink-0 bg-surface-container hover:bg-surface-container-high"
-                onClick={openSettings}
-                aria-label="表格設定"
-                title="表格設定與重新命名"
-              >
-                <Settings2 className="size-4" aria-hidden="true" />
-              </TonalPillButton>
+              <>
+                <TonalPillButton
+                  variant="tonal"
+                  size="icon"
+                  className="h-10 w-10 shrink-0 bg-surface-container hover:bg-surface-container-high"
+                  onClick={openSettings}
+                  aria-label="表格設定"
+                  title="表格設定與重新命名"
+                >
+                  <Settings2 className="size-4" aria-hidden="true" />
+                </TonalPillButton>
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-foreground/10" />
+                <TonalPillButton
+                  variant="tonal"
+                  size="icon"
+                  data-testid="rotation-delete-table-mobile"
+                  className="h-10 w-10 shrink-0 bg-surface-container text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                  onClick={() => setPendingDelete({ kind: "table" })}
+                  aria-label={t("DELETE_TABLE")}
+                  title={t("DELETE_TABLE")}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </TonalPillButton>
+              </>
             )}
           </div>
         </div>
@@ -934,6 +948,18 @@ export function AdminRotationTable({
                 title="表格設定與重新命名"
               >
                 <Settings2 className="size-3.5" aria-hidden="true" />
+              </TonalPillButton>
+              <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-foreground/10" />
+              <TonalPillButton
+                variant="tonal"
+                size="icon"
+                data-testid="rotation-delete-table"
+                className="h-8 w-8 bg-surface-container text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                onClick={() => setPendingDelete({ kind: "table" })}
+                aria-label={t("DELETE_TABLE")}
+                title={t("DELETE_TABLE")}
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
               </TonalPillButton>
             </>
           )}
@@ -1551,13 +1577,16 @@ export function AdminRotationTable({
               variant="ghost"
               size="sm"
               className="h-10 text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
-              onClick={() =>
+              onClick={() => {
+                const targetIdx = editingStationIdx;
+                const targetName = table.stations[targetIdx]?.name || "未命名關卡";
+                setEditingStationIdx(null);
                 setPendingDelete({
                   kind: "station",
-                  idx: editingStationIdx,
-                  name: table.stations[editingStationIdx]?.name || "未命名關卡",
-                })
-              }
+                  idx: targetIdx,
+                  name: targetName,
+                });
+              }}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
               <span>移除</span>
@@ -1824,7 +1853,9 @@ export function AdminRotationTable({
             className="h-10 text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
             onClick={() => {
               if (editingTeam) {
-                setPendingDelete({ kind: "team", team: editingTeam });
+                const targetTeam = editingTeam;
+                setEditingTeam(null);
+                setPendingDelete({ kind: "team", team: targetTeam });
               }
             }}
           >
@@ -1875,7 +1906,7 @@ export function AdminRotationTable({
           </label>
           <div className="space-y-1.5">
             <span className="text-muted-foreground font-medium">所屬日期</span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-5 gap-1.5">
               {DAY_OPTIONS.map((d) => (
                 <button
                   key={d}
@@ -1883,7 +1914,7 @@ export function AdminRotationTable({
                   aria-pressed={dayDraft === d}
                   onClick={() => setDayDraft(d)}
                   className={cn(
-                    "h-9 md:h-8 rounded-full px-3 text-xs font-medium tabular-nums cursor-pointer transition-[transform,border-radius,background-color,color] duration-150 active:scale-[0.95] active:rounded-[11px] motion-reduce:transition-none",
+                    "min-h-10 md:min-h-9 w-full rounded-full px-1.5 text-center text-xs font-medium tabular-nums cursor-pointer select-none transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     dayDraft === d
                       ? "bg-tonal-primary text-tonal-on-primary"
                       : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
@@ -1928,7 +1959,7 @@ export function AdminRotationTable({
           if (!open) setPendingDelete(null);
         }}
       >
-        <AlertDialogContent className="z-[60] rounded-2xl bg-surface-container">
+        <AlertDialogContent className="rounded-2xl bg-surface-container">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingDelete?.kind === "table" && "刪除這張闖關表？"}

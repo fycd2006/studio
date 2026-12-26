@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { detectBrowserEnv, type BrowserEnv } from "@/lib/browser-env";
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import {
   ANDROID_APK_DOWNLOAD_URL,
   ANDROID_APK_RELEASES_URL,
@@ -28,16 +29,18 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISS_STORAGE_KEY = "pwa_install_dismissed_until";
+const ANDROID_APK_DISMISS_KEY = "android_apk_install_dismissed_until_v1";
 const VISIT_COUNT_KEY = "pwa_install_visit_count";
 const SESSION_COUNTED_KEY = "pwa_install_session_counted";
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
-const ANDROID_ENGAGEMENT_DELAY_MS = 2500;
+const ANDROID_AUTO_DELAY_MS = 1500;
 const IOS_ENGAGEMENT_DELAY_MS = 3000;
 
 export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean }) {
   const { language } = useTranslation();
   const isEn = language === "en";
   const [env, setEnv] = useState<BrowserEnv | null>(null);
+  const [isNativeApp, setIsNativeApp] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [forcedOpen, setForcedOpen] = useState(false);
@@ -47,10 +50,16 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
+    const native = isCapacitorNative();
+    setIsNativeApp(native);
     const detected = detectBrowserEnv();
     setEnv(detected);
 
-    if (!detected.isMobileOrTablet || detected.isStandalonePwa || detected.isInAppBrowser) {
+    if (native || !detected.isMobileOrTablet || detected.isInAppBrowser) {
+      return;
+    }
+    // iOS standalone PWA stays hidden; Android standalone PWA is still offered the native APK upgrade.
+    if (!detected.isAndroid && detected.isStandalonePwa) {
       return;
     }
 
@@ -78,7 +87,8 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
     let snoozed = false;
     let visitCount = 0;
     try {
-      const dismissedUntil = Number(window.localStorage.getItem(DISMISS_STORAGE_KEY) || "0");
+      const dismissKey = detected.isAndroid ? ANDROID_APK_DISMISS_KEY : DISMISS_STORAGE_KEY;
+      const dismissedUntil = Number(window.localStorage.getItem(dismissKey) || "0");
       if (Date.now() < dismissedUntil) {
         snoozed = true;
       }
@@ -104,17 +114,21 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
     const onEngage = () => {
       cleanupEngage();
       if (shown || timer !== undefined) return;
-      const delay = detected.isAndroid ? ANDROID_ENGAGEMENT_DELAY_MS : IOS_ENGAGEMENT_DELAY_MS;
       timer = window.setTimeout(() => {
         shown = true;
         setIsVisible(true);
-      }, delay);
+      }, IOS_ENGAGEMENT_DELAY_MS);
     };
 
-    // Android web visitors get the reassuring native APK prompt after brief engagement on 1st visit;
-    // iOS stays on polite 2nd-visit PWA prompt.
-    const shouldAutoPrompt = !snoozed && (detected.isAndroid || visitCount >= 2);
-    if (shouldAutoPrompt) {
+    // Android web & Android PWA visitors see the native CD CAMP APK prompt automatically
+    // shortly after load (unless snoozed with the dedicated Android APK key).
+    // iOS stays on polite 2nd-visit engagement prompt.
+    if (!snoozed && detected.isAndroid) {
+      timer = window.setTimeout(() => {
+        shown = true;
+        setIsVisible(true);
+      }, ANDROID_AUTO_DELAY_MS);
+    } else if (!snoozed && visitCount >= 2) {
       window.addEventListener("scroll", onEngage, { passive: true, once: true });
       window.addEventListener("pointerdown", onEngage, { passive: true, once: true });
     }
@@ -132,7 +146,8 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
     setIsVisible(false);
     setForcedOpen(false);
     try {
-      window.localStorage.setItem(DISMISS_STORAGE_KEY, String(Date.now() + SNOOZE_MS));
+      const dismissKey = env?.isAndroid ? ANDROID_APK_DISMISS_KEY : DISMISS_STORAGE_KEY;
+      window.localStorage.setItem(dismissKey, String(Date.now() + SNOOZE_MS));
     } catch {
       // Ignore storage failures
     }
@@ -168,12 +183,14 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
   const shouldShow = Boolean(
     isVisible &&
       (!suppressed || forcedOpen) &&
+      !isNativeApp &&
       env?.isMobileOrTablet &&
-      !env.isStandalonePwa &&
-      !env.isInAppBrowser,
+      !env.isInAppBrowser &&
+      (env.isAndroid || !env.isStandalonePwa),
   );
 
   const isAndroidFlow = Boolean(env?.isAndroid);
+  const isAndroidPwaUpgrade = Boolean(env?.isAndroid && env.isStandalonePwa);
 
   return (
     <AnimatePresence>
@@ -203,8 +220,8 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                       <h3 className="text-sm font-semibold text-foreground">
                         {isAndroidFlow
                           ? isEn
-                            ? "Install Android App"
-                            : "安裝北科崇德 Android App"
+                            ? "Install CD CAMP Android App"
+                            : "安裝 CD CAMP Android App"
                           : isEn
                             ? "Install as App"
                             : "安裝成 App，體驗更流暢"}
@@ -227,13 +244,17 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                   </button>
                 </div>
                 <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  {isAndroidFlow
+                  {isAndroidPwaUpgrade
                     ? isEn
-                      ? "Fullscreen experience, synced system bars, and native Google Sign-In."
-                      : "全螢幕操作、頂底系統列同色，並支援原生 Google 登入"
-                    : isEn
-                      ? "Fullscreen workspace with faster startup—no need to search the link."
-                      : "全螢幕操作、載入更快，不用每次重新找網址"}
+                      ? "Upgrade to the native CD CAMP app: synced system bars, native Google Sign-In, and no stale cache."
+                      : "升級為 CD CAMP 原生 App：頂底列同色、支援原生 Google 登入、告別快取殘留"
+                    : isAndroidFlow
+                      ? isEn
+                        ? "Fullscreen experience, synced system bars, and native Google Sign-In."
+                        : "全螢幕操作、頂底系統列同色，並支援原生 Google 登入"
+                      : isEn
+                        ? "Fullscreen workspace with faster startup—no need to search the link."
+                        : "全螢幕操作、載入更快，不用每次重新找網址"}
                 </p>
               </div>
             </div>

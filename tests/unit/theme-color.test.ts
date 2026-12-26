@@ -8,6 +8,8 @@ import {
   setBaseThemeChrome,
   pushOverlayScrim,
   popOverlayScrim,
+  pushBottomSurfaceChrome,
+  popBottomSurfaceChrome,
   pushThemeChromeOverride,
   popThemeChromeOverride,
   _resetThemeChromeStateForTest,
@@ -27,7 +29,12 @@ describe("theme-color chrome coordinator", () => {
 
   it("dims light chrome and flips system scheme to dark when a modal scrim opens", () => {
     setBaseThemeChrome(THEME_COLOR_LIGHT, "light");
-    assert.deepEqual(computeEffectiveChrome(), { color: "#F7F4F0", scheme: "light" });
+    assert.deepEqual(computeEffectiveChrome(), {
+      color: "#F7F4F0",
+      scheme: "light",
+      bottomColor: "#F7F4F0",
+      bottomScheme: "light",
+    });
 
     pushOverlayScrim("sheet-1", 0.45);
     const dimmed = computeEffectiveChrome();
@@ -43,18 +50,54 @@ describe("theme-color chrome coordinator", () => {
     assert.equal(computeEffectiveChrome().color, "#888684");
 
     popOverlayScrim("sheet-1");
-    assert.deepEqual(computeEffectiveChrome(), { color: "#F7F4F0", scheme: "light" });
+    assert.deepEqual(computeEffectiveChrome(), {
+      color: "#F7F4F0",
+      scheme: "light",
+      bottomColor: "#F7F4F0",
+      bottomScheme: "light",
+    });
   });
 
   it("stacks fullscreen overrides (e.g. Saver Mode) cleanly and restores base theme on pop", () => {
     setBaseThemeChrome(THEME_COLOR_DARK, "dark");
     pushThemeChromeOverride("timer-saver", "#000000", "dark");
-    assert.deepEqual(computeEffectiveChrome(), { color: "#000000", scheme: "dark" });
+    assert.deepEqual(computeEffectiveChrome(), {
+      color: "#000000",
+      scheme: "dark",
+      bottomColor: "#000000",
+      bottomScheme: "dark",
+    });
 
     pushThemeChromeOverride("timer-saver", "#FFFFFF", "light");
-    assert.deepEqual(computeEffectiveChrome(), { color: "#FFFFFF", scheme: "light" });
+    assert.deepEqual(computeEffectiveChrome(), {
+      color: "#FFFFFF",
+      scheme: "light",
+      bottomColor: "#FFFFFF",
+      bottomScheme: "light",
+    });
 
     popThemeChromeOverride("timer-saver");
-    assert.deepEqual(computeEffectiveChrome(), { color: "#0B1012", scheme: "dark" });
+    assert.deepEqual(computeEffectiveChrome(), {
+      color: "#0B1012",
+      scheme: "dark",
+      bottomColor: "#0B1012",
+      bottomScheme: "dark",
+    });
+  });
+
+  it("keeps bottom navigation bar matched to BottomSheet surface while top status bar dims", () => {
+    setBaseThemeChrome(THEME_COLOR_LIGHT, "light");
+    pushOverlayScrim("sheet-scrim", 0.45);
+    pushBottomSurfaceChrome("sheet-surface", "#FAF8F5", "light");
+
+    const active = computeEffectiveChrome();
+    assert.equal(active.color, "#888684");
+    assert.equal(active.bottomColor, "#FAF8F5");
+    assert.equal(active.bottomScheme, "light");
+
+    popBottomSurfaceChrome("sheet-surface");
+    const restored = computeEffectiveChrome();
+    assert.equal(restored.bottomColor, restored.color);
+    assert.equal(restored.bottomScheme, restored.scheme);
   });
 });

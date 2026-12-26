@@ -34,11 +34,6 @@ function parseLocalDate(dateStr?: string): Date | null {
   return Number.isNaN(fallback.getTime()) ? null : fallback;
 }
 
-function parseStartTime(dateStr?: string): number | null {
-  const date = parseLocalDate(dateStr);
-  return date ? date.getTime() : null;
-}
-
 function parseEndOfDayTime(dateStr?: string): number | null {
   const date = parseLocalDate(dateStr);
   if (!date) return null;
@@ -226,16 +221,19 @@ export default function Home() {
   );
 
   const currentFocusedIdx = useMemo(() => {
-    let lastValidIdx = -1;
+    // 單一日期（無 end）視為該階段的「結束日／截止日」；
+    // 找出第一個尚未結束的階段，全部已過期則停在最後一個已設日期的階段。
+    let lastConfiguredIdx = -1;
     for (let i = 0; i < timeline.length; i++) {
-      const startTime = parseStartTime(timeline[i].start);
-      if (startTime !== null && startTime <= nowMs) {
-        lastValidIdx = i;
-      } else {
-        break;
+      const stage = timeline[i];
+      const endMs = parseEndOfDayTime(stage.end || stage.start);
+      if (endMs === null) continue;
+      lastConfiguredIdx = i;
+      if (endMs >= nowMs) {
+        return i;
       }
     }
-    return lastValidIdx >= 0 ? lastValidIdx : 0;
+    return lastConfiguredIdx >= 0 ? lastConfiguredIdx : 0;
   }, [timeline, nowMs]);
 
   const [selectedStage, setSelectedStage] = useState(currentFocusedIdx);
@@ -253,8 +251,8 @@ export default function Home() {
   }, [plans]);
 
   const daysToCamp = useMemo(
-    () => getDaysRemaining(activeCamp?.campStartDate, nowMs),
-    [activeCamp?.campStartDate, nowMs],
+    () => getDaysRemaining(activeCamp?.campStartDate || activeCamp?.campEndDate, nowMs),
+    [activeCamp?.campStartDate, activeCamp?.campEndDate, nowMs],
   );
 
   const campStatus = useMemo(() => {

@@ -34,6 +34,7 @@ const SYNC_EVENT = 'camp-audio-sync';
  * 只能退化成合成音。`/beep.wav` 在 `public/sw.js` 的 STATIC_ASSETS 裡。
  */
 const BEEP_SRC = '/beep.wav';
+const URGENT_ALARM_SRC = '/alarm-urgent.wav';
 
 /** 1 秒的靜音迴圈，用來在背景分頁／鎖屏時讓 JS 保持活著（iOS/Android 的解法）。 */
 const SILENT_SRC =
@@ -49,7 +50,13 @@ export type AlarmPattern = 'reminder' | 'timeup';
  */
 const PATTERNS: Record<AlarmPattern, number[]> = {
   reminder: [0, 300, 1000, 1300, 2000, 2300],
-  timeup: [0, 250, 500, 1500, 1750, 2000, 3000, 3250, 3500],
+  // 急促高頻四連響 × 4 組（約 3.4 秒），確保戶外吵雜現場也能立即聽見
+  timeup: [
+    0, 165, 330, 495,
+    880, 1045, 1210, 1375,
+    1760, 1925, 2090, 2255,
+    2640, 2805, 2970, 3135,
+  ],
 };
 
 // ── module 狀態 ─────────────────────────────────────────────────────────────
@@ -136,15 +143,18 @@ export function warmUpAlarmAudio(): void {
 }
 
 /** 合成音備援：音檔播不出來時至少要有聲音。 */
-function playSynthetic(duration: number, frequency: number): void {
+function playSynthetic(duration: number, frequency: number, urgent = false): void {
   const ctx = ensureContext();
   if (!ctx) return;
   try {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
+    osc.type = urgent ? 'square' : 'sine';
     osc.frequency.setValueAtTime(frequency, ctx.currentTime);
-    gain.gain.setValueAtTime(0.5, ctx.currentTime);
+    if (urgent) {
+      osc.frequency.setValueAtTime(frequency * 1.19, ctx.currentTime + duration * 0.5);
+    }
+    gain.gain.setValueAtTime(urgent ? 0.72 : 0.5, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -164,15 +174,16 @@ function playSynthetic(duration: number, frequency: number): void {
 export function ringAlarm(pattern: AlarmPattern): boolean {
   if (getReadiness() !== 'ready') return false;
 
-  const el = pattern === 'timeup' ? longEl : shortEl;
+  const isTimeup = pattern === 'timeup';
+  const el = isTimeup ? longEl : shortEl;
   const schedule = PATTERNS[pattern];
-  const syntheticDuration = pattern === 'timeup' ? 0.4 : 0.15;
-  const syntheticFreq = pattern === 'timeup' ? 520 : 880;
+  const syntheticDuration = isTimeup ? 0.14 : 0.15;
+  const syntheticFreq = isTimeup ? 1760 : 880;
 
   schedule.forEach((delay) => {
     window.setTimeout(() => {
       if (!el || el.readyState < 2) {
-        playSynthetic(syntheticDuration, syntheticFreq);
+        playSynthetic(syntheticDuration, syntheticFreq, isTimeup);
         return;
       }
       el.currentTime = 0;
@@ -183,7 +194,7 @@ export function ringAlarm(pattern: AlarmPattern): boolean {
           verified = false;
           emit();
         }
-        playSynthetic(syntheticDuration, syntheticFreq);
+        playSynthetic(syntheticDuration, syntheticFreq, isTimeup);
       });
     }, delay);
   });
@@ -340,7 +351,7 @@ export function AlarmAudioElements(): React.JSX.Element {
         ref={(el) => {
           longEl = el;
         }}
-        src={BEEP_SRC}
+        src={URGENT_ALARM_SRC}
         preload="auto"
       />
       <audio
