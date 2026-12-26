@@ -6,6 +6,7 @@ import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes"
 import {
   THEME_COLOR_DARK,
   THEME_COLOR_LIGHT,
+  resyncThemeChrome,
   setBaseThemeChrome,
 } from "@/lib/theme-color"
 import { registerNativeBackHandler } from "@/lib/capacitor-bridge"
@@ -23,6 +24,23 @@ function ThemeColorSync() {
       isDark ? "dark" : "light",
     )
   }, [resolvedTheme, pathname])
+
+  useEffect(() => {
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        resyncThemeChrome()
+      }
+    }
+    const handlePageShow = () => {
+      resyncThemeChrome()
+    }
+    document.addEventListener("visibilitychange", handleResume)
+    window.addEventListener("pageshow", handlePageShow)
+    return () => {
+      document.removeEventListener("visibilitychange", handleResume)
+      window.removeEventListener("pageshow", handlePageShow)
+    }
+  }, [])
 
   return null
 }

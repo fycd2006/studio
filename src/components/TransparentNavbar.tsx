@@ -25,8 +25,11 @@ import {
   Moon,
   History,
   MessageSquareWarning,
+  Smartphone,
   X,
 } from "lucide-react";
+import { detectBrowserEnv } from "@/lib/browser-env";
+import { OPEN_ANDROID_INSTALL_PROMPT_EVENT } from "@/lib/apk-download";
 import {
   M3_SPRING_DEFAULT_SPATIAL,
   M3_SPRING_FAST_SPATIAL,
@@ -121,6 +124,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   const [isDesktopMenuOpen, setIsDesktopMenuOpen] = useState(false);
   const [isMenuHovered, setIsMenuHovered] = useState(false);
   const [themeMounted, setThemeMounted] = useState(false);
+  const [showAndroidApkAction, setShowAndroidApkAction] = useState(false);
 
   const isNavbarVisible = useActionBarStore((s) => s.isNavbarVisible);
   const setIsNavbarVisible = useActionBarStore((s) => s.setIsNavbarVisible);
@@ -161,6 +165,10 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
   useEffect(() => {
     setThemeMounted(true);
+    const detected = detectBrowserEnv();
+    setShowAndroidApkAction(
+      detected.isAndroid && !detected.isStandalonePwa && !detected.isInAppBrowser,
+    );
   }, []);
 
   const safeGroups = displayGroups.filter(
@@ -772,6 +780,29 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           />
           <span>{isEn ? "Report Issue" : "回報網站問題"}</span>
         </Link>
+
+        {showAndroidApkAction && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              closeMenus();
+              window.dispatchEvent(new CustomEvent(OPEN_ANDROID_INSTALL_PROMPT_EVENT));
+            }}
+            className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <Smartphone
+                className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+              <span>{isEn ? "Install Android App" : "下載 Android App"}</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-tonal-ok-soft px-2 py-0.5 text-xs font-semibold text-tonal-on-ok-soft">
+              APK
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

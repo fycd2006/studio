@@ -11,11 +11,16 @@ on:
         options:
           - release
           - debug
+      publish_release:
+        description: "Publish/update GitHub Release with stable NTUT-CD-Camp-android.apk download URL"
+        required: true
+        default: true
+        type: boolean
   release:
     types: [published]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -99,14 +104,45 @@ jobs:
             -PappVersionName=${{ steps.meta.outputs.version_name }} \
             -PappVersionCode=${{ steps.meta.outputs.version_code }}
 
-      - name: Prepare named APK artifact
+      - name: Prepare named APK artifacts
         run: |
           mkdir -p dist-apk
           cp "${{ steps.meta.outputs.apk_path }}" "dist-apk/NTUT-CD-Camp-v${{ steps.meta.outputs.version_name }}-${{ steps.meta.outputs.effective_type }}.apk"
+          if [ "${{ steps.meta.outputs.effective_type }}" = "release" ]; then
+            cp "${{ steps.meta.outputs.apk_path }}" "dist-apk/NTUT-CD-Camp-android.apk"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: NTUT-CD-Camp-v${{ steps.meta.outputs.version_name }}-android-${{ steps.meta.outputs.effective_type }}
-          path: dist-apk/*.apk
+          path: dist-apk/NTUT-CD-Camp-v${{ steps.meta.outputs.version_name }}-${{ steps.meta.outputs.effective_type }}.apk
           retention-days: 30
+
+      - name: Publish GitHub Release (latest APK download URL)
+        if: >-
+          steps.meta.outputs.effective_type == 'release' &&
+          (github.event_name == 'release' || github.event.inputs.publish_release != 'false')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.meta.outputs.version_name }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          VERSIONED_APK="dist-apk/NTUT-CD-Camp-v${VERSION_NAME}-release.apk"
+          STABLE_APK="dist-apk/NTUT-CD-Camp-android.apk"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$VERSIONED_APK" "$STABLE_APK" --clobber
+            gh release edit "$TAG" --latest
+          else
+            printf '%s\n' \
+              "北科崇德營隊工作室官方 Android App（v${VERSION_NAME} 正式簽章版）。" \
+              "" \
+              "- 固定下載連結：https://github.com/fycd2006/studio/releases/latest/download/NTUT-CD-Camp-android.apk" \
+              "- 安裝方式：下載 APK → 若瀏覽器提示「檔案可能有害」請點「仍要下載」→ 開啟 APK 並允許「來自此來源」即可完成安裝。" \
+              > dist-apk/release-notes.md
+            gh release create "$TAG" "$VERSIONED_APK" "$STABLE_APK" \
+              --title "北科崇德營隊工作室 v${VERSION_NAME} (Android App)" \
+              --notes-file dist-apk/release-notes.md \
+              --latest
+          fi

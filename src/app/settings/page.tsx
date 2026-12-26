@@ -20,7 +20,16 @@ import {
   ChevronRight,
   ArrowLeft,
   Check,
+  Download,
+  ExternalLink,
+  ShieldCheck,
+  Smartphone,
 } from "lucide-react";
+import { isCapacitorNative } from "@/lib/capacitor-bridge";
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  ANDROID_APK_RELEASES_URL,
+} from "@/lib/apk-download";
 import { useToast } from "@/hooks/use-toast";
 import {
   Dialog,
@@ -85,6 +94,11 @@ export default function SettingsPage() {
   const [isDangerModalOpen, setIsDangerModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState<false | "downloading">(false);
   const [deleteInput, setDeleteInput] = useState("");
+  const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
+
+  useEffect(() => {
+    setIsNativeAndroidApp(isCapacitorNative());
+  }, []);
 
   const activeCamp = camps.find((c) => c.id === activeCampId);
   const isAdmin = role === "admin";
@@ -422,6 +436,50 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+
+          <div className="space-y-3 px-5 py-5 sm:px-6" data-testid="settings-android-apk">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Smartphone className="h-4 w-4 text-tonal-primary" aria-hidden="true" />
+                <span className="text-sm font-medium text-foreground">
+                  {language === "en" ? "Android App (.apk)" : "Android 原生 App 下載"}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-tonal-ok-soft px-2 py-0.5 text-xs font-semibold text-tonal-on-ok-soft">
+                  <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {language === "en" ? "Official Club Build" : "社團官方自建"}
+                </span>
+              </div>
+              {isNativeAndroidApp ? (
+                <span className="rounded-full bg-surface-container-high px-3 py-1 text-xs font-medium text-muted-foreground">
+                  {language === "en" ? "Installed" : "目前已使用 App"}
+                </span>
+              ) : (
+                <a
+                  href={ANDROID_APK_DOWNLOAD_URL}
+                  download="NTUT-CD-Camp-android.apk"
+                  data-testid="settings-android-apk-download"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-[background-color,transform] duration-150 hover:bg-tonal-primary/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:h-9 sm:min-h-9"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{language === "en" ? "Download APK" : "下載 Android App"}</span>
+                </a>
+              )}
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {language === "en"
+                ? "Built automatically from our public GitHub repo. Android shows a standard sideload warning because it is not distributed on Google Play—tap Download anyway, then allow installing from this source."
+                : "本 App 由北科崇德營隊透過 GitHub 官方開源自動打包，支援全螢幕、頂底同色與原生 Google 登入。因未上架 Google Play，下載或安裝時若出現「可能有害／允許未知來源／Play Protect」屬正常提醒，請點選「仍要下載／仍要安裝」即可。"}
+            </p>
+            <a
+              href={ANDROID_APK_RELEASES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-tonal-primary hover:underline"
+            >
+              <span>{language === "en" ? "View GitHub Releases" : "檢視 GitHub 開源建置版本"}</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          </div>
         </TonalCard>
       );
     }
@@ -622,6 +680,30 @@ export default function SettingsPage() {
                   <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </span>
               </button>
+
+              {!isNativeAndroidApp && (
+                <a
+                  href={ANDROID_APK_DOWNLOAD_URL}
+                  download="NTUT-CD-Camp-android.apk"
+                  data-testid="settings-mobile-apk-download"
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-3">
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-tonal-primary-soft text-tonal-on-primary-soft">
+                      <Smartphone className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="truncate text-[15px] font-medium text-foreground">
+                      {language === "en" ? "Download Android App" : "下載 Android App"}
+                    </span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-full bg-tonal-ok-soft px-2 py-0.5 text-xs font-semibold text-tonal-on-ok-soft">
+                      APK
+                    </span>
+                    <Download className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </span>
+                </a>
+              )}
             </TonalCard>
 
             {isAdmin && (

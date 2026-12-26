@@ -129,6 +129,11 @@ export function setBaseThemeChrome(color: string, scheme: "light" | "dark") {
   applyChromeToDocument();
 }
 
+/** Re-applies the active chrome color (e.g. after returning from background or native auth sheet). */
+export function resyncThemeChrome() {
+  applyChromeToDocument();
+}
+
 export function pushThemeChromeOverride(
   id: string,
   color: string,

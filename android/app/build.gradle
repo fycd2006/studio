@@ -7,8 +7,8 @@ if (hasReleaseKeystore) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
-def resolvedVersionName = project.hasProperty("appVersionName") ? project.property("appVersionName").toString() : "2.6.0"
-def resolvedVersionCode = project.hasProperty("appVersionCode") ? Integer.parseInt(project.property("appVersionCode").toString()) : 20600
+def resolvedVersionName = project.hasProperty("appVersionName") ? project.property("appVersionName").toString() : "2.6.1"
+def resolvedVersionCode = project.hasProperty("appVersionCode") ? Integer.parseInt(project.property("appVersionCode").toString()) : 20601
 
 android {
     namespace "tw.edu.ntut.cdcamp"

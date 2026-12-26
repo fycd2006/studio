@@ -19,6 +19,27 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.6.1",
+    "version": "2.6.1",
+    "label": "功能更新",
+    "date": "2026-12-26",
+    "title": "Android 安心下載彈窗、GitHub Releases 自動發佈與實機頂底列修復",
+    "summary": "為 Android 網頁版加入附安心安裝教學與開源驗證連結的原生 App 下載彈窗，並整合 GitHub Releases 固定下載連結；同步修復實機 Android 挖孔狀態列黑條與底部浮動導覽列暗霧瑕疵。",
+    "changes": {
+      "added": [
+        "為 Android 手機瀏覽器訪客新增安心下載彈窗（PwaInstallPrompt），標示社團官方開源建置、2 步驟安裝指引與免下載網頁捷徑備案，並於系統選單與設定頁（/settings）提供常駐「下載 Android App (APK)」入口。",
+        "升級 GitHub Actions Build Android APK 工作流程，自動發佈 GitHub Release 與固定公開下載連結（releases/latest/download/NTUT-CD-Camp-android.apk）。"
+      ],
+      "improved": [
+        "改寫 Android 原生殼 Edge-to-Edge 與 SystemChromePlugin，透過 displayCutout / systemBars / IME inset 自動協調頂底系統列顏色與深淺圖示反白，並於頁面回到前景時即時重同步。"
+      ],
+      "fixed": [
+        "修復實機 Android 挖孔區頂部狀態列顯示純黑條的問題，並新增深淺色啟動色票資源避免冷啟動閃黑。",
+        "修正 .edge-mist-top / .edge-mist-bottom 在 Android WebView 中 backdrop-filter 與 mask-image 疊加產生的底部暗灰霧塊，並升級 Service Worker 快取至 v11 清除舊版畫面殘留。"
+      ]
+    }
+  },
+  {
     "id": "release-2.6.0",
     "version": "2.6.0",
     "label": "功能更新",
