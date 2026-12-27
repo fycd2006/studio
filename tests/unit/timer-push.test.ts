@@ -23,7 +23,18 @@ describe("計時器 FCM 推播驗證與格式", () => {
       targetEndTime: 1_800_000_300_000,
       durationSeconds: 300,
       alarmDurationSeconds: 10,
+      trackIndex: 0,
     });
+
+    const withTrack = validateTimerPushInput({
+      action: "start",
+      roundKey: 1_800_000_000_000,
+      targetEndTime: 1_800_000_300_000,
+      durationSeconds: 300,
+      alarmDurationSeconds: 10,
+      trackIndex: 5,
+    });
+    assert.equal(withTrack?.trackIndex, 5);
 
     const stop = validateTimerPushInput({ action: "stop" });
     assert.deepEqual(stop, {
@@ -32,6 +43,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
       targetEndTime: 0,
       durationSeconds: 0,
       alarmDurationSeconds: 5,
+      trackIndex: 0,
     });
 
     const clamped = validateTimerPushInput({
@@ -61,6 +73,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
         targetEndTime: 456,
         durationSeconds: 300,
         alarmDurationSeconds: 5,
+        trackIndex: 2,
       },
       789,
     );
@@ -71,6 +84,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
       targetEndTime: "456",
       durationSeconds: "300",
       alarmDurationSeconds: "5",
+      trackIndex: "2",
       sentAtMs: "789",
     });
     assert.ok(Object.values(payload).every((v) => typeof v === "string"));
@@ -84,6 +98,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
         targetEndTime: 2,
         durationSeconds: 60,
         alarmDurationSeconds: 5,
+        trackIndex: 0,
       }),
       { priority: "high", ttlMs: 300_000 },
     );
@@ -94,6 +109,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
         targetEndTime: 2,
         durationSeconds: 2400,
         alarmDurationSeconds: 5,
+        trackIndex: 1,
       }),
       { priority: "high", ttlMs: 2_400_000 },
     );
@@ -104,6 +120,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
         targetEndTime: 2,
         durationSeconds: 7200,
         alarmDurationSeconds: 5,
+        trackIndex: 2,
       }),
       { priority: "high", ttlMs: 3_600_000 },
     );
@@ -114,6 +131,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
         targetEndTime: 0,
         durationSeconds: 0,
         alarmDurationSeconds: 5,
+        trackIndex: 0,
       }),
       { priority: "normal", ttlMs: 300_000 },
     );
@@ -124,6 +142,7 @@ describe("計時器 FCM 推播驗證與格式", () => {
         targetEndTime: 0,
         durationSeconds: 0,
         alarmDurationSeconds: 5,
+        trackIndex: 0,
       }),
       { priority: "normal", ttlMs: 300_000 },
     );

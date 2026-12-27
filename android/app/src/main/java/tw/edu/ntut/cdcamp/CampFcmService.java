@@ -96,6 +96,9 @@ public class CampFcmService extends FirebaseMessagingService {
         int alarmDurationSeconds = CampAlarmEngine.clampDurationSeconds(
                 (int) parseLong(data.get("alarmDurationSeconds"), 5L)
         );
+        int trackIndex = CampAlarmEngine.normalizeTrackIndex(
+                (int) parseLong(data.get("trackIndex"), 0L)
+        );
 
         long nowLocal = System.currentTimeMillis();
         long localEndMs = targetEndTime;
@@ -151,6 +154,7 @@ public class CampFcmService extends FirebaseMessagingService {
                 roundKey,
                 "timeup",
                 alarmDurationSeconds,
+                trackIndex,
                 playSound,
                 "換關時間到！",
                 "請各小隊進行換關"

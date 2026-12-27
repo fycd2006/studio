@@ -1,13 +1,15 @@
 "use client";
 
 import { createElement, useCallback, useEffect, useRef } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import { useTimer } from '@/lib/timer-context';
 import { useTranslation } from '@/lib/i18n-context';
 import { useToast } from '@/hooks/use-toast';
-import { useUser } from '@/firebase';
+import { useFirestore, useUser } from '@/firebase';
 import { useAuth } from '@/lib/auth-context';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { getCorrectedNow, getServerTimeOffset } from '@/hooks/use-server-time';
+import { base64ToUint8Array } from '@/lib/alarm-wav';
 import {
   addNativeFcmTokenListener,
   cancelNativeRunningTimerNotification,
@@ -16,9 +18,12 @@ import {
   isCapacitorNative,
   scheduleNativeTimerAlarms,
   setNativeAlarmSoundPreference,
+  setNativeCustomReminderSound,
+  setNativeCustomTimeupSounds,
   showNativeRunningTimerNotification,
   subscribeNativeTimerTopic,
 } from '@/lib/capacitor-bridge';
+import type { CustomTimerSound } from '@/types/timer-sound';
 import { TIMER_FCM_TOPIC } from '@/lib/timer-push';
 import { setNativePushStatus, subscribeNativePushRetry } from '@/lib/timer-push-status';
 import {
@@ -34,6 +39,8 @@ import {
   notifyAlarm,
   closeWebNotificationsByTag,
   hasExplicitlyDisabledAlarm,
+  setCustomReminderWav,
+  setCustomTimeupPlaylistWavs,
   warmUpAlarmAudio,
   setKeepAlive,
   openAlarmAlert,
@@ -78,13 +85,27 @@ function formatClockTime(epochMs: number): string {
  * 全站唯一的響鈴與通知消費者。
  */
 export function useTimerAlarms(): void {
-  const { phase, remaining, duration, targetEndTime, alarmDurationSeconds } = useTimer();
+  const {
+    phase,
+    remaining,
+    duration,
+    targetEndTime,
+    alarmDurationSeconds,
+    timeupTrackIndex,
+    timeupSoundIds,
+    timeupSoundUpdatedAt,
+    reminderSoundId,
+    reminderSoundUpdatedAt,
+  } = useTimer();
   const { readiness, isRinging } = useAlarmAudio();
+  const db = useFirestore();
   const { user } = useUser();
   const { role } = useAuth();
   const { t, language } = useTranslation();
   const { toast } = useToast();
   const lastSubscribedRef = useRef<string | null>(null);
+  const loadedSoundKeyRef = useRef<string | null>(null);
+  const loadedTimeupKeyRef = useRef<string | null>(null);
 
   const run = useCallback(
     (milestone: AlarmMilestone) => {
@@ -140,6 +161,7 @@ export function useTimerAlarms(): void {
           ringAlarm('timeup', {
             durationSeconds: alarmDurationSeconds,
             roundKey: targetEndTime,
+            trackIndex: timeupTrackIndex,
           });
           notifyAlarm({
             title: t('TIME_FOR_ROTATION'),
@@ -151,7 +173,7 @@ export function useTimerAlarms(): void {
           break;
       }
     },
-    [t, toast, alarmDurationSeconds, targetEndTime],
+    [t, toast, alarmDurationSeconds, targetEndTime, timeupTrackIndex],
   );
 
   const evaluate = useCallback(() => {
@@ -264,6 +286,55 @@ export function useTimerAlarms(): void {
     setNativeAlarmSoundPreference(!hasExplicitlyDisabledAlarm());
   }, [readiness]);
 
+  // 全營隊同步「剩 3 分鐘」自訂音效（Web 載入 Blob URL、Android 同時寫入本機快取檔）
+  useEffect(() => {
+    if (!db || !user || !role) return;
+
+    if (!reminderSoundId) {
+      if (loadedSoundKeyRef.current !== null) {
+        loadedSoundKeyRef.current = null;
+        setCustomReminderWav(null, null);
+        if (isCapacitorNative()) {
+          void setNativeCustomReminderSound({ audioBase64: null });
+        }
+      }
+      return;
+    }
+
+    const cacheKey = `${reminderSoundId}:${reminderSoundUpdatedAt ?? 0}`;
+    if (loadedSoundKeyRef.current === cacheKey) return;
+
+    let cancelled = false;
+    void getDoc(doc(db, 'timerSounds', reminderSoundId))
+      .then((snap) => {
+        if (cancelled) return;
+        const data = snap.data() as Partial<CustomTimerSound> | undefined;
+        if (!data || typeof data.audioBase64 !== 'string' || !data.audioBase64.trim()) {
+          loadedSoundKeyRef.current = null;
+          setCustomReminderWav(null, null);
+          if (isCapacitorNative()) {
+            void setNativeCustomReminderSound({ audioBase64: null });
+          }
+          return;
+        }
+        const bytes = base64ToUint8Array(data.audioBase64);
+        setCustomReminderWav(bytes, cacheKey);
+        if (isCapacitorNative()) {
+          void setNativeCustomReminderSound({ audioBase64: data.audioBase64, versionKey: cacheKey });
+        }
+        loadedSoundKeyRef.current = cacheKey;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn('[useTimerAlarms] 載入自訂 3 分鐘音效失敗，退回預設提示音:', err);
+        setCustomReminderWav(null, null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [db, user, role, reminderSoundId, reminderSoundUpdatedAt]);
+
   // Android 原生 App 登入後同時以原生 SDK 持久化訂閱與伺服器 API 訂閱 FCM Topic，並記錄狀態供設定精靈顯示
   useEffect(() => {
     if (!isCapacitorNative() || !user || !role) return;
@@ -349,6 +420,61 @@ export function useTimerAlarms(): void {
     };
   }, [user, role]);
 
+  // 全營隊同步「時間到」輪播歌單（Web 記憶體快取、Android 寫入本機 filesDir）
+  useEffect(() => {
+    if (!db || !user || !role) return;
+
+    if (timeupSoundIds.length === 0) {
+      if (loadedTimeupKeyRef.current !== null) {
+        loadedTimeupKeyRef.current = null;
+        setCustomTimeupPlaylistWavs([], null);
+        if (isCapacitorNative()) {
+          void setNativeCustomTimeupSounds({ tracks: [], versionKey: '' });
+        }
+      }
+      return;
+    }
+
+    const cacheKey = `${timeupSoundIds.join(',')}:${timeupSoundUpdatedAt ?? 0}`;
+    if (loadedTimeupKeyRef.current === cacheKey) return;
+
+    let cancelled = false;
+    void Promise.all(
+      timeupSoundIds.map((id) => getDoc(doc(db, 'timerSounds', id)).catch(() => null)),
+    )
+      .then((snaps) => {
+        if (cancelled) return;
+        const base64List: string[] = [];
+        const bytesList: Uint8Array[] = [];
+        for (const snap of snaps) {
+          const data = snap?.data() as Partial<CustomTimerSound> | undefined;
+          if (!data || typeof data.audioBase64 !== 'string' || !data.audioBase64.trim()) {
+            continue;
+          }
+          try {
+            bytesList.push(base64ToUint8Array(data.audioBase64));
+            base64List.push(data.audioBase64);
+          } catch {
+            /* skip corrupt track */
+          }
+        }
+        setCustomTimeupPlaylistWavs(bytesList, bytesList.length > 0 ? cacheKey : null);
+        if (isCapacitorNative()) {
+          void setNativeCustomTimeupSounds({ tracks: base64List, versionKey: cacheKey });
+        }
+        loadedTimeupKeyRef.current = cacheKey;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.warn('[useTimerAlarms] 載入時間到輪播歌單失敗，退回預設警報:', err);
+        setCustomTimeupPlaylistWavs([], null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [db, user, role, timeupSoundIds, timeupSoundUpdatedAt]);
+
   // Android 原生 App：同步排程系統 AlarmManager.setAlarmClock，鎖屏／Doze 模式也能準時喚醒
   const syncNativeSchedule = useCallback(() => {
     if (!isCapacitorNative()) return;
@@ -363,6 +489,7 @@ export function useTimerAlarms(): void {
         reminderAtMs,
         timeupAtMs,
         alarmDurationSeconds,
+        trackIndex: timeupTrackIndex,
         playSound: !hasExplicitlyDisabledAlarm(),
         reminderTitle: t('THREE_MIN_LEFT'),
         reminderBody: t('PREPARE_ROTATION'),
@@ -372,7 +499,7 @@ export function useTimerAlarms(): void {
     } else if (phase !== 'loading') {
       cancelNativeTimerAlarms();
     }
-  }, [phase, targetEndTime, duration, alarmDurationSeconds, t]);
+  }, [phase, targetEndTime, duration, alarmDurationSeconds, timeupTrackIndex, t]);
 
   useEffect(() => {
     syncNativeSchedule();

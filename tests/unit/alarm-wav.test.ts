@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseWavPcm, stitchAlarmWav } from "../../src/lib/alarm-wav";
+import { loopAlarmWavToDuration, parseWavPcm, stitchAlarmWav } from "../../src/lib/alarm-wav";
 import { buildAlarmSchedule } from "../../src/lib/timer-state";
 
 function makeTestWav(
@@ -101,5 +101,25 @@ describe("WAV 鬧鐘音檔解析與拼接", () => {
     const stitched = stitchAlarmWav(source, [0, 0], 0);
     const parsed = parseWavPcm(toArrayBuffer(stitched));
     assert.deepEqual([...parsed.samples], [32767, -32768, 20000, -20000]);
+  });
+
+  it("loopAlarmWavToDuration 會將短音檔循環補滿、長音檔裁切並在尾端平滑淡出", () => {
+    // 1000 Hz, 1000 samples (1s) constant amplitude 10000
+    const shortClip = makeTestWav(Array.from({ length: 1000 }, () => 10000), {
+      sampleRate: 1000,
+      numChannels: 1,
+    });
+    const looped = parseWavPcm(toArrayBuffer(loopAlarmWavToDuration(shortClip, 5, 250)));
+    assert.equal(looped.samples.length, 5000);
+    assert.equal(looped.samples[1500], 10000);
+    assert.ok(Math.abs(looped.samples[4999]) <= 10, `預期尾端淡出趨近 0，實際 ${looped.samples[4999]}`);
+
+    const longClip = makeTestWav(Array.from({ length: 5000 }, () => 10000), {
+      sampleRate: 1000,
+      numChannels: 1,
+    });
+    const trimmed = parseWavPcm(toArrayBuffer(loopAlarmWavToDuration(longClip, 3, 250)));
+    assert.equal(trimmed.samples.length, 3000);
+    assert.ok(Math.abs(trimmed.samples[2999]) <= 10, `預期裁切尾端淡出趨近 0，實際 ${trimmed.samples[2999]}`);
   });
 });

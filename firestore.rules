@@ -53,6 +53,21 @@ service cloud.firestore {
       allow write: if activeAdmin();
     }
 
+    // 計時器自訂音效庫（全營隊同步讀取，僅啟用中管理員可寫入與刪除）
+    match /timerSounds/{soundId} {
+      allow read: if isActiveMember();
+      allow create, update: if activeAdmin()
+        && request.resource.data.slot in ['reminder', 'timeup']
+        && request.resource.data.mimeType == 'audio/wav'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.audioBase64 is string
+        && request.resource.data.audioBase64.size() >= 64
+        && request.resource.data.audioBase64.size() <= 340000;
+      allow delete: if activeAdmin();
+    }
+
     // 成員本人訂閱權限變動，啟用中的管理員可查看成員名單。
     match /users/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || activeAdmin());

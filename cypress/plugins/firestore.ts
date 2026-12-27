@@ -22,6 +22,7 @@ export const COLLECTIONS = [
   'planVersions',
   'planPresence',
   'userSettings',
+  'timerSounds',
   'users',
   'memberNames',
 ] as const;
@@ -87,7 +88,7 @@ export async function countByScenario(
   const database = ensureDb(env);
   const out: Record<string, number> = {};
   for (const name of COLLECTIONS) {
-    if (name === 'userSettings') continue; // 單一 global 文件，不帶 scenarioId
+    if (name === 'userSettings' || name === 'timerSounds') continue; // 全域集合，不帶 scenarioId
     const snap = await database.collection(name).where('scenarioId', '==', scenarioId).get();
     out[name] = snap.size;
   }

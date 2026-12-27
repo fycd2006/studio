@@ -23,6 +23,7 @@ public class CampAlarmReceiver extends BroadcastReceiver {
     private static final String EXTRA_ROUND_KEY = "roundKey";
     private static final String EXTRA_PATTERN = "pattern";
     private static final String EXTRA_DURATION_SECONDS = "durationSeconds";
+    private static final String EXTRA_TRACK_INDEX = "trackIndex";
     private static final String EXTRA_PLAY_SOUND = "playSound";
     private static final String EXTRA_TITLE = "title";
     private static final String EXTRA_BODY = "body";
@@ -47,6 +48,21 @@ public class CampAlarmReceiver extends BroadcastReceiver {
             String title,
             String body
     ) {
+        return scheduleAlarm(context, requestCode, triggerAtMs, roundKey, pattern, durationSeconds, 0, playSound, title, body);
+    }
+
+    public static boolean scheduleAlarm(
+            Context context,
+            int requestCode,
+            long triggerAtMs,
+            long roundKey,
+            String pattern,
+            int durationSeconds,
+            int trackIndex,
+            boolean playSound,
+            String title,
+            String body
+    ) {
         if (context == null) return false;
         Context appContext = context.getApplicationContext();
         AlarmManager am = (AlarmManager) appContext.getSystemService(Context.ALARM_SERVICE);
@@ -57,6 +73,7 @@ public class CampAlarmReceiver extends BroadcastReceiver {
         fireIntent.putExtra(EXTRA_ROUND_KEY, roundKey);
         fireIntent.putExtra(EXTRA_PATTERN, pattern);
         fireIntent.putExtra(EXTRA_DURATION_SECONDS, CampAlarmEngine.clampDurationSeconds(durationSeconds));
+        fireIntent.putExtra(EXTRA_TRACK_INDEX, CampAlarmEngine.normalizeTrackIndex(trackIndex));
         fireIntent.putExtra(EXTRA_PLAY_SOUND, playSound);
         fireIntent.putExtra(EXTRA_TITLE, title != null ? title : "");
         fireIntent.putExtra(EXTRA_BODY, body != null ? body : "");
@@ -124,6 +141,7 @@ public class CampAlarmReceiver extends BroadcastReceiver {
         int durationSeconds = CampAlarmEngine.clampDurationSeconds(
                 intent.getIntExtra(EXTRA_DURATION_SECONDS, 5)
         );
+        int trackIndex = CampAlarmEngine.normalizeTrackIndex(intent.getIntExtra(EXTRA_TRACK_INDEX, 0));
         boolean playSound = intent.getBooleanExtra(EXTRA_PLAY_SOUND, true);
         String title = intent.getStringExtra(EXTRA_TITLE);
         String body = intent.getStringExtra(EXTRA_BODY);
@@ -153,6 +171,7 @@ public class CampAlarmReceiver extends BroadcastReceiver {
                     roundKey,
                     pattern,
                     durationSeconds,
+                    trackIndex,
                     shouldPlay,
                     isTimeup,
                     true,
@@ -172,7 +191,7 @@ public class CampAlarmReceiver extends BroadcastReceiver {
                 );
             }
             if (shouldPlay) {
-                engine.play(context, pattern, durationSeconds, roundKey, isTimeup, true);
+                engine.play(context, pattern, durationSeconds, roundKey, trackIndex, isTimeup, true, null);
             } else if (isTimeup) {
                 engine.wakeScreenBriefly(context, 4_000L);
             }

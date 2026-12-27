@@ -27,6 +27,7 @@ public class CampAlarmService extends Service {
     private static final String EXTRA_ROUND_KEY = "roundKey";
     private static final String EXTRA_PATTERN = "pattern";
     private static final String EXTRA_DURATION_SECONDS = "durationSeconds";
+    private static final String EXTRA_TRACK_INDEX = "trackIndex";
     private static final String EXTRA_PLAY_SOUND = "playSound";
     private static final String EXTRA_LAUNCH_FULL_SCREEN = "launchFullScreen";
     private static final String EXTRA_TITLE = "title";
@@ -49,6 +50,21 @@ public class CampAlarmService extends Service {
             String title,
             String body
     ) {
+        startAlarm(context, roundKey, pattern, durationSeconds, 0, playSound, launchFullScreen, vibrate, title, body);
+    }
+
+    public static void startAlarm(
+            Context context,
+            long roundKey,
+            String pattern,
+            int durationSeconds,
+            int trackIndex,
+            boolean playSound,
+            boolean launchFullScreen,
+            boolean vibrate,
+            String title,
+            String body
+    ) {
         if (context == null) return;
         Context appContext = context.getApplicationContext();
         Intent intent = new Intent(appContext, CampAlarmService.class);
@@ -56,6 +72,7 @@ public class CampAlarmService extends Service {
         intent.putExtra(EXTRA_ROUND_KEY, roundKey);
         intent.putExtra(EXTRA_PATTERN, pattern != null ? pattern : "timeup");
         intent.putExtra(EXTRA_DURATION_SECONDS, CampAlarmEngine.clampDurationSeconds(durationSeconds));
+        intent.putExtra(EXTRA_TRACK_INDEX, CampAlarmEngine.normalizeTrackIndex(trackIndex));
         intent.putExtra(EXTRA_PLAY_SOUND, playSound);
         intent.putExtra(EXTRA_LAUNCH_FULL_SCREEN, launchFullScreen);
         intent.putExtra(EXTRA_VIBRATE, vibrate);
@@ -100,6 +117,7 @@ public class CampAlarmService extends Service {
         int durationSeconds = CampAlarmEngine.clampDurationSeconds(
                 intent.getIntExtra(EXTRA_DURATION_SECONDS, 5)
         );
+        int trackIndex = CampAlarmEngine.normalizeTrackIndex(intent.getIntExtra(EXTRA_TRACK_INDEX, 0));
         boolean playSound = intent.getBooleanExtra(EXTRA_PLAY_SOUND, true);
         boolean launchFullScreen = intent.getBooleanExtra(EXTRA_LAUNCH_FULL_SCREEN, false) && isTimeup;
         boolean vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true);
@@ -144,6 +162,7 @@ public class CampAlarmService extends Service {
                     pattern,
                     durationSeconds,
                     roundKey,
+                    trackIndex,
                     launchFullScreen,
                     vibrate,
                     this::finishPlayback

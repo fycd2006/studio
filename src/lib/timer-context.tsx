@@ -3,16 +3,19 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { useFirestore } from '@/firebase';
 import { useAuth } from '@/lib/auth-context';
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, runTransaction, updateDoc, type FieldValue } from 'firebase/firestore';
 import { useDoc, useMemoFirebase, useUser } from '@/firebase';
 import { UserSettings } from '@/types/plan';
 import { getCorrectedNow, getServerTimeOffset, useServerTime } from '@/hooks/use-server-time';
 import {
   deriveSnapshot,
   DEFAULT_DURATION_SECONDS,
+  nextTimeupTrackIndex,
   normalizeAlarmDuration,
+  normalizeTimeupTrackIndex,
   type TimerPhase,
 } from '@/lib/timer-state';
+import { MAX_TIMEUP_ROTATION_TRACKS } from '@/types/timer-sound';
 import type { TimerPushAction } from '@/lib/timer-push';
 
 export interface TimerContextType {
@@ -31,9 +34,27 @@ export interface TimerContextType {
   isRunning: boolean;
   /** 全體統一的時間到響鈴秒數（1–60，預設 5）。 */
   alarmDurationSeconds: number;
+  /** 本輪「時間到」輪播曲目索引（動態對應 timeupSoundIds）。 */
+  timeupTrackIndex: number;
+  /** 全體同步的「時間到」輪播歌單 ID 清單。 */
+  timeupSoundIds: string[];
+  /** 全體同步的「時間到」輪播歌單名稱清單。 */
+  timeupSoundNames: string[];
+  /** 最近一次更新「時間到」輪播歌單的時間戳。 */
+  timeupSoundUpdatedAt: number | null;
+  /** 全體同步的「剩 3 分鐘」自訂音效 ID（null 代表系統預設 beep）。 */
+  reminderSoundId: string | null;
+  /** 全體同步的「剩 3 分鐘」自訂音效顯示名稱。 */
+  reminderSoundName: string | null;
+  /** 最近一次切換「剩 3 分鐘」音效的時間戳。 */
+  reminderSoundUpdatedAt: number | null;
   setDuration: (d: number) => Promise<boolean>;
   /** 僅管理員可用：設定全體統一的時間到響鈴秒數。 */
   setAlarmDuration: (seconds: number) => Promise<boolean>;
+  /** 僅管理員可用：設定全體同步的「時間到」輪播歌單（傳空陣列還原預設警報聲）。 */
+  setTimeupSounds: (sounds: Array<{ id: string; name: string }>) => Promise<boolean>;
+  /** 僅管理員可用：設定全體同步的「剩 3 分鐘」音效（傳 null 恢復預設提示音）。 */
+  setReminderSound: (sound: { id: string; name: string } | null) => Promise<boolean>;
   /** 開始或續跑。剩餘 0（上一輪剛跑完）時自動從設定時長重新起算。 */
   start: () => Promise<boolean>;
   /** 暫停：把剩餘量停在 `timeLeft`，並清掉截止時刻。 */
@@ -186,6 +207,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     targetEndTime?: number;
     durationSeconds?: number;
     alarmDurationSeconds?: number;
+    trackIndex?: number;
   }) => {
     if (!user || role !== 'admin') return;
     void user
@@ -206,6 +228,42 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   };
 
   const alarmDuration = normalizeAlarmDuration(settings?.alarmDurationSeconds);
+  const timeupSoundIds = useMemo(() => {
+    const raw = settings?.timeupSoundIds;
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      .map((id) => id.trim())
+      .slice(0, MAX_TIMEUP_ROTATION_TRACKS);
+  }, [settings?.timeupSoundIds]);
+  const timeupSoundNames = useMemo(() => {
+    const raw = settings?.timeupSoundNames;
+    if (!Array.isArray(raw)) return timeupSoundIds.map((_, i) => `音效 ${i + 1}`);
+    return timeupSoundIds.map((_, i) => {
+      const name = raw[i];
+      return typeof name === 'string' && name.trim() ? name.trim() : `音效 ${i + 1}`;
+    });
+  }, [settings?.timeupSoundNames, timeupSoundIds]);
+  const timeupSoundUpdatedAt =
+    typeof settings?.timeupSoundUpdatedAt === 'number' && Number.isFinite(settings.timeupSoundUpdatedAt)
+      ? settings.timeupSoundUpdatedAt
+      : null;
+  const timeupTrackIndex = normalizeTimeupTrackIndex(
+    settings?.timeupTrackIndex,
+    timeupSoundIds.length,
+  );
+  const reminderSoundId =
+    typeof settings?.reminderSoundId === 'string' && settings.reminderSoundId.trim()
+      ? settings.reminderSoundId.trim()
+      : null;
+  const reminderSoundName =
+    reminderSoundId && typeof settings?.reminderSoundName === 'string' && settings.reminderSoundName.trim()
+      ? settings.reminderSoundName.trim()
+      : null;
+  const reminderSoundUpdatedAt =
+    typeof settings?.reminderSoundUpdatedAt === 'number' && Number.isFinite(settings.reminderSoundUpdatedAt)
+      ? settings.reminderSoundUpdatedAt
+      : null;
 
   const value = useMemo(() => ({
     duration: snapshot.duration,
@@ -214,11 +272,61 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     targetEndTime: snapshot.targetEndTime,
     isRunning: snapshot.phase === 'running',
     alarmDurationSeconds: alarmDuration,
+    timeupTrackIndex,
+    timeupSoundIds,
+    timeupSoundNames,
+    timeupSoundUpdatedAt,
+    reminderSoundId,
+    reminderSoundName,
+    reminderSoundUpdatedAt,
     setAlarmDuration: (seconds: number): Promise<boolean> => {
       if (!db || role !== 'admin') return Promise.resolve(false);
       return commit(updateDoc(doc(db, 'userSettings', 'global'), {
         alarmDurationSeconds: normalizeAlarmDuration(seconds),
         updatedAt: getCorrectedNow(),
+      }));
+    },
+    setTimeupSounds: (sounds: Array<{ id: string; name: string }>): Promise<boolean> => {
+      if (!db || role !== 'admin') return Promise.resolve(false);
+      const trimmed = sounds
+        .filter((s) => s.id.trim().length > 0)
+        .slice(0, MAX_TIMEUP_ROTATION_TRACKS)
+        .map((s) => ({ id: s.id.trim(), name: s.name.trim() || '未命名音效' }));
+      const nowTime = getCorrectedNow();
+      const updates: {
+        timeupSoundIds: string[];
+        timeupSoundNames: string[];
+        timeupSoundUpdatedAt: number;
+        updatedAt: number;
+        timeupTrackIndex?: number | FieldValue;
+      } = {
+        timeupSoundIds: trimmed.map((s) => s.id),
+        timeupSoundNames: trimmed.map((s) => s.name),
+        timeupSoundUpdatedAt: nowTime,
+        updatedAt: nowTime,
+      };
+      if (trimmed.length === 0) {
+        updates.timeupTrackIndex = deleteField();
+      } else if (
+        typeof settings?.timeupTrackIndex === 'number' &&
+        Number.isFinite(settings.timeupTrackIndex) &&
+        settings.timeupTrackIndex >= trimmed.length
+      ) {
+        updates.timeupTrackIndex = normalizeTimeupTrackIndex(
+          settings.timeupTrackIndex,
+          trimmed.length,
+        );
+      }
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), updates));
+    },
+    setReminderSound: (sound: { id: string; name: string } | null): Promise<boolean> => {
+      if (!db || role !== 'admin') return Promise.resolve(false);
+      const nowTime = getCorrectedNow();
+      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+        reminderSoundId: sound?.id ?? null,
+        reminderSoundName: sound?.name ?? null,
+        reminderSoundUpdatedAt: nowTime,
+        updatedAt: nowTime,
       }));
     },
     start: async (): Promise<boolean> => {
@@ -227,10 +335,21 @@ export function TimerProvider({ children }: { children: ReactNode }) {
       if (seconds <= 0) return false;
       const nowTime = getCorrectedNow();
       const targetEndTime = nowTime + seconds * 1000;
+      const isFreshRound =
+        snapshot.phase === 'finished' ||
+        (snapshot.remaining >= snapshot.duration && !settings?.timeupMidRoundPaused);
+      const nextTrack =
+        timeupSoundIds.length === 0
+          ? 0
+          : isFreshRound
+            ? nextTimeupTrackIndex(settings?.timeupTrackIndex, timeupSoundIds.length)
+            : timeupTrackIndex;
       const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: true,
         timeLeft: seconds,
         targetEndTime,
+        timeupTrackIndex: nextTrack,
+        timeupMidRoundPaused: false,
         updatedAt: nowTime
       }));
       if (ok) {
@@ -240,6 +359,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
           targetEndTime,
           durationSeconds: seconds,
           alarmDurationSeconds: alarmDuration,
+          trackIndex: nextTrack,
         });
       }
       return ok;
@@ -251,6 +371,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         isRunning: false,
         timeLeft: snapshot.remaining,
         targetEndTime: 0,
+        timeupMidRoundPaused: snapshot.remaining > 0,
         updatedAt: nowTime
       }));
       if (ok) {
@@ -268,6 +389,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         timeLeft: d,
         targetEndTime: 0,
         isRunning: false,
+        timeupMidRoundPaused: false,
         updatedAt: getCorrectedNow()
       }));
     },
@@ -278,6 +400,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         isRunning: false,
         timeLeft: d,
         targetEndTime: 0,
+        timeupMidRoundPaused: false,
         updatedAt: getCorrectedNow()
       }));
       if (ok) {
@@ -308,6 +431,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
             targetEndTime: nextEndTime,
             durationSeconds: nextRemaining,
             alarmDurationSeconds: alarmDuration,
+            trackIndex: timeupTrackIndex,
           });
         }
         return ok;
@@ -327,11 +451,17 @@ export function TimerProvider({ children }: { children: ReactNode }) {
       if (!db || role !== 'admin' || d <= 0) return false;
       const nowTime = getCorrectedNow();
       const targetEndTime = nowTime + d * 1000;
+      const nextTrack =
+        timeupSoundIds.length === 0
+          ? 0
+          : nextTimeupTrackIndex(settings?.timeupTrackIndex, timeupSoundIds.length);
       const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
         duration: d,
         timeLeft: d,
         targetEndTime,
         isRunning: true,
+        timeupTrackIndex: nextTrack,
+        timeupMidRoundPaused: false,
         updatedAt: nowTime
       }));
       if (ok) {
@@ -341,12 +471,13 @@ export function TimerProvider({ children }: { children: ReactNode }) {
           targetEndTime,
           durationSeconds: d,
           alarmDurationSeconds: alarmDuration,
+          trackIndex: nextTrack,
         });
       }
       return ok;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [snapshot, settings, db, role, user, alarmDuration]);
+  }), [snapshot, settings, db, role, user, alarmDuration, timeupTrackIndex, timeupSoundIds, timeupSoundNames, timeupSoundUpdatedAt, reminderSoundId, reminderSoundName, reminderSoundUpdatedAt]);
 
   return (
     <TimerContext.Provider value={value}>

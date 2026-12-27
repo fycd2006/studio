@@ -9,8 +9,12 @@ import {
   showNativeNotification,
   stopNativeAlarm,
 } from '@/lib/capacitor-bridge';
-import { stitchAlarmWav } from '@/lib/alarm-wav';
-import { buildAlarmSchedule, normalizeAlarmDuration } from '@/lib/timer-state';
+import { loopAlarmWavToDuration, parseWavPcm, stitchAlarmWav } from '@/lib/alarm-wav';
+import {
+  buildAlarmSchedule,
+  normalizeAlarmDuration,
+  normalizeTimeupTrackIndex,
+} from '@/lib/timer-state';
 
 /**
  * 警報音效的**能力**，以及全庫唯一碰 `camp-audio-unlocked` 的地方。
@@ -64,6 +68,124 @@ const rawWavCache = new Map<AlarmPattern, ArrayBuffer>();
 const rawWavInflight = new Map<AlarmPattern, Promise<ArrayBuffer | null>>();
 const stitchedUrlCache = new Map<string, string>();
 let activeLongEndedCleanup: (() => void) | null = null;
+
+/** 目前全體同步的「時間到」輪播 WAV 歌單（由 Firestore 動態載入，不進公開 git）。 */
+let customTimeupWavs: Uint8Array[] = [];
+let customTimeupVersionKey: string | null = null;
+
+/**
+ * 設定或清除「時間到」自訂輪播 WAV 歌單（空陣列代表退回內建 alarm-urgent.wav）。
+ */
+export function setCustomTimeupPlaylistWavs(
+  wavs: Uint8Array[],
+  versionKey: string | null,
+): void {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+  if (
+    versionKey !== null &&
+    customTimeupVersionKey === versionKey &&
+    customTimeupWavs.length === wavs.length
+  ) {
+    return;
+  }
+
+  for (const [key, url] of Array.from(stitchedUrlCache.entries())) {
+    if (key.startsWith('timeup-custom:')) {
+      URL.revokeObjectURL(url);
+      stitchedUrlCache.delete(key);
+    }
+  }
+  customTimeupWavs = wavs.map((bytes) => {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return copy;
+  });
+  customTimeupVersionKey = versionKey;
+}
+
+/** 目前全體同步的「剩 3 分鐘」自訂音效 Blob URL 快取。 */
+let customReminderBlobUrl: string | null = null;
+let customReminderDurationMs = 0;
+let customReminderVersionKey: string | null = null;
+
+/**
+ * 設定或清除「剩 3 分鐘」自訂 WAV 音效（傳入 null 代表還原為系統預設 beep）。
+ * 僅在實際播放時才會套用到 `shortEl.src`，保持元件掛載時的相對路徑 `/beep.wav`。
+ */
+export function setCustomReminderWav(wavBytes: Uint8Array | null, versionKey: string | null): void {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+  if (!wavBytes) {
+    if (customReminderBlobUrl) {
+      URL.revokeObjectURL(customReminderBlobUrl);
+      customReminderBlobUrl = null;
+    }
+    customReminderDurationMs = 0;
+    customReminderVersionKey = null;
+    return;
+  }
+  if (versionKey && customReminderVersionKey === versionKey && customReminderBlobUrl) {
+    return;
+  }
+  try {
+    const copy = new Uint8Array(wavBytes.byteLength);
+    copy.set(wavBytes);
+    const parsed = parseWavPcm(copy.buffer);
+    const frames = Math.floor(parsed.samples.length / parsed.numChannels);
+    const durationMs = Math.max(250, Math.round((frames / parsed.sampleRate) * 1000));
+    const nextUrl = URL.createObjectURL(new Blob([copy], { type: 'audio/wav' }));
+    if (customReminderBlobUrl) {
+      URL.revokeObjectURL(customReminderBlobUrl);
+    }
+    customReminderBlobUrl = nextUrl;
+    customReminderDurationMs = durationMs;
+    customReminderVersionKey = versionKey;
+  } catch (err) {
+    console.warn('[AlarmAudio] 自訂 3 分鐘音效解析失敗，退回預設提示音:', err);
+  }
+}
+
+/**
+ * 供設定視窗內即時試聽錄音／調音後的 WAV，回傳停止與釋放資源的函式。
+ */
+export function playPreviewWavBytes(wavBytes: Uint8Array, onEnded?: () => void): () => void {
+  if (typeof window === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    onEnded?.();
+    return () => {};
+  }
+  const copy = new Uint8Array(wavBytes.byteLength);
+  copy.set(wavBytes);
+  const url = URL.createObjectURL(new Blob([copy], { type: 'audio/wav' }));
+  const audio = new Audio(url);
+  audio.volume = 1.0;
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    audio.removeEventListener('ended', handleEnded);
+    audio.removeEventListener('error', handleEnded);
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {
+      /* ignore */
+    }
+    URL.revokeObjectURL(url);
+  };
+
+  const handleEnded = () => {
+    cleanup();
+    onEnded?.();
+  };
+
+  audio.addEventListener('ended', handleEnded, { once: true });
+  audio.addEventListener('error', handleEnded, { once: true });
+  audio.play().catch(() => {
+    handleEnded();
+  });
+
+  return cleanup;
+}
 
 let sharedContext: AudioContext | null = null;
 let verified = false;
@@ -262,6 +384,33 @@ async function probe(): Promise<boolean> {
   return verified;
 }
 
+function getLoopedTimeupBlobUrl(trackIndex: number, durationSeconds: number): string | null {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+  if (customTimeupWavs.length === 0) return null;
+
+  const idx = normalizeTimeupTrackIndex(trackIndex, customTimeupWavs.length);
+  const key = `timeup-custom:${customTimeupVersionKey ?? 'v0'}:${idx}:${durationSeconds}`;
+  const cached = stitchedUrlCache.get(key);
+  if (cached) return cached;
+
+  const source = customTimeupWavs[idx];
+  if (!source) return null;
+
+  try {
+    const copy = new Uint8Array(source.byteLength);
+    copy.set(source);
+    const looped = loopAlarmWavToDuration(copy.buffer, durationSeconds, 250);
+    const outCopy = new Uint8Array(looped.byteLength);
+    outCopy.set(looped);
+    const url = URL.createObjectURL(new Blob([outCopy], { type: 'audio/wav' }));
+    stitchedUrlCache.set(key, url);
+    return url;
+  } catch (err) {
+    console.warn('[AlarmAudio] 時間到輪播音檔裁切循環失敗，退回預設警報:', err);
+    return null;
+  }
+}
+
 export function warmUpAlarmAudio(): void {
   if (getReadiness() !== 'ready' || !longEl) return;
   void preloadRawWav('timeup');
@@ -343,16 +492,78 @@ function playFallbackScheduledWebAlarm(
   activeTimeouts.push(endTid);
 }
 
-function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: number): void {
+function playWebAlarm(
+  pattern: AlarmPattern,
+  durationSeconds: number,
+  runId: number,
+  trackIndex = 0,
+): void {
   const isTimeup = pattern === 'timeup';
   const el = isTimeup ? longEl : shortEl;
+
+  // 自訂「剩 3 分鐘」音效：完整單次播放（不做 4 次拼接）
+  if (!isTimeup && el && customReminderBlobUrl) {
+    const customUrl = customReminderBlobUrl;
+    const totalMs = Math.max(500, customReminderDurationMs);
+    setRinging(true);
+    clearLongEndedListener();
+    const onEnded = () => {
+      clearLongEndedListener();
+      if (runId === activeAlarmRun) {
+        clearScheduledTimeouts();
+        setRinging(false);
+      }
+    };
+    el.addEventListener('ended', onEnded, { once: true });
+    activeLongEndedCleanup = () => el.removeEventListener('ended', onEnded);
+
+    try {
+      if (el.src !== customUrl) {
+        el.src = customUrl;
+        el.load();
+      }
+      el.currentTime = 0;
+      el.volume = 1.0;
+    } catch {
+      /* ignore seek errors before play */
+    }
+
+    el.play().catch((err: unknown) => {
+      if (runId !== activeAlarmRun) return;
+      clearLongEndedListener();
+      const errName = (err as { name?: string } | null)?.name;
+      console.warn('[AlarmAudio] 自訂 3 分鐘音效播放失敗，改用備援排程:', err);
+      if (errName === 'NotAllowedError' && verified) {
+        verified = false;
+        emit();
+      }
+      playFallbackScheduledWebAlarm(pattern, durationSeconds, runId);
+    });
+
+    const safetyTid = window.setTimeout(() => {
+      if (runId === activeAlarmRun) {
+        clearLongEndedListener();
+        activeTimeouts = [];
+        setRinging(false);
+      }
+    }, totalMs + 1000);
+    activeTimeouts.push(safetyTid);
+    return;
+  }
+
   const schedule = buildAlarmSchedule(pattern, durationSeconds);
   const maxDelay = schedule[schedule.length - 1] ?? 0;
   const totalDurationMs = isTimeup
     ? Math.max(durationSeconds * 1000, maxDelay + 400)
     : maxDelay + 500;
 
-  const stitchedUrl = el ? getStitchedBlobUrl(pattern, durationSeconds) : null;
+  let stitchedUrl: string | null = null;
+  if (isTimeup && el) {
+    stitchedUrl = getLoopedTimeupBlobUrl(trackIndex, durationSeconds);
+  }
+  if (!stitchedUrl && el) {
+    stitchedUrl = getStitchedBlobUrl(pattern, durationSeconds);
+  }
   if (el && stitchedUrl) {
     setRinging(true);
     clearLongEndedListener();
@@ -414,9 +625,13 @@ function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: num
  */
 export function ringAlarm(
   pattern: AlarmPattern,
-  options?: { durationSeconds?: number; roundKey?: number },
+  options?: { durationSeconds?: number; roundKey?: number; trackIndex?: number },
 ): boolean {
   const durationSeconds = normalizeAlarmDuration(options?.durationSeconds);
+  const trackIndex = normalizeTimeupTrackIndex(
+    options?.trackIndex ?? 0,
+    customTimeupWavs.length > 0 ? customTimeupWavs.length : undefined,
+  );
   const canTryNative = isCapacitorNative() && !hasExplicitlyDisabledAlarm();
   const webReady = getReadiness() === 'ready';
 
@@ -433,7 +648,7 @@ export function ringAlarm(
       pattern === 'timeup' ? Math.max(durationSeconds * 1000, maxDelay + 400) : maxDelay + 500;
     setRinging(true);
 
-    void playNativeAlarm(pattern, durationSeconds, options?.roundKey).then((result) => {
+    void playNativeAlarm(pattern, durationSeconds, options?.roundKey, trackIndex).then((result) => {
       if (runId !== activeAlarmRun) return;
       if (result.status === 'already-fired') {
         if (result.isCurrentlyRinging && result.remainingMs > 0) {
@@ -462,7 +677,7 @@ export function ringAlarm(
       }
       // 舊版 APK 尚未包含 playAlarm 方法 → 無縫退回網頁音檔播放
       if (getReadiness() === 'ready') {
-        playWebAlarm(pattern, durationSeconds, runId);
+        playWebAlarm(pattern, durationSeconds, runId, trackIndex);
       } else {
         setRinging(false);
       }
@@ -470,7 +685,7 @@ export function ringAlarm(
     return true;
   }
 
-  playWebAlarm(pattern, durationSeconds, runId);
+  playWebAlarm(pattern, durationSeconds, runId, trackIndex);
   return true;
 }
 
