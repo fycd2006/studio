@@ -19,6 +19,29 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.15.1",
+    "version": "2.15.1",
+    "label": "更新項目",
+    "date": "2026-12-27",
+    "title": "計時音效錄音修復、自動調音升級與鬧鐘音量試聽",
+    "summary": "修復 Android 手機無法錄音與錄音失真問題，將自動調音升級為 TD-PSOLA 演算法，並讓 Android App 內所有音效試聽改走鬧鐘音量通道。",
+    "changes": {
+      "added": [
+        "Android 原生 16 kHz PCM 錄音通道（AudioRecord）與鬧鐘音量（USAGE_ALARM）試聽通道"
+      ],
+      "improved": [
+        "降取樣改用反混疊低通濾波與三次內插，人聲美化新增動態降噪與安全增益上限",
+        "自動調音改用 TD-PSOLA 演算法並加強音高追蹤與跨界平滑淡化，消除機械斷裂雜音",
+        "Android App 內試聽與響鈴期間，實體音量鍵同步調整鬧鐘音量"
+      ],
+      "fixed": [
+        "修復 Android WebView 因缺少 MODIFY_AUDIO_SETTINGS 權限導致手機無法錄音的問題",
+        "修復行動端雙 AudioContext 與 MediaRecorder 衝突造成的錄音破音或靜音問題",
+        "修復設定視窗試聽鈴聲誤走媒體音量（STREAM_MUSIC）導致音量與實際響鈴不一致的問題"
+      ]
+    }
+  },
+  {
     "id": "release-2.15.0",
     "version": "2.15.0",
     "label": "更新項目",
