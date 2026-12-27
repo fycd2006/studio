@@ -17,7 +17,10 @@ import {
   scheduleNativeTimerAlarms,
   setNativeAlarmSoundPreference,
   showNativeRunningTimerNotification,
+  subscribeNativeTimerTopic,
 } from '@/lib/capacitor-bridge';
+import { TIMER_FCM_TOPIC } from '@/lib/timer-push';
+import { setNativePushStatus, subscribeNativePushRetry } from '@/lib/timer-push-status';
 import {
   computeNativeAlarmTimestamps,
   dueMilestones,
@@ -30,6 +33,7 @@ import {
   stopAlarm,
   notifyAlarm,
   closeWebNotificationsByTag,
+  hasExplicitlyDisabledAlarm,
   warmUpAlarmAudio,
   setKeepAlive,
   openAlarmAlert,
@@ -254,23 +258,43 @@ export function useTimerAlarms(): void {
     }
   }, [phase, targetEndTime, duration, language, t]);
 
-  // 同步 Android 原生響鈴偏好（供關 App 後 FCM 背景喚醒決定是否響鈴）
+  // 同步 Android 原生響鈴偏好（預設開啟；僅使用者主動關閉音效才停用，不因未點網頁解鎖誤關）
   useEffect(() => {
     if (!isCapacitorNative()) return;
-    setNativeAlarmSoundPreference(readiness !== 'off');
+    setNativeAlarmSoundPreference(!hasExplicitlyDisabledAlarm());
   }, [readiness]);
 
-  // Android 原生 App 登入後自動訂閱 FCM 計時廣播 Topic，關 App 也能收到開始通知並排程全螢幕鬧鐘
+  // Android 原生 App 登入後同時以原生 SDK 持久化訂閱與伺服器 API 訂閱 FCM Topic，並記錄狀態供設定精靈顯示
   useEffect(() => {
     if (!isCapacitorNative() || !user || !role) return;
     let cancelled = false;
 
-    const subscribeToken = async (fcmToken: string) => {
+    const subscribeToken = async (fcmToken: string | null, force = false) => {
+      if (!fcmToken) {
+        if (!cancelled) {
+          setNativePushStatus({
+            status: 'error',
+            token: null,
+            error: '尚未取得裝置推播憑證（請確認已安裝最新版 App 且網路正常）',
+          });
+        }
+        return;
+      }
+
       const key = `${user.uid}:${fcmToken}`;
-      if (lastSubscribedRef.current === key) return;
+      if (!force && lastSubscribedRef.current === key) return;
+
+      if (!cancelled) {
+        setNativePushStatus({ status: 'subscribing', token: fcmToken, error: null });
+      }
+
       try {
-        const idToken = await user.getIdToken();
+        const [sdkOk, idToken] = await Promise.all([
+          subscribeNativeTimerTopic(TIMER_FCM_TOPIC),
+          user.getIdToken(),
+        ]);
         if (cancelled) return;
+
         const res = await fetch('/api/timer/push-subscribe', {
           method: 'POST',
           headers: {
@@ -279,24 +303,49 @@ export function useTimerAlarms(): void {
           },
           body: JSON.stringify({ token: fcmToken, action: 'subscribe' }),
         });
-        if (res.ok) {
+        if (cancelled) return;
+
+        if (res.ok || sdkOk) {
           lastSubscribedRef.current = key;
+          setNativePushStatus({ status: 'ready', token: fcmToken, error: null });
+        } else {
+          const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+          setNativePushStatus({
+            status: 'error',
+            token: fcmToken,
+            error: errData?.error || '背景推播訂閱失敗，請檢查網路或伺服器設定後重試。',
+          });
         }
       } catch {
-        /* best-effort subscription */
+        if (!cancelled) {
+          setNativePushStatus({
+            status: 'error',
+            token: fcmToken,
+            error: '背景推播連線異常，請確認網路後點「重新連線」。',
+          });
+        }
       }
     };
 
-    void getNativeFcmToken().then((token) => {
-      if (!cancelled && token) void subscribeToken(token);
+    const runCheck = (force = false) => {
+      void getNativeFcmToken().then((token) => {
+        if (!cancelled) void subscribeToken(token, force);
+      });
+    };
+
+    runCheck(false);
+    const removeTokenListener = addNativeFcmTokenListener((token) => {
+      if (!cancelled) void subscribeToken(token, true);
     });
-    const removeListener = addNativeFcmTokenListener((token) => {
-      if (!cancelled) void subscribeToken(token);
+    const removeRetryListener = subscribeNativePushRetry(() => {
+      lastSubscribedRef.current = null;
+      runCheck(true);
     });
 
     return () => {
       cancelled = true;
-      removeListener();
+      removeTokenListener();
+      removeRetryListener();
     };
   }, [user, role]);
 
@@ -314,7 +363,7 @@ export function useTimerAlarms(): void {
         reminderAtMs,
         timeupAtMs,
         alarmDurationSeconds,
-        playSound: readiness !== 'off',
+        playSound: !hasExplicitlyDisabledAlarm(),
         reminderTitle: t('THREE_MIN_LEFT'),
         reminderBody: t('PREPARE_ROTATION'),
         timeupTitle: t('TIME_FOR_ROTATION'),
@@ -323,7 +372,7 @@ export function useTimerAlarms(): void {
     } else if (phase !== 'loading') {
       cancelNativeTimerAlarms();
     }
-  }, [phase, targetEndTime, duration, alarmDurationSeconds, readiness, t]);
+  }, [phase, targetEndTime, duration, alarmDurationSeconds, t]);
 
   useEffect(() => {
     syncNativeSchedule();

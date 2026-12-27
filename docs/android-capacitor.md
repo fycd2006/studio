@@ -11,7 +11,7 @@
 | Android 原生 Google 登入 | `@capacitor-firebase/authentication` + `src/lib/capacitor-bridge.ts` | 避開 Google 封鎖 WebView `signInWithPopup`（403 `disallowed_useragent`） |
 | 原生觸覺回饋與實體返回鍵 | `@capacitor/haptics` + `@capacitor/app` | 依序返回站內瀏覽歷程，最底層才退至背景 |
 | 系統鬧鐘音軌統一響鈴（前景服務完整播放） | `CampAlarmEngine.java` + `CampAlarmService.java` + `android/app/src/main/res/raw/` + `src/lib/alarm-audio.tsx` | 預先拼接完整 16-bit PCM 緩衝區並透過前景服務＋`AudioTrack` (`USAGE_ALARM`) 連續播放完整秒數（3–60 秒不斷音），媒體靜音時仍會響，並即時回傳響鈴狀態給 WebView |
-| 原生通知、即時倒數列、FCM 關 App 喚醒與鎖屏全螢幕鬧鐘頁 | `CampNotificationHelper.java` + `CampAlarmReceiver.java` + `CampAlarmActivity.java` + `CampFcmService.java` + `src/hooks/use-timer-alarms.ts` | 登入後自動訂閱 FCM 高優先 data-only 計時廣播（`/api/timer/push-subscribe` 與 `/api/timer/notify`），即使 App 已滑掉或鎖屏，管理員一按開始仍會立即彈出頂部橫幅＋短震動＋常駐 `Chronometer` 倒數列並於背景排好 `AlarmManager.setAlarmClock()`；時間到啟動免解鎖全螢幕 `CampAlarmActivity`（支援實體音量鍵關閉），暫停／重設時即時取消通知與鬧鐘 |
+| 原生通知、即時倒數列、FCM 關 App 喚醒與鎖屏全螢幕鬧鐘頁 | `CampNotificationHelper.java` + `CampAlarmReceiver.java` + `CampAlarmActivity.java` + `CampFcmService.java` + `src/hooks/use-timer-alarms.ts` | 登入後雙軌訂閱（Android SDK 持久化＋`/api/timer/push-subscribe`）FCM 高優先 data-only 計時廣播（僅 `start`/`extend` 用 `high`、`stop`/`reset` 用 `normal`，避免 Google 降權；處理時持有 `PARTIAL_WAKE_LOCK`），即使 App 已滑掉或進入待機，仍能跳出橫幅＋常駐 `Chronometer` 倒數列並於背景排好 `AlarmManager.setAlarmClock()`；附 5 秒個人背景推播實測與各品牌防殺速查 |
 
 ---
 

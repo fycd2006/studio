@@ -146,6 +146,15 @@ export function readAlarmIntent(): boolean {
   }
 }
 
+/** 僅在使用者明確按下「關閉音效」寫入 `'false'` 時回傳 `true`（未設定過視為預設開啟原生鬧鐘）。 */
+export function hasExplicitlyDisabledAlarm(): boolean {
+  try {
+    return localStorage.getItem(INTENT_KEY) === 'false';
+  } catch {
+    return false;
+  }
+}
+
 function readIntent(): boolean {
   return readAlarmIntent();
 }
@@ -408,7 +417,7 @@ export function ringAlarm(
   options?: { durationSeconds?: number; roundKey?: number },
 ): boolean {
   const durationSeconds = normalizeAlarmDuration(options?.durationSeconds);
-  const canTryNative = isCapacitorNative() && readIntent();
+  const canTryNative = isCapacitorNative() && !hasExplicitlyDisabledAlarm();
   const webReady = getReadiness() === 'ready';
 
   if (!canTryNative && !webReady) return false;

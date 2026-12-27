@@ -47,6 +47,7 @@ public final class CampAlarmEngine {
     private static final String KEY_SOUND_ENABLED = "alarm_sound_enabled";
     private static final String KEY_LAST_RUNNING_ROUND = "last_running_round_key";
     private static final String KEY_FCM_TOKEN = "fcm_token";
+    private static final String KEY_TOPIC_SUBSCRIBED = "fcm_topic_subscribed";
 
     private static final int[] REMINDER_OFFSETS_MS = new int[]{0, 300, 1000, 1300};
     private static final int[] TIMEUP_GROUP_OFFSETS_MS = new int[]{0, 165, 330, 495};
@@ -182,6 +183,18 @@ public final class CampAlarmEngine {
         if (context == null) return null;
         SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         return prefs.getString(KEY_FCM_TOKEN, null);
+    }
+
+    public static boolean isTopicSubscribedPref(Context context) {
+        if (context == null) return false;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_TOPIC_SUBSCRIBED, false);
+    }
+
+    public static void setTopicSubscribedPref(Context context, boolean subscribed) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(KEY_TOPIC_SUBSCRIBED, subscribed).apply();
     }
 
     private void markPattern(Context context, long roundKey, String setKey, String pattern) {

@@ -359,6 +359,58 @@ public class SystemChromePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void subscribeTimerTopic(PluginCall call) {
+        String topic = call.getString("topic", "camp_timer_broadcast");
+        Context context = getContext();
+        try {
+            FirebaseMessaging.getInstance().subscribeToTopic(topic)
+                    .addOnSuccessListener(unused -> {
+                        if (context != null) {
+                            CampAlarmEngine.setTopicSubscribedPref(context, true);
+                        }
+                        JSObject res = new JSObject();
+                        res.put("subscribed", true);
+                        call.resolve(res);
+                    })
+                    .addOnFailureListener(err -> {
+                        JSObject res = new JSObject();
+                        res.put("subscribed", false);
+                        call.resolve(res);
+                    });
+        } catch (RuntimeException ignored) {
+            JSObject res = new JSObject();
+            res.put("subscribed", false);
+            call.resolve(res);
+        }
+    }
+
+    @PluginMethod
+    public void unsubscribeTimerTopic(PluginCall call) {
+        String topic = call.getString("topic", "camp_timer_broadcast");
+        Context context = getContext();
+        try {
+            FirebaseMessaging.getInstance().unsubscribeFromTopic(topic)
+                    .addOnSuccessListener(unused -> {
+                        if (context != null) {
+                            CampAlarmEngine.setTopicSubscribedPref(context, false);
+                        }
+                        JSObject res = new JSObject();
+                        res.put("unsubscribed", true);
+                        call.resolve(res);
+                    })
+                    .addOnFailureListener(err -> {
+                        JSObject res = new JSObject();
+                        res.put("unsubscribed", false);
+                        call.resolve(res);
+                    });
+        } catch (RuntimeException ignored) {
+            JSObject res = new JSObject();
+            res.put("unsubscribed", false);
+            call.resolve(res);
+        }
+    }
+
+    @PluginMethod
     public void testFullScreenAlarm(PluginCall call) {
         Context context = getContext();
         if (context == null) {
@@ -486,6 +538,9 @@ public class SystemChromePlugin extends Plugin {
                 intent.setData(Uri.parse("package:" + activity.getPackageName()));
             } else if ("battery".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + activity.getPackageName()));
+            } else if ("app-details".equals(target)) {
+                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                 intent.setData(Uri.parse("package:" + activity.getPackageName()));
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);

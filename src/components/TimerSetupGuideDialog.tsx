@@ -7,12 +7,22 @@ import {
   BellRing,
   CheckCircle2,
   AlertCircle,
+  ChevronDown,
   Info,
+  Send,
+  Settings,
   X,
 } from "lucide-react";
 import { ResponsiveSheetDialog, TonalPillButton } from "@/components/ui/studio-primitives";
 import { useAlarmAudio, openAlarmAlert, ringAlarm } from "@/lib/alarm-audio";
-import { isCapacitorNative, testNativeFullScreenAlarm } from "@/lib/capacitor-bridge";
+import {
+  getNativeFcmToken,
+  isCapacitorNative,
+  openNativeAlarmSettings,
+  testNativeFullScreenAlarm,
+} from "@/lib/capacitor-bridge";
+import { useUser } from "@/firebase";
+import { useNativePushStatus } from "@/lib/timer-push-status";
 import { triggerHaptic } from "@/lib/m3-motion";
 import { useTranslation } from "@/lib/i18n-context";
 import { useToast } from "@/hooks/use-toast";
@@ -27,6 +37,33 @@ interface TimerSetupGuideDialogProps {
   readinessState: TimerAlertReadiness;
 }
 
+const BRAND_ANTI_KILL_TIPS = [
+  {
+    brand: "Samsung（三星 OneUI）",
+    steps: "應用程式資訊 → 電池 → 選「不受限制」；設定 → 電池與裝置維護 → 背景使用限制 → 永遠不要休眠的應用程式加入 CD CAMP。",
+  },
+  {
+    brand: "Xiaomi / Redmi / POCO（小米 HyperOS / MIUI）",
+    steps: "應用程式資訊 → 開啟「自啟動」；省電策略 → 選「無限制」；最近使用畫面下拉鎖定 CD CAMP 卡片。",
+  },
+  {
+    brand: "OPPO / Realme / OnePlus（ColorOS）",
+    steps: "應用程式資訊 → 耗電管理 → 開啟「允許背景執行」與「允許自動啟動」；最近使用畫面點選右上「⋮」鎖定卡片。",
+  },
+  {
+    brand: "vivo / iQOO（Funtouch / OriginOS）",
+    steps: "應用程式資訊 → 電池 → 選「不受限制」；權限 → 開啟「背景彈出介面」與「自啟動」。",
+  },
+  {
+    brand: "ASUS（華碩 ZenUI）",
+    steps: "設定 → 電力達人 → 自啟動管理 → 允許 CD CAMP；電池用量設為「不受限制」。",
+  },
+  {
+    brand: "Google Pixel / 原生 Android",
+    steps: "應用程式資訊 → 應用程式電池用量 → 允許背景使用 → 選「不受限制」。",
+  },
+] as const;
+
 export function TimerSetupGuideDialog({
   open,
   onOpenChange,
@@ -35,7 +72,58 @@ export function TimerSetupGuideDialog({
   const { language, t } = useTranslation();
   const isEn = language === "en";
   const { toast } = useToast();
+  const { user } = useUser();
   const { readiness, enable } = useAlarmAudio();
+  const nativePush = useNativePushStatus();
+  const [isTestingPush, setIsTestingPush] = useState(false);
+  const [showBrandTips, setShowBrandTips] = useState(false);
+  const isAndroidNative = readinessState.platform === "android-native";
+
+  const handleTestBackgroundPush = async () => {
+    if (!user || isTestingPush) return;
+    triggerHaptic(10);
+    setIsTestingPush(true);
+    try {
+      const fcmToken = nativePush.token || (await getNativeFcmToken());
+      if (!fcmToken) {
+        toast({
+          title: "尚未取得裝置推播憑證",
+          description: "請先點「重新連線」確認 FCM 已連線後再試。",
+          variant: "destructive",
+        });
+        return;
+      }
+      const idToken = await user.getIdToken();
+      toast({
+        title: "已預約 5 秒後背景測試推播",
+        description: "現在請把 App 滑掉並鎖定螢幕，確認 5 秒後是否有通知與提示音。",
+      });
+      const res = await fetch("/api/timer/test-push", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ token: fcmToken, delaySeconds: 5 }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast({
+          title: "背景推播測試失敗",
+          description: err?.error || "無法送出測試推播，請稍後再試。",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      toast({
+        title: "背景推播測試失敗",
+        description: "網路連線異常，請確認網路後重試。",
+        variant: "destructive",
+      });
+    } finally {
+      setIsTestingPush(false);
+    }
+  };
 
   const handleTestFullScreenAlarm = async () => {
     triggerHaptic(12);
@@ -204,24 +292,84 @@ export function TimerSetupGuideDialog({
           })}
         </div>
 
+        {/* Android brand-specific background keep-alive guide */}
+        {isAndroidNative && (
+          <div className="rounded-2xl bg-surface-container-high/60 ring-1 ring-foreground/[0.06] overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={showBrandTips}
+              onClick={() => setShowBrandTips((prev) => !prev)}
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-surface-container-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            >
+              <span>各品牌手機防殺背景設定速查（三星／小米／OPPO／vivo／ASUS／Pixel）</span>
+              <ChevronDown
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+                  showBrandTips && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+            {showBrandTips && (
+              <div className="space-y-2.5 border-t border-foreground/[0.08] px-4 py-3 text-xs leading-relaxed">
+                {BRAND_ANTI_KILL_TIPS.map((tip) => (
+                  <div key={tip.brand}>
+                    <p className="font-semibold text-foreground">{tip.brand}</p>
+                    <p className="text-muted-foreground">{tip.steps}</p>
+                  </div>
+                ))}
+                <div className="pt-1">
+                  <TonalPillButton
+                    variant="tonal"
+                    size="sm"
+                    onClick={() => openNativeAlarmSettings("app-details")}
+                    className="min-h-11 sm:min-h-9"
+                  >
+                    <Settings className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>開啟 App 資訊頁</span>
+                  </TonalPillButton>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Footer actions */}
-        <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-          <TonalPillButton
-            variant="soft"
-            data-testid="timer-setup-test-alarm"
-            onClick={() => void handleTestFullScreenAlarm()}
-            className="min-h-11 flex-1"
-          >
-            <AlarmClock className="size-4 shrink-0" aria-hidden="true" />
-            <span>{isEn ? "Test Full-Screen Alarm" : "試跑全螢幕鬧鐘（5 秒）"}</span>
-          </TonalPillButton>
-          <TonalPillButton
-            variant="tonal"
-            onClick={() => onOpenChange(false)}
-            className="min-h-11 sm:w-28"
-          >
-            {isEn ? "Done" : "完成"}
-          </TonalPillButton>
+        <div className="flex flex-col gap-2 pt-1">
+          {isAndroidNative && (
+            <TonalPillButton
+              variant="primary"
+              data-testid="timer-setup-test-push"
+              disabled={isTestingPush}
+              onClick={() => void handleTestBackgroundPush()}
+              className="min-h-11 w-full"
+            >
+              <Send className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                {isTestingPush
+                  ? "已送出，請在 5 秒內關 App 鎖屏…"
+                  : "實測關 App 背景推播（5 秒後推送）"}
+              </span>
+            </TonalPillButton>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <TonalPillButton
+              variant="soft"
+              data-testid="timer-setup-test-alarm"
+              onClick={() => void handleTestFullScreenAlarm()}
+              className="min-h-11 flex-1"
+            >
+              <AlarmClock className="size-4 shrink-0" aria-hidden="true" />
+              <span>{isEn ? "Test Full-Screen Alarm" : "試跑全螢幕鬧鐘（5 秒）"}</span>
+            </TonalPillButton>
+            <TonalPillButton
+              variant="tonal"
+              onClick={() => onOpenChange(false)}
+              className="min-h-11 sm:w-28"
+            >
+              {isEn ? "Done" : "完成"}
+            </TonalPillButton>
+          </div>
         </div>
       </div>
     </ResponsiveSheetDialog>

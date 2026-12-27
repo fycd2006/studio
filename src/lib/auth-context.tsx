@@ -11,7 +11,13 @@ import type { Member } from "@/lib/member";
 import { indexMemberNicknames } from "@/lib/plan-personnel";
 import { updateAccount } from "@/lib/update-account";
 import { captureClientFeedback } from "@/lib/feedback-client";
-import { getNativeFcmToken, isCapacitorNative } from "@/lib/capacitor-bridge";
+import {
+  getNativeFcmToken,
+  isCapacitorNative,
+  unsubscribeNativeTimerTopic,
+} from "@/lib/capacitor-bridge";
+import { TIMER_FCM_TOPIC } from "@/lib/timer-push";
+import { setNativePushStatus } from "@/lib/timer-push-status";
 
 import { AuthContext, useAuth, type AccountState } from "@/hooks/use-account";
 export { useAuth };
@@ -167,6 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const [fcmToken, idToken] = await Promise.all([
           getNativeFcmToken(),
           user.getIdToken(),
+          unsubscribeNativeTimerTopic(TIMER_FCM_TOPIC),
         ]);
         if (fcmToken && idToken) {
           await fetch("/api/timer/push-subscribe", {
@@ -180,6 +187,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         /* best-effort unsubscribe before signOut */
+      } finally {
+        setNativePushStatus({ status: "idle", token: null, error: null });
       }
     }
     localStorage.removeItem("studio_role");

@@ -4,6 +4,7 @@ import { isEmulatorEnabled } from "@/firebase/emulator";
 import {
   TIMER_FCM_TOPIC,
   buildTimerPushPayload,
+  computeTimerPushOptions,
   validateTimerPushInput,
 } from "@/lib/timer-push";
 
@@ -48,12 +49,13 @@ export async function POST(request: Request) {
       return fail("僅管理員可發送計時推播", 403);
     }
 
+    const { priority, ttlMs } = computeTimerPushOptions(input);
     await admin.messaging.send({
       topic: TIMER_FCM_TOPIC,
       data: buildTimerPushPayload(input),
       android: {
-        priority: "high",
-        ttl: 60_000,
+        priority,
+        ttl: ttlMs,
       },
     });
     return NextResponse.json({ ok: true });
