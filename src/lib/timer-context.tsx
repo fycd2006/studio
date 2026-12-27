@@ -13,6 +13,7 @@ import {
   normalizeAlarmDuration,
   type TimerPhase,
 } from '@/lib/timer-state';
+import type { TimerPushAction } from '@/lib/timer-push';
 
 export interface TimerContextType {
   duration: number;
@@ -179,13 +180,40 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const broadcastTimerPush = (payload: {
+    action: TimerPushAction;
+    roundKey?: number;
+    targetEndTime?: number;
+    durationSeconds?: number;
+    alarmDurationSeconds?: number;
+  }) => {
+    if (!user || role !== 'admin') return;
+    void user
+      .getIdToken()
+      .then((idToken) =>
+        fetch('/api/timer/notify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(payload),
+        }),
+      )
+      .catch((err) => {
+        console.warn('[TimerContext] FCM broadcast failed:', err);
+      });
+  };
+
+  const alarmDuration = normalizeAlarmDuration(settings?.alarmDurationSeconds);
+
   const value = useMemo(() => ({
     duration: snapshot.duration,
     remaining: snapshot.remaining,
     phase: snapshot.phase,
     targetEndTime: snapshot.targetEndTime,
     isRunning: snapshot.phase === 'running',
-    alarmDurationSeconds: normalizeAlarmDuration(settings?.alarmDurationSeconds),
+    alarmDurationSeconds: alarmDuration,
     setAlarmDuration: (seconds: number): Promise<boolean> => {
       if (!db || role !== 'admin') return Promise.resolve(false);
       return commit(updateDoc(doc(db, 'userSettings', 'global'), {
@@ -193,29 +221,45 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         updatedAt: getCorrectedNow(),
       }));
     },
-    start: (): Promise<boolean> => {
-      if (!db) return Promise.resolve(false);
-      // 起算值來自 snapshot，不是 localTimeLeft —— 上一輪跑完時後者是 0，
-      // 於是算出來的截止時刻等於「現在」，按下去當場結束（issue #10 現象 2）。
+    start: async (): Promise<boolean> => {
+      if (!db) return false;
       const seconds = snapshot.nextSeedSeconds;
-      if (seconds <= 0) return Promise.resolve(false);
+      if (seconds <= 0) return false;
       const nowTime = getCorrectedNow();
-      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+      const targetEndTime = nowTime + seconds * 1000;
+      const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: true,
         timeLeft: seconds,
-        targetEndTime: nowTime + seconds * 1000,
+        targetEndTime,
         updatedAt: nowTime
       }));
+      if (ok) {
+        broadcastTimerPush({
+          action: 'start',
+          roundKey: targetEndTime,
+          targetEndTime,
+          durationSeconds: seconds,
+          alarmDurationSeconds: alarmDuration,
+        });
+      }
+      return ok;
     },
-    stop: (): Promise<boolean> => {
-      if (!db) return Promise.resolve(false);
+    stop: async (): Promise<boolean> => {
+      if (!db) return false;
       const nowTime = getCorrectedNow();
-      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+      const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: false,
         timeLeft: snapshot.remaining,
         targetEndTime: 0,
         updatedAt: nowTime
       }));
+      if (ok) {
+        broadcastTimerPush({
+          action: 'stop',
+          roundKey: snapshot.targetEndTime ?? 0,
+        });
+      }
+      return ok;
     },
     setDuration: (d: number): Promise<boolean> => {
       if (!db) return Promise.resolve(false);
@@ -227,28 +271,46 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         updatedAt: getCorrectedNow()
       }));
     },
-    reset: (): Promise<boolean> => {
-      if (!db) return Promise.resolve(false);
+    reset: async (): Promise<boolean> => {
+      if (!db) return false;
       const d = settings?.duration || DEFAULT_DURATION_SECONDS;
-      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+      const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
         isRunning: false,
         timeLeft: d,
         targetEndTime: 0,
         updatedAt: getCorrectedNow()
       }));
+      if (ok) {
+        broadcastTimerPush({
+          action: 'reset',
+          roundKey: snapshot.targetEndTime ?? 0,
+        });
+      }
+      return ok;
     },
-    addSeconds: (deltaSeconds: number): Promise<boolean> => {
-      if (!db || role !== 'admin' || deltaSeconds <= 0) return Promise.resolve(false);
+    addSeconds: async (deltaSeconds: number): Promise<boolean> => {
+      if (!db || role !== 'admin' || deltaSeconds <= 0) return false;
       const nowTime = getCorrectedNow();
       if (snapshot.phase === 'running' && snapshot.targetEndTime) {
         const nextRemaining = snapshot.remaining + deltaSeconds;
         const nextDuration = Math.max(snapshot.duration, nextRemaining);
-        return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+        const nextEndTime = snapshot.targetEndTime + deltaSeconds * 1000;
+        const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
           duration: nextDuration,
           timeLeft: nextRemaining,
-          targetEndTime: snapshot.targetEndTime + deltaSeconds * 1000,
+          targetEndTime: nextEndTime,
           updatedAt: nowTime
         }));
+        if (ok) {
+          broadcastTimerPush({
+            action: 'extend',
+            roundKey: nextEndTime,
+            targetEndTime: nextEndTime,
+            durationSeconds: nextRemaining,
+            alarmDurationSeconds: alarmDuration,
+          });
+        }
+        return ok;
       }
       const base = snapshot.phase === 'finished' ? 0 : snapshot.remaining;
       const nextSeconds = base + deltaSeconds;
@@ -261,18 +323,30 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         updatedAt: nowTime
       }));
     },
-    startWithDuration: (d: number): Promise<boolean> => {
-      if (!db || role !== 'admin' || d <= 0) return Promise.resolve(false);
+    startWithDuration: async (d: number): Promise<boolean> => {
+      if (!db || role !== 'admin' || d <= 0) return false;
       const nowTime = getCorrectedNow();
-      return commit(updateDoc(doc(db, 'userSettings', 'global'), {
+      const targetEndTime = nowTime + d * 1000;
+      const ok = await commit(updateDoc(doc(db, 'userSettings', 'global'), {
         duration: d,
         timeLeft: d,
-        targetEndTime: nowTime + d * 1000,
+        targetEndTime,
         isRunning: true,
         updatedAt: nowTime
       }));
+      if (ok) {
+        broadcastTimerPush({
+          action: 'start',
+          roundKey: targetEndTime,
+          targetEndTime,
+          durationSeconds: d,
+          alarmDurationSeconds: alarmDuration,
+        });
+      }
+      return ok;
     }
-  }), [snapshot, settings, db, role]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [snapshot, settings, db, role, user, alarmDuration]);
 
   return (
     <TimerContext.Provider value={value}>

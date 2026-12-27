@@ -2,6 +2,7 @@ import "server-only";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getMessaging } from "firebase-admin/messaging";
 import { firebaseConfig } from "@/firebase/config";
 import {
   emulatorHost,
@@ -30,6 +31,7 @@ export function memberAdmin() {
   return {
     auth: getAuth(app),
     db: getFirestore(app),
+    messaging: getMessaging(app),
     async checkCredentials() {
       if (!usingEmulator) await app.options.credential?.getAccessToken();
     },

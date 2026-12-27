@@ -44,6 +44,9 @@ public final class CampAlarmEngine {
     private static final String KEY_ROUND_KEY = "fired_round_key";
     private static final String KEY_FIRED_SOUNDS = "fired_sound_patterns";
     private static final String KEY_FIRED_NOTIFIES = "fired_notify_patterns";
+    private static final String KEY_SOUND_ENABLED = "alarm_sound_enabled";
+    private static final String KEY_LAST_RUNNING_ROUND = "last_running_round_key";
+    private static final String KEY_FCM_TOKEN = "fcm_token";
 
     private static final int[] REMINDER_OFFSETS_MS = new int[]{0, 300, 1000, 1300};
     private static final int[] TIMEUP_GROUP_OFFSETS_MS = new int[]{0, 165, 330, 495};
@@ -143,6 +146,42 @@ public final class CampAlarmEngine {
     public synchronized void markNotified(Context context, long roundKey, String pattern) {
         if (roundKey <= 0 || pattern == null) return;
         markPattern(context, roundKey, KEY_FIRED_NOTIFIES, pattern);
+    }
+
+    public static boolean getSoundEnabledPref(Context context) {
+        if (context == null) return true;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_SOUND_ENABLED, true);
+    }
+
+    public static void setSoundEnabledPref(Context context, boolean enabled) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(KEY_SOUND_ENABLED, enabled).apply();
+    }
+
+    public static long getLastRunningRoundKey(Context context) {
+        if (context == null) return -1L;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getLong(KEY_LAST_RUNNING_ROUND, -1L);
+    }
+
+    public static void setLastRunningRoundKey(Context context, long roundKey) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putLong(KEY_LAST_RUNNING_ROUND, roundKey).apply();
+    }
+
+    public static void saveFcmToken(Context context, String token) {
+        if (context == null || token == null) return;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_FCM_TOKEN, token).apply();
+    }
+
+    public static String getSavedFcmToken(Context context) {
+        if (context == null) return null;
+        SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getString(KEY_FCM_TOKEN, null);
     }
 
     private void markPattern(Context context, long roundKey, String setKey, String pattern) {

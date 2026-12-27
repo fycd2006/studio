@@ -8,6 +8,8 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.os.Build;
 import android.os.PowerManager;
 
@@ -27,7 +29,8 @@ public final class CampNotificationHelper {
 
     public static final String CHANNEL_URGENT = "camp_timer_urgent";
     public static final String CHANNEL_REMINDER = "camp_timer_reminder";
-    public static final String CHANNEL_RUNNING = "camp_timer_running";
+    public static final String CHANNEL_RUNNING = "camp_timer_running_v2";
+    private static final String LEGACY_CHANNEL_RUNNING = "camp_timer_running";
     public static final String CHANNEL_SILENT = "camp_timer_silent";
 
     public static final int ID_TIMEUP = 4101;
@@ -76,13 +79,20 @@ public final class CampNotificationHelper {
         reminder.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(reminder);
 
+        // Delete legacy silent running channel so upgraded devices get the heads-up v2 channel.
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_RUNNING);
+
         NotificationChannel running = new NotificationChannel(
                 CHANNEL_RUNNING,
                 "計時開始與即時倒數",
                 NotificationManager.IMPORTANCE_HIGH
         );
-        running.setDescription("偵測到開始計時時的橫幅提醒與常駐倒數計時列");
-        running.setSound(null, null);
+        running.setDescription("偵測到開始計時時的頂部橫幅提醒與常駐倒數計時列");
+        AudioAttributes notifyAttrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        running.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), notifyAttrs);
         running.enableVibration(true);
         running.setVibrationPattern(new long[]{0, 140, 80, 140});
         running.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
@@ -231,8 +241,8 @@ public final class CampNotificationHelper {
                 .setOnlyAlertOnce(alertOnce)
                 .setShowWhen(true)
                 .setWhen(localEndTimeMs)
-                .setPriority(alertOnce ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
