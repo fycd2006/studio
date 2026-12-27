@@ -111,7 +111,7 @@ public class CampAlarmReceiver extends BroadcastReceiver {
         CampAlarmEngine engine = CampAlarmEngine.getInstance();
 
         if (ACTION_STOP_ALARM.equals(action)) {
-            engine.stop(context);
+            CampAlarmService.stop(context);
             return;
         }
 
@@ -121,27 +121,61 @@ public class CampAlarmReceiver extends BroadcastReceiver {
         String pattern = intent.getStringExtra(EXTRA_PATTERN);
         if (pattern == null) pattern = "timeup";
         boolean isTimeup = "timeup".equals(pattern);
-        int durationSeconds = intent.getIntExtra(EXTRA_DURATION_SECONDS, 5);
+        int durationSeconds = CampAlarmEngine.clampDurationSeconds(
+                intent.getIntExtra(EXTRA_DURATION_SECONDS, 5)
+        );
         boolean playSound = intent.getBooleanExtra(EXTRA_PLAY_SOUND, true);
         String title = intent.getStringExtra(EXTRA_TITLE);
         String body = intent.getStringExtra(EXTRA_BODY);
 
-        if (!engine.hasNotified(context, roundKey, pattern)) {
-            engine.markNotified(context, roundKey, pattern);
-            CampNotificationHelper.show(
-                    context,
-                    title != null && !title.isEmpty() ? title : (isTimeup ? "換關時間到！" : "剩餘 3 分鐘"),
-                    body != null ? body : "",
-                    false,
-                    isTimeup,
-                    isTimeup ? "timer-end" : "timer-warning"
-            );
+        if (isTimeup) {
+            CampNotificationHelper.cancelOngoingNotification(context);
         }
 
-        if (playSound && !engine.hasSoundFired(context, roundKey, pattern)) {
-            engine.play(context, pattern, durationSeconds, roundKey, isTimeup, true);
-        } else if (isTimeup) {
-            engine.wakeScreenBriefly(context, 3_000L);
+        boolean shouldNotify = !engine.hasNotified(context, roundKey, pattern);
+        boolean shouldPlay = playSound && !engine.hasSoundFired(context, roundKey, pattern);
+        if (!shouldNotify && !shouldPlay) {
+            return;
+        }
+
+        if (shouldNotify) {
+            engine.markNotified(context, roundKey, pattern);
+        }
+
+        String resolvedTitle = (title != null && !title.isEmpty())
+                ? title
+                : (isTimeup ? "換關時間到！" : "剩餘 3 分鐘！");
+        String resolvedBody = body != null ? body : "";
+
+        try {
+            CampAlarmService.startAlarm(
+                    context,
+                    roundKey,
+                    pattern,
+                    durationSeconds,
+                    shouldPlay,
+                    isTimeup,
+                    true,
+                    resolvedTitle,
+                    resolvedBody
+            );
+        } catch (RuntimeException ignored) {
+            // Fallback for OEMs that throw ForegroundServiceStartNotAllowedException
+            if (shouldNotify) {
+                CampNotificationHelper.show(
+                        context,
+                        resolvedTitle,
+                        resolvedBody,
+                        false,
+                        isTimeup,
+                        isTimeup ? "timer-end" : "timer-warning"
+                );
+            }
+            if (shouldPlay) {
+                engine.play(context, pattern, durationSeconds, roundKey, isTimeup, true);
+            } else if (isTimeup) {
+                engine.wakeScreenBriefly(context, 4_000L);
+            }
         }
     }
 }

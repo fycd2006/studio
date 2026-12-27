@@ -6,6 +6,22 @@ export interface NativeNotificationPermissionStatus {
   granted: boolean;
   exactAlarmGranted: boolean;
   fullScreenGranted: boolean;
+  batteryOptimizationIgnored: boolean;
+}
+
+export type NativeAlarmPlayResult =
+  | { status: "played" }
+  | { status: "already-fired"; isCurrentlyRinging: boolean; remainingMs: number }
+  | { status: "unavailable" };
+
+export interface NativeAlarmStateEvent {
+  isRinging: boolean;
+  remainingMs: number;
+  pattern?: string;
+}
+
+interface PluginListenerHandleLike {
+  remove(): Promise<void>;
 }
 
 interface SystemChromePluginInterface {
@@ -20,7 +36,12 @@ interface SystemChromePluginInterface {
     pattern: "reminder" | "timeup";
     durationSeconds?: number;
     roundKey?: number;
-  }): Promise<{ played?: boolean; alreadyFired?: boolean }>;
+  }): Promise<{
+    played?: boolean;
+    alreadyFired?: boolean;
+    isCurrentlyRinging?: boolean;
+    remainingMs?: number;
+  }>;
   stopAlarm(): Promise<void>;
   getNotificationPermissionStatus(): Promise<Partial<NativeNotificationPermissionStatus>>;
   requestNotificationPermission(): Promise<Partial<NativeNotificationPermissionStatus>>;
@@ -33,6 +54,18 @@ interface SystemChromePluginInterface {
     roundKey?: number;
     pattern?: "reminder" | "timeup";
   }): Promise<{ shown?: boolean }>;
+  showRunningTimerNotification(options: {
+    roundKey: number;
+    endTimeMs: number;
+    title: string;
+    body: string;
+  }): Promise<{ shown?: boolean }>;
+  cancelRunningTimerNotification(): Promise<void>;
+  testFullScreenAlarm(options: {
+    durationSeconds?: number;
+    title?: string;
+    body?: string;
+  }): Promise<{ started?: boolean }>;
   scheduleTimerAlarms(options: {
     roundKey: number;
     reminderAtMs?: number;
@@ -45,7 +78,13 @@ interface SystemChromePluginInterface {
     timeupBody: string;
   }): Promise<{ scheduled?: boolean; exact?: boolean }>;
   cancelTimerAlarms(): Promise<void>;
-  openAlarmSettings(options?: { target?: "notifications" | "exact" }): Promise<void>;
+  openAlarmSettings(options?: {
+    target?: "notifications" | "exact" | "fullscreen" | "battery";
+  }): Promise<void>;
+  addListener(
+    eventName: "alarmStateChanged",
+    listenerFunc: (event: NativeAlarmStateEvent) => void,
+  ): Promise<PluginListenerHandleLike>;
 }
 
 const SystemChrome = registerPlugin<SystemChromePluginInterface>("SystemChrome");
@@ -106,14 +145,20 @@ export async function playNativeAlarm(
   pattern: "reminder" | "timeup",
   durationSeconds?: number,
   roundKey?: number,
-): Promise<"played" | "already-fired" | "unavailable"> {
-  if (!isCapacitorNative()) return "unavailable";
+): Promise<NativeAlarmPlayResult> {
+  if (!isCapacitorNative()) return { status: "unavailable" };
   try {
     const res = await SystemChrome.playAlarm({ pattern, durationSeconds, roundKey });
-    if (res?.alreadyFired) return "already-fired";
-    return res?.played !== false ? "played" : "unavailable";
+    if (res?.alreadyFired) {
+      return {
+        status: "already-fired",
+        isCurrentlyRinging: Boolean(res.isCurrentlyRinging),
+        remainingMs: Math.max(0, Number(res.remainingMs ?? 0)),
+      };
+    }
+    return res?.played !== false ? { status: "played" } : { status: "unavailable" };
   } catch {
-    return "unavailable";
+    return { status: "unavailable" };
   }
 }
 
@@ -131,6 +176,7 @@ function normalizePermissionStatus(
     granted: raw.granted,
     exactAlarmGranted: Boolean(raw.exactAlarmGranted),
     fullScreenGranted: Boolean(raw.fullScreenGranted),
+    batteryOptimizationIgnored: Boolean(raw.batteryOptimizationIgnored),
   };
 }
 
@@ -210,8 +256,85 @@ export function cancelNativeTimerAlarms(): void {
   void SystemChrome.cancelTimerAlarms().catch(() => {});
 }
 
-/** Opens Android app notification settings or exact-alarm permission screen. */
-export function openNativeAlarmSettings(target: "notifications" | "exact" = "notifications"): void {
+/** Shows/updates the ongoing Android Chronometer countdown notification when timer starts. */
+export async function showNativeRunningTimerNotification(options: {
+  roundKey: number;
+  endTimeMs: number;
+  title: string;
+  body: string;
+}): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.showRunningTimerNotification(options);
+    return Boolean(res?.shown);
+  } catch {
+    return false;
+  }
+}
+
+/** Removes the ongoing Android countdown notification on pause/reset/finish. */
+export function cancelNativeRunningTimerNotification(): void {
+  if (!isCapacitorNative()) return;
+  void SystemChrome.cancelRunningTimerNotification().catch(() => {});
+}
+
+/** Triggers a real native Android full-screen alarm + USAGE_ALARM sound test. */
+export async function testNativeFullScreenAlarm(options?: {
+  durationSeconds?: number;
+  title?: string;
+  body?: string;
+}): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.testFullScreenAlarm({
+      durationSeconds: options?.durationSeconds ?? 5,
+      title: options?.title,
+      body: options?.body,
+    });
+    return Boolean(res?.started);
+  } catch {
+    return false;
+  }
+}
+
+/** Subscribes to native alarm state changes (e.g. dismissed from notification or lock screen). */
+export function addNativeAlarmStateListener(
+  listener: (event: NativeAlarmStateEvent) => void,
+): () => void {
+  if (!isCapacitorNative()) return () => {};
+  let disposed = false;
+  let removeFn: (() => Promise<void>) | null = null;
+  try {
+    void SystemChrome.addListener("alarmStateChanged", (event) => {
+      if (!disposed) {
+        listener({
+          isRinging: Boolean(event?.isRinging),
+          remainingMs: Math.max(0, Number(event?.remainingMs ?? 0)),
+          pattern: typeof event?.pattern === "string" ? event.pattern : undefined,
+        });
+      }
+    })
+      .then((handle) => {
+        if (disposed) {
+          void handle.remove();
+        } else {
+          removeFn = () => handle.remove();
+        }
+      })
+      .catch(() => {});
+  } catch {
+    return () => {};
+  }
+  return () => {
+    disposed = true;
+    if (removeFn) void removeFn();
+  };
+}
+
+/** Opens Android app notification, exact-alarm, full-screen intent, or battery settings. */
+export function openNativeAlarmSettings(
+  target: "notifications" | "exact" | "fullscreen" | "battery" = "notifications",
+): void {
   if (!isCapacitorNative()) return;
   void SystemChrome.openAlarmSettings({ target }).catch(() => {});
 }

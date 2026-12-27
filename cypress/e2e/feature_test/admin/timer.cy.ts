@@ -284,14 +284,19 @@ describe('行政中心 — 同步計時器', () => {
     // 前提：響鈴宿主真的掛在這一頁上（它渲染 iOS 需要的隱藏音檔元素）
     cy.getByTestId('alarm-audio-long').should('exist');
 
-    // 使用者視角：畫面有講話
+    // 使用者視角：畫面有講話，而且全螢幕鬧鐘會自動彈出
     expectToastEventually('換關時間到');
+    cy.getByTestId('timer-fullscreen-alarm').should('be.visible').and('contain.text', '換關時間到');
 
     // 真的有播：`played` 在播完之後仍然保留播放過的區間
     cy.getByTestId('alarm-audio-long').should(($audio) => {
       const el = $audio[0] as HTMLAudioElement;
       expect(el.played.length, '長警報音應該真的播放過').to.be.greaterThan(0);
     });
+
+    // 點一下全螢幕「關閉鬧鐘」可以收掉覆蓋層
+    cy.getByTestId('timer-fullscreen-stop').click();
+    cy.getByTestId('timer-fullscreen-alarm').should('not.be.visible');
 
     // 只響一次。去重的 key 是這一輪的截止時刻，而不是元件裡的 ref ——
     // ref 會跟著元件卸載一起消失，那是「切個分頁回來就重播」的成因。
@@ -466,5 +471,19 @@ describe('行政中心 — 同步計時器', () => {
     cy.getByTestId('mobile-dock-drawer-detail').should('be.visible');
     cy.getByTestId('mobile-dock-drawer-toggle').should('not.exist');
     cy.getByTestId('mobile-dock-drawer-add-min').should('not.exist');
+  });
+
+  it('E1 · 計時頁顯示鬧鐘與通知設定入口，可開啟精靈並試跑／關閉全螢幕鬧鐘', () => {
+    cy.loginAs('crew');
+    cy.visitApp('/admin?tab=timer', { campId: scenario.campId });
+
+    cy.getByTestId('timer-setup-guide-trigger').should('be.visible').click();
+    cy.getByTestId('timer-setup-test-alarm').should('be.visible').click();
+
+    cy.getByTestId('timer-fullscreen-alarm')
+      .should('be.visible')
+      .and('contain.text', '全螢幕鬧鐘測試');
+    cy.getByTestId('timer-fullscreen-stop').should('be.visible').click();
+    cy.getByTestId('timer-fullscreen-alarm').should('not.be.visible');
   });
 });

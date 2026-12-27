@@ -445,6 +445,16 @@
   animation: finish-alert-flash 1.4s ease-in-out infinite;
 }
 
+dialog.alarm-modal:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.alarm-modal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(18, 9, 9, 0.94);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .timer-finished-alert {
     animation: none !important;

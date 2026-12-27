@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -16,7 +17,8 @@ import androidx.core.content.ContextCompat;
 
 /**
  * Manages native Android notification channels and posts high-priority timer alerts
- * (including lock-screen full-screen intent and "關閉鬧鐘" stop action).
+ * (including lock-screen full-screen intent to {@link CampAlarmActivity}, ongoing
+ * Chronometer countdown when timer starts, and "關閉鬧鐘" stop action).
  *
  * Channel sounds are intentionally disabled (null) because {@link CampAlarmEngine}
  * plays the unified camp WAV files directly on {@code AudioAttributes.USAGE_ALARM}.
@@ -25,16 +27,20 @@ public final class CampNotificationHelper {
 
     public static final String CHANNEL_URGENT = "camp_timer_urgent";
     public static final String CHANNEL_REMINDER = "camp_timer_reminder";
+    public static final String CHANNEL_RUNNING = "camp_timer_running";
     public static final String CHANNEL_SILENT = "camp_timer_silent";
 
     public static final int ID_TIMEUP = 4101;
     public static final int ID_REMINDER = 4102;
     public static final int ID_PREWAKE_3MIN = 4103;
     public static final int ID_PREWAKE_END = 4104;
+    public static final int ID_RUNNING = 4105;
 
     private static final int REQ_OPEN_URGENT = 4201;
     private static final int REQ_OPEN_REMINDER = 4202;
     private static final int REQ_OPEN_SILENT = 4203;
+    private static final int REQ_OPEN_RUNNING = 4204;
+    private static final int REQ_FULLSCREEN_ALARM = 4205;
     private static final int REQ_STOP_ACTION = 4210;
     private static final int REQ_DELETE_ALARM = 4211;
 
@@ -70,6 +76,18 @@ public final class CampNotificationHelper {
         reminder.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(reminder);
 
+        NotificationChannel running = new NotificationChannel(
+                CHANNEL_RUNNING,
+                "計時開始與即時倒數",
+                NotificationManager.IMPORTANCE_HIGH
+        );
+        running.setDescription("偵測到開始計時時的橫幅提醒與常駐倒數計時列");
+        running.setSound(null, null);
+        running.enableVibration(true);
+        running.setVibrationPattern(new long[]{0, 140, 80, 140});
+        running.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(running);
+
         NotificationChannel silent = new NotificationChannel(
                 CHANNEL_SILENT,
                 "背景喚醒預備",
@@ -100,6 +118,141 @@ public final class CampNotificationHelper {
         return true;
     }
 
+    public static boolean isIgnoringBatteryOptimizations(Context context) {
+        if (context == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
+        }
+        return true;
+    }
+
+    public static Notification buildAlarmNotification(
+            Context context,
+            String title,
+            String body,
+            boolean urgent,
+            boolean launchFullScreen
+    ) {
+        Context appContext = context.getApplicationContext();
+        ensureChannels(appContext);
+
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+
+        Intent stopIntent = new Intent(appContext, CampAlarmReceiver.class);
+        stopIntent.setAction(CampAlarmReceiver.ACTION_STOP_ALARM);
+        PendingIntent stopPendingIntent = PendingIntent.getBroadcast(appContext, REQ_STOP_ACTION, stopIntent, piFlags);
+
+        Intent deleteIntent = new Intent(appContext, CampAlarmReceiver.class);
+        deleteIntent.setAction(CampAlarmReceiver.ACTION_STOP_ALARM);
+        PendingIntent deletePendingIntent = PendingIntent.getBroadcast(appContext, REQ_DELETE_ALARM, deleteIntent, piFlags);
+
+        PendingIntent contentIntent;
+        PendingIntent fullScreenIntent = null;
+        if (urgent && launchFullScreen) {
+            Intent alarmIntent = new Intent(appContext, CampAlarmActivity.class);
+            alarmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            alarmIntent.putExtra(CampAlarmActivity.EXTRA_TITLE, title != null ? title : "換關時間到！");
+            alarmIntent.putExtra(CampAlarmActivity.EXTRA_BODY, body != null ? body : "請各小隊進行換關");
+            fullScreenIntent = PendingIntent.getActivity(appContext, REQ_FULLSCREEN_ALARM, alarmIntent, piFlags);
+            contentIntent = fullScreenIntent;
+        } else {
+            Intent openIntent = new Intent(appContext, MainActivity.class);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (urgent) {
+                openIntent.putExtra(MainActivity.EXTRA_FROM_ALARM, true);
+            }
+            contentIntent = PendingIntent.getActivity(
+                    appContext,
+                    urgent ? REQ_OPEN_URGENT : REQ_OPEN_REMINDER,
+                    openIntent,
+                    piFlags
+            );
+        }
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                appContext,
+                urgent ? CHANNEL_URGENT : CHANNEL_REMINDER
+        )
+                .setSmallIcon(R.drawable.ic_stat_timer)
+                .setContentTitle(title != null ? title : "CD CAMP")
+                .setContentText(body != null ? body : "")
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+                .setContentIntent(contentIntent)
+                .setDeleteIntent(deletePendingIntent)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+        if (urgent) {
+            builder.setPriority(NotificationCompat.PRIORITY_MAX)
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setOngoing(true)
+                    .setAutoCancel(false)
+                    .addAction(0, "關閉鬧鐘", stopPendingIntent);
+            if (fullScreenIntent != null) {
+                builder.setFullScreenIntent(fullScreenIntent, true);
+            }
+        } else {
+            builder.setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                    .setAutoCancel(true)
+                    .addAction(0, "停止提示音", stopPendingIntent);
+        }
+
+        return builder.build();
+    }
+
+    public static boolean showRunningCountdown(
+            Context context,
+            long localEndTimeMs,
+            String title,
+            String body,
+            boolean alertOnce
+    ) {
+        if (context == null) return false;
+        Context appContext = context.getApplicationContext();
+        ensureChannels(appContext);
+
+        if (!hasNotificationPermission(appContext)) {
+            return false;
+        }
+
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        Intent openIntent = new Intent(appContext, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent openPendingIntent = PendingIntent.getActivity(appContext, REQ_OPEN_RUNNING, openIntent, piFlags);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(appContext, CHANNEL_RUNNING)
+                .setSmallIcon(R.drawable.ic_stat_timer)
+                .setContentTitle(title != null ? title : "計時已開始")
+                .setContentText(body != null ? body : "")
+                .setContentIntent(openPendingIntent)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(alertOnce)
+                .setShowWhen(true)
+                .setWhen(localEndTimeMs)
+                .setPriority(alertOnce ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            builder.setUsesChronometer(true)
+                    .setChronometerCountDown(true);
+        }
+
+        try {
+            NotificationManagerCompat.from(appContext).notify(ID_RUNNING, builder.build());
+            return true;
+        } catch (SecurityException ignored) {
+            return false;
+        }
+    }
+
+    public static void cancelOngoingNotification(Context context) {
+        if (context == null) return;
+        NotificationManagerCompat.from(context.getApplicationContext()).cancel(ID_RUNNING);
+    }
+
     public static boolean show(
             Context context,
             String title,
@@ -116,66 +269,33 @@ public final class CampNotificationHelper {
             return false;
         }
 
-        final String channelId;
-        final int notificationId;
-        final int openReqCode;
-        if (silent) {
-            channelId = CHANNEL_SILENT;
-            notificationId = "pre-wake-end".equals(tag) ? ID_PREWAKE_END : ID_PREWAKE_3MIN;
-            openReqCode = REQ_OPEN_SILENT;
-        } else if (urgent) {
-            channelId = CHANNEL_URGENT;
-            notificationId = ID_TIMEUP;
-            openReqCode = REQ_OPEN_URGENT;
-        } else {
-            channelId = CHANNEL_REMINDER;
-            notificationId = ID_REMINDER;
-            openReqCode = REQ_OPEN_REMINDER;
+        if (!silent) {
+            int notificationId = urgent ? ID_TIMEUP : ID_REMINDER;
+            Notification notification = buildAlarmNotification(appContext, title, body, urgent, urgent);
+            try {
+                NotificationManagerCompat.from(appContext).notify(notificationId, notification);
+                return true;
+            } catch (SecurityException ignored) {
+                return false;
+            }
         }
 
+        int notificationId = "pre-wake-end".equals(tag) ? ID_PREWAKE_END : ID_PREWAKE_3MIN;
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-
         Intent openIntent = new Intent(appContext, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-        if (urgent) {
-            openIntent.putExtra(MainActivity.EXTRA_FROM_ALARM, true);
-        }
-        PendingIntent openPendingIntent = PendingIntent.getActivity(appContext, openReqCode, openIntent, piFlags);
+        PendingIntent openPendingIntent = PendingIntent.getActivity(appContext, REQ_OPEN_SILENT, openIntent, piFlags);
 
-        Intent stopIntent = new Intent(appContext, CampAlarmReceiver.class);
-        stopIntent.setAction(CampAlarmReceiver.ACTION_STOP_ALARM);
-        PendingIntent stopPendingIntent = PendingIntent.getBroadcast(appContext, REQ_STOP_ACTION, stopIntent, piFlags);
-
-        Intent deleteIntent = new Intent(appContext, CampAlarmReceiver.class);
-        deleteIntent.setAction(CampAlarmReceiver.ACTION_STOP_ALARM);
-        PendingIntent deletePendingIntent = PendingIntent.getBroadcast(appContext, REQ_DELETE_ALARM, deleteIntent, piFlags);
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(appContext, channelId)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(appContext, CHANNEL_SILENT)
                 .setSmallIcon(R.drawable.ic_stat_timer)
                 .setContentTitle(title != null ? title : "CD CAMP")
                 .setContentText(body != null ? body : "")
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
                 .setContentIntent(openPendingIntent)
                 .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
-
-        if (silent) {
-            builder.setPriority(NotificationCompat.PRIORITY_LOW)
-                    .setSilent(true)
-                    .setOnlyAlertOnce(true);
-        } else if (urgent) {
-            builder.setPriority(NotificationCompat.PRIORITY_MAX)
-                    .setCategory(NotificationCompat.CATEGORY_ALARM)
-                    .setOngoing(false)
-                    .setFullScreenIntent(openPendingIntent, true)
-                    .setDeleteIntent(deletePendingIntent)
-                    .addAction(0, "關閉鬧鐘", stopPendingIntent);
-        } else {
-            builder.setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                    .setDeleteIntent(deletePendingIntent)
-                    .addAction(0, "停止提示音", stopPendingIntent);
-        }
 
         try {
             NotificationManagerCompat.from(appContext).notify(notificationId, builder.build());

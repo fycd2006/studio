@@ -142,9 +142,14 @@ describe('音效解鎖狀態如實', () => {
       });
     });
 
-    // 白名單：真的有送出靜音通知（否則下面的 not 斷言是空的）
+    // 白名單：真的有送出開始計時通知（含震動）與靜音預喚醒通知（不帶震動）
     cy.window({ timeout: 30000 }).should((win) => {
-      const calls = (win as unknown as { __notifications: Array<{ options: Record<string, unknown> }> }).__notifications;
+      const calls = (win as unknown as { __notifications: Array<{ title: string; options: Record<string, unknown> }> }).__notifications;
+      const started = calls.filter((c) => c.options.tag === 'timer-running');
+      expect(started.length, '偵測到開始計時時應該跳出通知').to.be.greaterThan(0);
+      expect(started[0].options.silent, '開始計時通知不應靜音').to.eq(false);
+      expect(started[0].options.vibrate, '開始計時通知應帶短震動').to.be.an('array');
+
       const silent = calls.filter((c) => c.options.silent);
       expect(silent.length, '應該送出過靜音的預喚醒通知').to.be.greaterThan(0);
       silent.forEach((c) => {

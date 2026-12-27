@@ -35,7 +35,7 @@ import com.getcapacitor.annotation.PermissionCallback;
  * Synchronizes both Android status bar (including display cutout / punch-hole area)
  * and system navigation/gesture bar colors + icon contrast in real time with the
  * web app's theme-color coordinator, and bridges native timer notifications,
- * exact AlarmManager wake-ups, and unified USAGE_ALARM audio playback.
+ * exact AlarmManager wake-ups, full-screen alarms, and USAGE_ALARM audio playback.
  */
 @CapacitorPlugin(
         name = "SystemChrome",
@@ -52,6 +52,7 @@ public class SystemChromePlugin extends Plugin {
     private static volatile boolean lastTopDarkIcons = true;
     private static volatile Integer lastBottomColor = null;
     private static volatile boolean lastBottomDarkIcons = true;
+    private static volatile long lastRunningRoundKey = -1L;
 
     private static final int DEFAULT_ALARM_DURATION_SECONDS = 5;
 
@@ -85,6 +86,26 @@ public class SystemChromePlugin extends Plugin {
         public int getOpacity() {
             return PixelFormat.OPAQUE;
         }
+    }
+
+    @Override
+    public void load() {
+        super.load();
+        CampAlarmEngine.getInstance().setStateListener((isRinging, remainingMs, pattern) -> {
+            JSObject event = new JSObject();
+            event.put("isRinging", isRinging);
+            event.put("remainingMs", Math.max(0L, remainingMs));
+            if (pattern != null) {
+                event.put("pattern", pattern);
+            }
+            notifyListeners("alarmStateChanged", event);
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        CampAlarmEngine.getInstance().setStateListener(null);
+        super.handleOnDestroy();
     }
 
     @PluginMethod
@@ -159,11 +180,31 @@ public class SystemChromePlugin extends Plugin {
             JSObject res = new JSObject();
             res.put("played", false);
             res.put("alreadyFired", true);
+            res.put("isCurrentlyRinging", engine.isRinging());
+            res.put("remainingMs", engine.getRemainingRingingMs());
             call.resolve(res);
             return;
         }
 
-        boolean played = engine.play(context, pattern, rawDuration, roundKey, false, false);
+        String title = isReminder ? "剩餘 3 分鐘！" : "換關時間到！";
+        String body = isReminder ? "請各關卡準備換關" : "請各小隊進行換關";
+        boolean played = true;
+        try {
+            CampAlarmService.startAlarm(
+                    context,
+                    roundKey,
+                    pattern,
+                    rawDuration,
+                    true,
+                    false,
+                    !isReminder,
+                    title,
+                    body
+            );
+        } catch (RuntimeException ignored) {
+            played = engine.play(context, pattern, rawDuration, roundKey, false, !isReminder);
+        }
+
         JSObject res = new JSObject();
         res.put("played", played);
         call.resolve(res);
@@ -171,14 +212,13 @@ public class SystemChromePlugin extends Plugin {
 
     @PluginMethod
     public void stopAlarm(PluginCall call) {
-        CampAlarmEngine.getInstance().stop(getContext());
+        CampAlarmService.stop(getContext());
         call.resolve();
     }
 
     @PluginMethod
     public void getNotificationPermissionStatus(PluginCall call) {
-        Context context = getContext();
-        call.resolve(buildPermissionStatus(context));
+        call.resolve(buildPermissionStatus(getContext()));
     }
 
     @PluginMethod
@@ -233,6 +273,80 @@ public class SystemChromePlugin extends Plugin {
         boolean shown = CampNotificationHelper.show(context, title, body, silent, urgent, tag);
         JSObject res = new JSObject();
         res.put("shown", shown);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void showRunningTimerNotification(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            JSObject res = new JSObject();
+            res.put("shown", false);
+            call.resolve(res);
+            return;
+        }
+
+        long roundKey = getLongArg(call, "roundKey", 0L);
+        long endTimeMs = getLongArg(call, "endTimeMs", 0L);
+        String title = call.getString("title", "計時已開始");
+        String body = call.getString("body", "");
+
+        boolean alertOnce = (roundKey > 0L && roundKey == lastRunningRoundKey);
+        if (roundKey > 0L) {
+            lastRunningRoundKey = roundKey;
+        }
+
+        boolean shown = CampNotificationHelper.showRunningCountdown(context, endTimeMs, title, body, alertOnce);
+        JSObject res = new JSObject();
+        res.put("shown", shown);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void cancelRunningTimerNotification(PluginCall call) {
+        lastRunningRoundKey = -1L;
+        CampNotificationHelper.cancelOngoingNotification(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void testFullScreenAlarm(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+            return;
+        }
+
+        int durationSeconds = CampAlarmEngine.clampDurationSeconds(call.getInt("durationSeconds", 5));
+        String title = call.getString("title", "全螢幕鬧鐘測試");
+        String body = call.getString("body", "確認鈴聲完整響完並點選「關閉鬧鐘」");
+
+        boolean started = true;
+        try {
+            CampAlarmService.startAlarm(
+                    context,
+                    0L,
+                    "timeup",
+                    durationSeconds,
+                    true,
+                    true,
+                    true,
+                    title,
+                    body
+            );
+            Intent activityIntent = new Intent(context, CampAlarmActivity.class);
+            activityIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            activityIntent.putExtra(CampAlarmActivity.EXTRA_TITLE, title);
+            activityIntent.putExtra(CampAlarmActivity.EXTRA_BODY, body);
+            context.startActivity(activityIntent);
+        } catch (RuntimeException ignored) {
+            started = CampAlarmEngine.getInstance().play(context, "timeup", durationSeconds, 0L, true, true);
+        }
+
+        JSObject res = new JSObject();
+        res.put("started", started);
         call.resolve(res);
     }
 
@@ -318,6 +432,12 @@ public class SystemChromePlugin extends Plugin {
             if ("exact".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
                 intent.setData(Uri.parse("package:" + activity.getPackageName()));
+            } else if ("fullscreen".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                intent = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+                intent.setData(Uri.parse("package:" + activity.getPackageName()));
+            } else if ("battery".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + activity.getPackageName()));
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
                 intent.putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
@@ -328,10 +448,17 @@ public class SystemChromePlugin extends Plugin {
             try {
                 activity.startActivity(intent);
             } catch (RuntimeException ignored) {
-                // Fallback to app details page
                 try {
-                    Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                    fallback.setData(Uri.parse("package:" + activity.getPackageName()));
+                    Intent fallback;
+                    if ("battery".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    } else if ("fullscreen".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        fallback = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                        fallback.putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
+                    } else {
+                        fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                        fallback.setData(Uri.parse("package:" + activity.getPackageName()));
+                    }
                     activity.startActivity(fallback);
                 } catch (RuntimeException ignoredAgain) {}
             }
@@ -345,11 +472,13 @@ public class SystemChromePlugin extends Plugin {
             res.put("granted", false);
             res.put("exactAlarmGranted", false);
             res.put("fullScreenGranted", false);
+            res.put("batteryOptimizationIgnored", false);
             return res;
         }
         res.put("granted", CampNotificationHelper.hasNotificationPermission(context));
         res.put("exactAlarmGranted", CampAlarmReceiver.canScheduleExactAlarms(context));
         res.put("fullScreenGranted", CampNotificationHelper.canUseFullScreenIntent(context));
+        res.put("batteryOptimizationIgnored", CampNotificationHelper.isIgnoringBatteryOptimizations(context));
         return res;
     }
 
@@ -396,8 +525,6 @@ public class SystemChromePlugin extends Plugin {
         Window window = activity.getWindow();
         if (window == null) return;
 
-        // Draw behind status bar, cutout, and gesture bar so our root background
-        // seamlessly paints all system bar areas on every Android version (API 23–36).
         WindowCompat.setDecorFitsSystemWindows(window, false);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
