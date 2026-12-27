@@ -30,6 +30,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.firebase.messaging.FirebaseMessaging;
+
+import java.lang.ref.WeakReference;
 
 /**
  * Synchronizes both Android status bar (including display cutout / punch-hole area)
@@ -52,7 +55,7 @@ public class SystemChromePlugin extends Plugin {
     private static volatile boolean lastTopDarkIcons = true;
     private static volatile Integer lastBottomColor = null;
     private static volatile boolean lastBottomDarkIcons = true;
-    private static volatile long lastRunningRoundKey = -1L;
+    private static volatile WeakReference<SystemChromePlugin> activePluginRef = null;
 
     private static final int DEFAULT_ALARM_DURATION_SECONDS = 5;
 
@@ -91,6 +94,7 @@ public class SystemChromePlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        activePluginRef = new WeakReference<>(this);
         CampAlarmEngine.getInstance().setStateListener((isRinging, remainingMs, pattern) -> {
             JSObject event = new JSObject();
             event.put("isRinging", isRinging);
@@ -104,8 +108,19 @@ public class SystemChromePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        if (activePluginRef != null && activePluginRef.get() == this) {
+            activePluginRef = null;
+        }
         CampAlarmEngine.getInstance().setStateListener(null);
         super.handleOnDestroy();
+    }
+
+    public static void emitFcmTokenRefreshed(String token) {
+        SystemChromePlugin plugin = activePluginRef != null ? activePluginRef.get() : null;
+        if (plugin == null || token == null || token.isEmpty()) return;
+        JSObject data = new JSObject();
+        data.put("token", token);
+        plugin.notifyListeners("fcmTokenRefreshed", data);
     }
 
     @PluginMethod
@@ -291,9 +306,9 @@ public class SystemChromePlugin extends Plugin {
         String title = call.getString("title", "計時已開始");
         String body = call.getString("body", "");
 
-        boolean alertOnce = (roundKey > 0L && roundKey == lastRunningRoundKey);
+        boolean alertOnce = (roundKey > 0L && roundKey == CampAlarmEngine.getLastRunningRoundKey(context));
         if (roundKey > 0L) {
-            lastRunningRoundKey = roundKey;
+            CampAlarmEngine.setLastRunningRoundKey(context, roundKey);
         }
 
         boolean shown = CampNotificationHelper.showRunningCountdown(context, endTimeMs, title, body, alertOnce);
@@ -304,9 +319,43 @@ public class SystemChromePlugin extends Plugin {
 
     @PluginMethod
     public void cancelRunningTimerNotification(PluginCall call) {
-        lastRunningRoundKey = -1L;
+        CampAlarmEngine.setLastRunningRoundKey(getContext(), -1L);
         CampNotificationHelper.cancelOngoingNotification(getContext());
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setAlarmSoundPreference(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        CampAlarmEngine.setSoundEnabledPref(getContext(), enabled);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getFcmToken(PluginCall call) {
+        Context context = getContext();
+        try {
+            FirebaseMessaging.getInstance().getToken()
+                    .addOnSuccessListener(token -> {
+                        if (context != null && token != null && !token.isEmpty()) {
+                            CampAlarmEngine.saveFcmToken(context, token);
+                        }
+                        JSObject res = new JSObject();
+                        res.put("token", token);
+                        call.resolve(res);
+                    })
+                    .addOnFailureListener(err -> {
+                        JSObject res = new JSObject();
+                        String cached = context != null ? CampAlarmEngine.getSavedFcmToken(context) : null;
+                        res.put("token", cached);
+                        call.resolve(res);
+                    });
+        } catch (RuntimeException ignored) {
+            JSObject res = new JSObject();
+            String cached = context != null ? CampAlarmEngine.getSavedFcmToken(context) : null;
+            res.put("token", cached);
+            call.resolve(res);
+        }
     }
 
     @PluginMethod

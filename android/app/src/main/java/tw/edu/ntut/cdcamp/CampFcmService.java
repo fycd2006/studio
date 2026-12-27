@@ -1,0 +1,142 @@
+package tw.edu.ntut.cdcamp;
+
+import androidx.annotation.NonNull;
+
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Receives high-priority data-only FCM messages even when the app is swiped away
+ * or the phone screen is locked.
+ *
+ * On "start" / "extend": immediately posts the heads-up countdown notification
+ * and schedules exact AlarmManager.setAlarmClock() wake-ups so time-up still
+ * launches the native full-screen CampAlarmActivity with zero WebView running.
+ */
+public class CampFcmService extends FirebaseMessagingService {
+
+    @Override
+    public void onNewToken(@NonNull String token) {
+        super.onNewToken(token);
+        CampAlarmEngine.saveFcmToken(this, token);
+        SystemChromePlugin.emitFcmTokenRefreshed(token);
+    }
+
+    @Override
+    public void onMessageReceived(@NonNull RemoteMessage message) {
+        super.onMessageReceived(message);
+        Map<String, String> data = message.getData();
+        if (data == null || data.isEmpty()) return;
+
+        String action = data.get("action");
+        if (action == null) return;
+
+        if ("stop".equals(action) || "reset".equals(action)) {
+            CampAlarmReceiver.cancelAllAlarms(this);
+            CampAlarmService.stop(this);
+            CampNotificationHelper.cancelOngoingNotification(this);
+            CampAlarmEngine.setLastRunningRoundKey(this, -1L);
+            return;
+        }
+
+        if (!"start".equals(action) && !"extend".equals(action)) return;
+
+        long roundKey = parseLong(data.get("roundKey"), 0L);
+        long targetEndTime = parseLong(data.get("targetEndTime"), 0L);
+        long sentAtMs = parseLong(data.get("sentAtMs"), 0L);
+        int durationSeconds = (int) Math.max(0L, parseLong(data.get("durationSeconds"), 0L));
+        int alarmDurationSeconds = CampAlarmEngine.clampDurationSeconds(
+                (int) parseLong(data.get("alarmDurationSeconds"), 5L)
+        );
+
+        long nowLocal = System.currentTimeMillis();
+        long localEndMs = targetEndTime;
+        if (sentAtMs > 0L && targetEndTime > 0L) {
+            long offsetMs = sentAtMs - nowLocal;
+            localEndMs = targetEndTime - offsetMs;
+        }
+        if (localEndMs <= nowLocal + 500L) {
+            return;
+        }
+
+        if (roundKey <= 0L) {
+            roundKey = targetEndTime;
+        }
+
+        boolean isExtend = "extend".equals(action);
+        long prevRound = CampAlarmEngine.getLastRunningRoundKey(this);
+        boolean alertOnce = isExtend || (roundKey > 0L && roundKey == prevRound);
+        if (roundKey > 0L) {
+            CampAlarmEngine.setLastRunningRoundKey(this, roundKey);
+        }
+
+        String endClock = new SimpleDateFormat("HH:mm:ss", Locale.TAIWAN).format(new Date(localEndMs));
+        String durationText = formatShortDuration(durationSeconds);
+        String title = isExtend ? "已延長計時" : "已開始計時";
+        String body = "將於 " + endClock + " 結束（" + durationText + "）";
+
+        CampNotificationHelper.showRunningCountdown(this, localEndMs, title, body, alertOnce);
+
+        // Schedule native AlarmManager wake-ups so lock-screen full-screen alarm fires even if app stays closed
+        CampAlarmReceiver.cancelAllAlarms(this);
+        boolean playSound = CampAlarmEngine.getSoundEnabledPref(this);
+
+        long reminderAtMs = localEndMs - 180_000L;
+        if (durationSeconds > 180 && reminderAtMs > nowLocal + 500L) {
+            CampAlarmReceiver.scheduleAlarm(
+                    this,
+                    CampAlarmReceiver.REQ_REMINDER,
+                    reminderAtMs,
+                    roundKey,
+                    "reminder",
+                    alarmDurationSeconds,
+                    playSound,
+                    "剩餘 3 分鐘！",
+                    "請各關卡準備換關"
+            );
+        }
+
+        CampAlarmReceiver.scheduleAlarm(
+                this,
+                CampAlarmReceiver.REQ_TIMEUP,
+                localEndMs,
+                roundKey,
+                "timeup",
+                alarmDurationSeconds,
+                playSound,
+                "換關時間到！",
+                "請各小隊進行換關"
+        );
+    }
+
+    private static long parseLong(String value, long fallback) {
+        if (value == null || value.isEmpty()) return fallback;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static String formatShortDuration(int totalSeconds) {
+        int safe = Math.max(0, totalSeconds);
+        int h = safe / 3600;
+        int m = (safe % 3600) / 60;
+        int s = safe % 60;
+        if (h > 0) {
+            return m > 0 ? h + " 小時 " + m + " 分鐘" : h + " 小時";
+        }
+        if (m > 0 && s == 0) {
+            return m + " 分鐘";
+        }
+        if (m > 0) {
+            return m + " 分 " + s + " 秒";
+        }
+        return s + " 秒";
+    }
+}

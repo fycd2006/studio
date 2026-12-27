@@ -11,6 +11,7 @@ import type { Member } from "@/lib/member";
 import { indexMemberNicknames } from "@/lib/plan-personnel";
 import { updateAccount } from "@/lib/update-account";
 import { captureClientFeedback } from "@/lib/feedback-client";
+import { getNativeFcmToken, isCapacitorNative } from "@/lib/capacitor-bridge";
 
 import { AuthContext, useAuth, type AccountState } from "@/hooks/use-account";
 export { useAuth };
@@ -161,12 +162,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const memberDirectoryReady = nicknameIndex !== undefined;
 
   const logout = useCallback(async () => {
+    if (isCapacitorNative() && user) {
+      try {
+        const [fcmToken, idToken] = await Promise.all([
+          getNativeFcmToken(),
+          user.getIdToken(),
+        ]);
+        if (fcmToken && idToken) {
+          await fetch("/api/timer/push-subscribe", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ token: fcmToken, action: "unsubscribe" }),
+          });
+        }
+      } catch {
+        /* best-effort unsubscribe before signOut */
+      }
+    }
     localStorage.removeItem("studio_role");
     localStorage.removeItem("activeCampId");
     sessionStorage.removeItem("studio_just_logged_in");
     await signOut(auth);
     await fetch("/api/auth/logout", { method: "POST" });
-  }, [auth]);
+  }, [auth, user]);
 
   const value = useMemo<AccountState>(() => ({
     member,

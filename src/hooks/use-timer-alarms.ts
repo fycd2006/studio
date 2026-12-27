@@ -1,16 +1,21 @@
 "use client";
 
-import { createElement, useCallback, useEffect } from 'react';
+import { createElement, useCallback, useEffect, useRef } from 'react';
 import { useTimer } from '@/lib/timer-context';
 import { useTranslation } from '@/lib/i18n-context';
 import { useToast } from '@/hooks/use-toast';
+import { useUser } from '@/firebase';
+import { useAuth } from '@/lib/auth-context';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { getCorrectedNow, getServerTimeOffset } from '@/hooks/use-server-time';
 import {
+  addNativeFcmTokenListener,
   cancelNativeRunningTimerNotification,
   cancelNativeTimerAlarms,
+  getNativeFcmToken,
   isCapacitorNative,
   scheduleNativeTimerAlarms,
+  setNativeAlarmSoundPreference,
   showNativeRunningTimerNotification,
 } from '@/lib/capacitor-bridge';
 import {
@@ -71,8 +76,11 @@ function formatClockTime(epochMs: number): string {
 export function useTimerAlarms(): void {
   const { phase, remaining, duration, targetEndTime, alarmDurationSeconds } = useTimer();
   const { readiness, isRinging } = useAlarmAudio();
+  const { user } = useUser();
+  const { role } = useAuth();
   const { t, language } = useTranslation();
   const { toast } = useToast();
+  const lastSubscribedRef = useRef<string | null>(null);
 
   const run = useCallback(
     (milestone: AlarmMilestone) => {
@@ -174,11 +182,14 @@ export function useTimerAlarms(): void {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [evaluate]);
 
-  // 偵測到開始計時：跳出明顯提醒橫幅＋短震動；Android 同時常駐系統 Chronometer 即時倒數通知列
+  // 偵測到開始計時：跳出明顯提醒橫幅＋短震動；Android 同時常駐系統 Chronometer 即時倒數通知列。
+  // 注意：刻意不將 `remaining` 放入依賴，避免每秒重發通知把剛彈出的橫幅壓掉。
   useEffect(() => {
     if (phase === 'loading') return;
 
-    if (phase === 'running' && targetEndTime && remaining > 0) {
+    if (phase === 'running' && targetEndTime) {
+      if (targetEndTime <= getCorrectedNow()) return;
+
       const localEndMs = Math.round(targetEndTime - getServerTimeOffset());
       const endClock = formatClockTime(localEndMs);
       const durationText = formatShortDuration(duration, language === 'en');
@@ -191,6 +202,21 @@ export function useTimerAlarms(): void {
           endTimeMs: localEndMs,
           title,
           body,
+        }).then((shown) => {
+          // 舊版 APK 尚未包含 showRunningTimerNotification → 退回一般原生通知提醒
+          if (shown) return;
+          const claimed = readClaimed(targetEndTime);
+          if (claimed.has('started')) return;
+          const next = new Set(claimed);
+          next.add('started');
+          writeClaimed(targetEndTime, next);
+          notifyAlarm({
+            title,
+            body,
+            silent: false,
+            urgent: false,
+            tag: 'timer-running',
+          });
         });
         return;
       }
@@ -226,7 +252,53 @@ export function useTimerAlarms(): void {
     } else {
       closeWebNotificationsByTag('timer-running');
     }
-  }, [phase, targetEndTime, remaining, duration, language, t]);
+  }, [phase, targetEndTime, duration, language, t]);
+
+  // 同步 Android 原生響鈴偏好（供關 App 後 FCM 背景喚醒決定是否響鈴）
+  useEffect(() => {
+    if (!isCapacitorNative()) return;
+    setNativeAlarmSoundPreference(readiness !== 'off');
+  }, [readiness]);
+
+  // Android 原生 App 登入後自動訂閱 FCM 計時廣播 Topic，關 App 也能收到開始通知並排程全螢幕鬧鐘
+  useEffect(() => {
+    if (!isCapacitorNative() || !user || !role) return;
+    let cancelled = false;
+
+    const subscribeToken = async (fcmToken: string) => {
+      const key = `${user.uid}:${fcmToken}`;
+      if (lastSubscribedRef.current === key) return;
+      try {
+        const idToken = await user.getIdToken();
+        if (cancelled) return;
+        const res = await fetch('/api/timer/push-subscribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ token: fcmToken, action: 'subscribe' }),
+        });
+        if (res.ok) {
+          lastSubscribedRef.current = key;
+        }
+      } catch {
+        /* best-effort subscription */
+      }
+    };
+
+    void getNativeFcmToken().then((token) => {
+      if (!cancelled && token) void subscribeToken(token);
+    });
+    const removeListener = addNativeFcmTokenListener((token) => {
+      if (!cancelled) void subscribeToken(token);
+    });
+
+    return () => {
+      cancelled = true;
+      removeListener();
+    };
+  }, [user, role]);
 
   // Android 原生 App：同步排程系統 AlarmManager.setAlarmClock，鎖屏／Doze 模式也能準時喚醒
   const syncNativeSchedule = useCallback(() => {

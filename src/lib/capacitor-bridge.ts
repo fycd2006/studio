@@ -61,6 +61,8 @@ interface SystemChromePluginInterface {
     body: string;
   }): Promise<{ shown?: boolean }>;
   cancelRunningTimerNotification(): Promise<void>;
+  setAlarmSoundPreference(options: { enabled: boolean }): Promise<void>;
+  getFcmToken(): Promise<{ token?: string | null }>;
   testFullScreenAlarm(options: {
     durationSeconds?: number;
     title?: string;
@@ -84,6 +86,10 @@ interface SystemChromePluginInterface {
   addListener(
     eventName: "alarmStateChanged",
     listenerFunc: (event: NativeAlarmStateEvent) => void,
+  ): Promise<PluginListenerHandleLike>;
+  addListener(
+    eventName: "fcmTokenRefreshed",
+    listenerFunc: (event: { token?: string }) => void,
   ): Promise<PluginListenerHandleLike>;
 }
 
@@ -276,6 +282,51 @@ export async function showNativeRunningTimerNotification(options: {
 export function cancelNativeRunningTimerNotification(): void {
   if (!isCapacitorNative()) return;
   void SystemChrome.cancelRunningTimerNotification().catch(() => {});
+}
+
+/** Persists whether alarms should play sound when triggered in background by FCM. */
+export function setNativeAlarmSoundPreference(enabled: boolean): void {
+  if (!isCapacitorNative()) return;
+  void SystemChrome.setAlarmSoundPreference({ enabled }).catch(() => {});
+}
+
+/** Retrieves the Android device FCM token (returns null on web or older APK shells). */
+export async function getNativeFcmToken(): Promise<string | null> {
+  if (!isCapacitorNative()) return null;
+  try {
+    const res = await SystemChrome.getFcmToken();
+    const token = typeof res?.token === "string" ? res.token.trim() : "";
+    return token || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Subscribes to Android FCM token refreshes so the app can re-subscribe to the timer topic. */
+export function addNativeFcmTokenListener(listener: (token: string) => void): () => void {
+  if (!isCapacitorNative()) return () => {};
+  let disposed = false;
+  let removeFn: (() => Promise<void>) | null = null;
+  try {
+    void SystemChrome.addListener("fcmTokenRefreshed", (event) => {
+      const token = typeof event?.token === "string" ? event.token.trim() : "";
+      if (!disposed && token) listener(token);
+    })
+      .then((handle) => {
+        if (disposed) {
+          void handle.remove();
+        } else {
+          removeFn = () => handle.remove();
+        }
+      })
+      .catch(() => {});
+  } catch {
+    return () => {};
+  }
+  return () => {
+    disposed = true;
+    if (removeFn) void removeFn();
+  };
 }
 
 /** Triggers a real native Android full-screen alarm + USAGE_ALARM sound test. */
