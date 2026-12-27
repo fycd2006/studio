@@ -19,6 +19,28 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.13.0",
+    "version": "2.13.0",
+    "label": "更新項目",
+    "date": "2026-12-27",
+    "title": "關 App 也能接收開始計時通知與自動排程鬧鐘",
+    "summary": "加入 Firebase Cloud Messaging 高優先背景推播，即使把 Android App 滑掉或鎖屏，管理員一按開始仍會立即彈出通知橫幅與常駐倒數列，並同步在背景排好全螢幕鬧鐘；同時修正開著 App 時開始通知橫幅被抑制的問題。",
+    "changes": {
+      "added": [
+        "Android 原生 App 新增 FCM 高優先 data-only 背景喚醒（CampFcmService）：即使 App 已關閉或螢幕鎖定，管理員按下開始／延長／暫停／重設時皆會即時同步通知列與鬧鐘排程",
+        "新增 POST /api/timer/push-subscribe 與 POST /api/timer/notify（沿用現有 Firebase 身分驗證，僅傳遞計時狀態與截止時間，不含任何成員個資），登入自動訂閱、登出自動退訂"
+      ],
+      "improved": [
+        "Android 開始計時通知頻道升級為 camp_timer_running_v2（移除舊靜音頻道、改用系統預設通知音與震動，並改為 CATEGORY_REMINDER），確保各廠牌手機皆能確實彈出頂部浮動橫幅",
+        "將 Android App 殼層版本更新為 v2.13.0，舊版 App 使用者於新版 APK 上架後將收到更新提醒"
+      ],
+      "fixed": [
+        "修正開始計時通知因每秒隨剩餘秒數重發而壓掉浮動橫幅的問題",
+        "修正舊版 Android APK 尚未支援即時倒數列時未退回一般原生通知提醒的問題"
+      ]
+    }
+  },
+  {
     "id": "release-2.12.0",
     "version": "2.12.0",
     "label": "更新項目",
