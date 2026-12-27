@@ -11,6 +11,8 @@ import {
   Volume2,
   VolumeX,
   BellOff,
+  BellRing,
+  CheckCircle2,
   Moon,
   Sun,
   Plus,
@@ -35,18 +37,14 @@ import {
 } from "@/components/ui/studio-primitives";
 import { useToast } from "@/hooks/use-toast";
 import { M3_SPRING_DEFAULT_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
-import {
-  getNativeNotificationPermissionStatus,
-  isCapacitorNative,
-  openNativeAlarmSettings,
-  requestNativeNotificationPermission,
-  setNativeKeepAwake,
-} from "@/lib/capacitor-bridge";
+import { setNativeKeepAwake } from "@/lib/capacitor-bridge";
 import { cn } from "@/lib/utils";
 import { useServerTime } from "@/hooks/use-server-time";
+import { useTimerAlertReadiness } from "@/hooks/use-timer-alert-readiness";
+import { TimerSetupGuideDialog, TimerSetupNudge } from "@/components/TimerSetupGuideDialog";
 import { useTranslation } from "@/lib/i18n-context";
 import { useTimer } from "@/lib/timer-context";
-import { useAlarmAudio, ringAlarm } from "@/lib/alarm-audio";
+import { useAlarmAudio, ringAlarm, openAlarmAlert } from "@/lib/alarm-audio";
 import { ALARM_DURATION_OPTIONS } from "@/lib/timer-state";
 import { pushThemeChromeOverride, popThemeChromeOverride } from "@/lib/theme-color";
 import { rotationStop } from "@/lib/rotation-itinerary";
@@ -423,7 +421,7 @@ export function AdminTimer({
   const [isSaverMode, setIsSaverMode] = useState(false);
   const [saverTheme, setSaverTheme] = useState<"oled" | "daylight">("oled");
   const [wakeLockFailed, setWakeLockFailed] = useState(false);
-  const [nativeNotifyGranted, setNativeNotifyGranted] = useState<boolean | null>(null);
+  const [isSetupGuideOpen, setIsSetupGuideOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [portalMounted, setPortalMounted] = useState(false);
   const [addMinuteFeedbackId, setAddMinuteFeedbackId] = useState<number | null>(null);
@@ -435,37 +433,7 @@ export function AdminTimer({
 
   const { readiness, isRinging, enable, disable, stop: stopAlarm } = useAlarmAudio();
   const audioUnlocked = readiness === "ready";
-
-  const refreshNativeNotifyPermission = useCallback(async () => {
-    if (!isCapacitorNative()) return;
-    const status = await getNativeNotificationPermissionStatus();
-    if (status) setNativeNotifyGranted(status.granted);
-  }, []);
-
-  useEffect(() => {
-    if (!isCapacitorNative()) return;
-    void refreshNativeNotifyPermission();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        void refreshNativeNotifyPermission();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refreshNativeNotifyPermission]);
-
-  const handleRequestNativeNotify = async () => {
-    triggerHaptic(6);
-    const status = await requestNativeNotificationPermission();
-    if (!status) {
-      openNativeAlarmSettings("notifications");
-      return;
-    }
-    setNativeNotifyGranted(status.granted);
-    if (!status.granted) {
-      openNativeAlarmSettings("notifications");
-    }
-  };
+  const alertReadiness = useTimerAlertReadiness();
 
   const handleSetAlarmDuration = async (seconds: number) => {
     if (isLocked) return;
@@ -490,7 +458,7 @@ export function AdminTimer({
     }
     if (!audioUnlocked) {
       const ok = await enable();
-      void refreshNativeNotifyPermission();
+      void alertReadiness.refresh();
       if (!ok) {
         toast({
           title: t("AUDIO_UNLOCK_FAILED_TITLE"),
@@ -500,6 +468,14 @@ export function AdminTimer({
         return;
       }
     }
+    openAlarmAlert({
+      title: language === "en" ? "Full-Screen Alarm Test" : "全螢幕鬧鐘測試",
+      body:
+        language === "en"
+          ? `Playing ${timer.alarmDurationSeconds}s alarm preview`
+          : `試聽全體響鈴 ${timer.alarmDurationSeconds} 秒`,
+      isPreview: true,
+    });
     ringAlarm("timeup", { durationSeconds: timer.alarmDurationSeconds });
   };
 
@@ -1121,21 +1097,41 @@ export function AdminTimer({
 
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="sm:hidden text-xs text-muted-foreground tabular-nums">{clockLabel}</span>
-          {nativeNotifyGranted === false && (
-            <button
-              type="button"
-              data-testid="timer-native-notify-btn"
-              onClick={() => void handleRequestNativeNotify()}
-              className="inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-tonal-alert-soft px-3 text-xs font-semibold text-tonal-on-alert-soft transition-opacity hover:opacity-90 active:scale-[0.97]"
-            >
-              <BellOff className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{language === "en" ? "Notifications off · Enable" : "通知未開啟 · 點此開啟"}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="timer-setup-guide-trigger"
+            onClick={() => {
+              triggerHaptic(6);
+              void alertReadiness.refresh();
+              setIsSetupGuideOpen(true);
+            }}
+            className={cn(
+              "inline-flex min-h-11 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+              alertReadiness.allReady
+                ? "bg-tonal-ok-soft text-tonal-on-ok-soft hover:brightness-95"
+                : "bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/40 hover:bg-amber-500/20 dark:text-amber-300",
+            )}
+          >
+            {alertReadiness.allReady ? (
+              <>
+                <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{language === "en" ? "Alerts ready" : "通知與鬧鐘已就緒"}</span>
+              </>
+            ) : (
+              <>
+                <BellRing className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {language === "en"
+                    ? `Setup alerts (${alertReadiness.missingEssentialCount} left)`
+                    : `鬧鐘與通知設定 · 尚缺 ${alertReadiness.missingEssentialCount} 項`}
+                </span>
+              </>
+            )}
+          </button>
           {wakeLockFailed && (
             <span
               title="瀏覽器未支援或拒絕螢幕恆亮，建議手動延長螢幕逾時"
-              className="inline-flex items-center rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+              className="inline-flex items-center rounded-full bg-surface-container-high px-2 py-0.5 text-xs font-medium text-muted-foreground"
             >
               螢幕可能自動休眠
             </span>
@@ -1587,6 +1583,18 @@ export function AdminTimer({
           </div>
         </div>
       </ResponsiveSheetDialog>
+
+      <TimerSetupGuideDialog
+        open={isSetupGuideOpen}
+        onOpenChange={setIsSetupGuideOpen}
+        readinessState={alertReadiness}
+      />
+
+      <TimerSetupNudge
+        readinessState={alertReadiness}
+        suppressed={isSaverMode || isSetupGuideOpen}
+        onStartSetup={() => setIsSetupGuideOpen(true)}
+      />
 
       {/* OLED Night / Daylight High-Contrast Saver Overlay */}
       {portalMounted &&

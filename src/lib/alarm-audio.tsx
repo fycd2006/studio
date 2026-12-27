@@ -2,12 +2,14 @@
 
 import React, { useSyncExternalStore } from 'react';
 import {
+  addNativeAlarmStateListener,
   isCapacitorNative,
   playNativeAlarm,
   requestNativeNotificationPermission,
   showNativeNotification,
   stopNativeAlarm,
 } from '@/lib/capacitor-bridge';
+import { stitchAlarmWav } from '@/lib/alarm-wav';
 import { buildAlarmSchedule, normalizeAlarmDuration } from '@/lib/timer-state';
 
 /**
@@ -15,32 +17,24 @@ import { buildAlarmSchedule, normalizeAlarmDuration } from '@/lib/timer-state';
  *
  * 為什麼要獨立一支：原本那個旗標把兩件完全不同的事混成一個 boolean ——
  * 「使用者想不想要有聲音」（意願，該持久化）和「瀏覽器現在准不准播」
- * （能力，每個 document 都要重新確認）。混在一起的後果是
- * `AdminTimer` 在 document 上掛了一個點擊監聽，把 `play()` 的 rejection 吞掉、
- * `AudioContext.resume()` 不等結果，然後無條件寫入 `true` —— 於是重新整理之後
- * 畫面說「音效已解鎖」，而時間到其實一片安靜（GitHub issue #10 現象 3、預期 3）。
+ * （能力，每個 document 都要重新確認）。
  *
  * 分開之後：
  *   意願 = localStorage（只有 `enable()` / `disable()` 會寫）
  *   能力 = 這個 module 的變數，**永遠不從 storage 讀**，只在真的通過驗證才成立
  *
- * ⚠️ iOS 的疤痕組織（commit 30dd24b → 3599271 → 0d9718f → c4e8932 → 3594961 → 9e983a8）
- *    必須保留，只搬位置不簡化：
- *      · 音檔要是**掛在 DOM 裡的 `<audio>` 元素**，不是用到才 `new Audio()`
- *      · 每一聲 beep 重設 `currentTime` 重播同一個元素
- *      · 驗證成功後用 `volume = 0.01` 暖機一次
- *      · 提示音用站內的 `/beep.wav`（`public/sw.js` 已預快取 → 離線也會響）
+ * 完整響完修正：
+ *   網頁版不再用 setTimeout 每隔 165ms 反覆把同一個 <audio> 拉回 0ms（背景會被節流、
+ *   前景連點會截斷上一聲或觸發 AbortError）。改在背景預抓 `/beep.wav` 與 `/alarm-urgent.wav`
+ *   原始位元組，依 `buildAlarmSchedule` 拼接成單一連續 WAV Blob URL，交給 `<audio>` 一次播完。
+ *   Android 原生交接也不再於 `playNativeAlarm()` 前誤呼叫 `stopNativeAlarm()`，
+ *   避免背景 BroadcastReceiver 剛響就被 WebView 殺掉。
  */
 
 const INTENT_KEY = 'camp-audio-unlocked';
 /** 同一個 document 裡的多個消費者（以及其他分頁的 `storage`）靠這個事件同步。 */
 const SYNC_EVENT = 'camp-audio-sync';
 
-/**
- * 站內音檔。原本時間到的長警報來源是 raw.githubusercontent.com 的跨網域檔案，
- * 而 `public/sw.js` 明確跳過非同源請求 → 離線時連 `readyState` 都過不了，
- * 只能退化成合成音。`/beep.wav` 在 `public/sw.js` 的 STATIC_ASSETS 裡。
- */
 const BEEP_SRC = '/beep.wav';
 const URGENT_ALARM_SRC = '/alarm-urgent.wav';
 
@@ -51,6 +45,13 @@ const SILENT_SRC =
 export type AlarmReadiness = 'off' | 'needs-gesture' | 'ready';
 export type AlarmPattern = 'reminder' | 'timeup';
 
+export interface ActiveAlarmAlert {
+  title: string;
+  body: string;
+  roundKey?: number;
+  isPreview?: boolean;
+}
+
 // ── module 狀態 ─────────────────────────────────────────────────────────────
 
 /** 由 `<AlarmAudioElements/>` 註冊進來的 DOM 元素。 */
@@ -58,14 +59,17 @@ let longEl: HTMLAudioElement | null = null;
 let shortEl: HTMLAudioElement | null = null;
 let silentEl: HTMLAudioElement | null = null;
 
+/** 預載好的原始站內 WAV 資料與已拼接 Blob URL 快取。 */
+const rawWavCache = new Map<AlarmPattern, ArrayBuffer>();
+const rawWavInflight = new Map<AlarmPattern, Promise<ArrayBuffer | null>>();
+const stitchedUrlCache = new Map<string, string>();
+let activeLongEndedCleanup: (() => void) | null = null;
+
 let sharedContext: AudioContext | null = null;
-/**
- * 這個 document 的播放能力。**不持久化**，重整一定重新驗證。
- * 這一個變數就是「畫面不再說謊」的全部。
- */
 let verified = false;
 let initialised = false;
 let ringing = false;
+let activeAlarmAlert: ActiveAlarmAlert | null = null;
 let activeAlarmRun = 0;
 let activeTimeouts: number[] = [];
 
@@ -76,9 +80,24 @@ function getIsRinging(): boolean {
   return ringing;
 }
 
+function getActiveAlarmAlert(): ActiveAlarmAlert | null {
+  return activeAlarmAlert;
+}
+
 function setRinging(next: boolean): void {
   if (ringing === next) return;
   ringing = next;
+  emit();
+}
+
+export function openAlarmAlert(alert: ActiveAlarmAlert): void {
+  activeAlarmAlert = alert;
+  emit();
+}
+
+export function dismissAlarmAlert(): void {
+  if (activeAlarmAlert === null) return;
+  activeAlarmAlert = null;
   emit();
 }
 
@@ -87,10 +106,18 @@ function clearScheduledTimeouts(): void {
   activeTimeouts = [];
 }
 
-/** 立刻停止目前正在響的鬧鐘（含 Android 原生鬧鐘音軌與網頁 `<audio>` 排程）。 */
-export function stopAlarm(): void {
+function clearLongEndedListener(): void {
+  if (activeLongEndedCleanup) {
+    activeLongEndedCleanup();
+    activeLongEndedCleanup = null;
+  }
+}
+
+/** 只停止本頁網頁播放排程與 `<audio>`，不觸碰 Android 原生鬧鐘服務。 */
+function stopLocalWebAlarm(): void {
   activeAlarmRun++;
   clearScheduledTimeouts();
+  clearLongEndedListener();
   for (const el of [shortEl, longEl]) {
     if (!el) continue;
     try {
@@ -100,8 +127,15 @@ export function stopAlarm(): void {
       /* ignore media reset errors */
     }
   }
+}
+
+/** 立刻停止目前正在響的鬧鐘（含 Android 原生鬧鐘音軌、網頁 `<audio>` 排程與全螢幕提示）。 */
+export function stopAlarm(): void {
+  stopLocalWebAlarm();
   stopNativeAlarm();
-  setRinging(false);
+  activeAlarmAlert = null;
+  ringing = false;
+  emit();
 }
 
 export function readAlarmIntent(): boolean {
@@ -134,11 +168,61 @@ function ensureContext(): AudioContext | null {
   if (sharedContext) return sharedContext;
   try {
     const Ctor =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return null;
     sharedContext = new Ctor();
     return sharedContext;
   } catch {
+    return null;
+  }
+}
+
+function preloadRawWav(pattern: AlarmPattern): Promise<ArrayBuffer | null> {
+  const cached = rawWavCache.get(pattern);
+  if (cached) return Promise.resolve(cached);
+  const existing = rawWavInflight.get(pattern);
+  if (existing) return existing;
+  if (typeof fetch !== 'function') return Promise.resolve(null);
+
+  const src = pattern === 'timeup' ? URGENT_ALARM_SRC : BEEP_SRC;
+  const promise = fetch(src)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((buf) => {
+      if (buf && buf.byteLength > 44) {
+        rawWavCache.set(pattern, buf);
+        return buf;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      rawWavInflight.delete(pattern);
+    });
+  rawWavInflight.set(pattern, promise);
+  return promise;
+}
+
+function getStitchedBlobUrl(pattern: AlarmPattern, durationSeconds: number): string | null {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+  const key = `${pattern}:${pattern === 'reminder' ? 'default' : durationSeconds}`;
+  const cached = stitchedUrlCache.get(key);
+  if (cached) return cached;
+
+  const raw = rawWavCache.get(pattern);
+  if (!raw) return null;
+
+  try {
+    const offsets = buildAlarmSchedule(pattern, durationSeconds);
+    const stitched = stitchAlarmWav(raw, offsets, 250);
+    const copy = new Uint8Array(stitched.byteLength);
+    copy.set(stitched);
+    const blob = new Blob([copy], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    stitchedUrlCache.set(key, url);
+    return url;
+  } catch (err) {
+    console.warn('[AlarmAudio] 拼接 WAV 失敗，改用備援排程:', err);
     return null;
   }
 }
@@ -170,7 +254,10 @@ async function probe(): Promise<boolean> {
 }
 
 export function warmUpAlarmAudio(): void {
-  if (getReadiness() === 'ready' && longEl) void prime(longEl).catch(() => {});
+  if (getReadiness() !== 'ready' || !longEl) return;
+  void preloadRawWav('timeup');
+  void preloadRawWav('reminder');
+  void prime(longEl).catch(() => {});
 }
 
 /** 合成音備援：音檔播不出來時至少要有聲音。 */
@@ -196,7 +283,11 @@ function playSynthetic(duration: number, frequency: number, urgent = false): voi
   }
 }
 
-function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: number): void {
+function playFallbackScheduledWebAlarm(
+  pattern: AlarmPattern,
+  durationSeconds: number,
+  runId: number,
+): void {
   const isTimeup = pattern === 'timeup';
   const el = isTimeup ? longEl : shortEl;
   const schedule = buildAlarmSchedule(pattern, durationSeconds);
@@ -214,12 +305,17 @@ function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: num
         playSynthetic(syntheticDuration, syntheticFreq, isTimeup);
         return;
       }
-      el.currentTime = 0;
-      el.volume = 1.0;
-      el.play().catch((err) => {
+      try {
+        el.currentTime = 0;
+        el.volume = 1.0;
+      } catch {
+        /* ignore seek errors */
+      }
+      el.play().catch((err: unknown) => {
         if (runId !== activeAlarmRun) return;
+        const errName = (err as { name?: string } | null)?.name;
         console.warn('[AlarmAudio] 播放被拒，改用合成音:', err);
-        if (verified) {
+        if (errName === 'NotAllowedError' && verified) {
           verified = false;
           emit();
         }
@@ -238,12 +334,74 @@ function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: num
   activeTimeouts.push(endTid);
 }
 
+function playWebAlarm(pattern: AlarmPattern, durationSeconds: number, runId: number): void {
+  const isTimeup = pattern === 'timeup';
+  const el = isTimeup ? longEl : shortEl;
+  const schedule = buildAlarmSchedule(pattern, durationSeconds);
+  const maxDelay = schedule[schedule.length - 1] ?? 0;
+  const totalDurationMs = isTimeup
+    ? Math.max(durationSeconds * 1000, maxDelay + 400)
+    : maxDelay + 500;
+
+  const stitchedUrl = el ? getStitchedBlobUrl(pattern, durationSeconds) : null;
+  if (el && stitchedUrl) {
+    setRinging(true);
+    clearLongEndedListener();
+    const onEnded = () => {
+      clearLongEndedListener();
+      if (runId === activeAlarmRun) {
+        clearScheduledTimeouts();
+        setRinging(false);
+      }
+    };
+    el.addEventListener('ended', onEnded, { once: true });
+    activeLongEndedCleanup = () => el.removeEventListener('ended', onEnded);
+
+    try {
+      if (el.src !== stitchedUrl) {
+        el.src = stitchedUrl;
+        el.load();
+      }
+      el.currentTime = 0;
+      el.volume = 1.0;
+    } catch {
+      /* ignore seek errors before play */
+    }
+
+    el.play().catch((err: unknown) => {
+      if (runId !== activeAlarmRun) return;
+      clearLongEndedListener();
+      const errName = (err as { name?: string } | null)?.name;
+      console.warn('[AlarmAudio] 拼接 WAV 播放失敗，改用備援排程:', err);
+      if (errName === 'NotAllowedError' && verified) {
+        verified = false;
+        emit();
+      }
+      playFallbackScheduledWebAlarm(pattern, durationSeconds, runId);
+    });
+
+    const safetyTid = window.setTimeout(() => {
+      if (runId === activeAlarmRun) {
+        clearLongEndedListener();
+        activeTimeouts = [];
+        setRinging(false);
+      }
+    }, totalDurationMs + 800);
+    activeTimeouts.push(safetyTid);
+    return;
+  }
+
+  // 若原始 WAV 還沒載入完，先於背景補抓供下一次使用，當下退回排程播放
+  void preloadRawWav(pattern);
+  playFallbackScheduledWebAlarm(pattern, durationSeconds, runId);
+}
+
 /**
  * 立刻播一組警報。回傳「有沒有真的開始播」。
  *
- * - Android 原生 App 內（且音效意願為開啟）：優先走系統 `USAGE_ALARM` 鬧鐘音軌
- *   播與網頁完全相同的音檔（媒體靜音仍會響），舊版 APK 自動 fallback 至網頁播放。
- * - 網頁／iOS：依 `buildAlarmSchedule` 排程重播 `<audio>`（失敗時退回合成音）。
+ * - Android 原生 App 內（且音效意願為開啟）：優先走前景服務 + `AudioTrack` (`USAGE_ALARM`)
+ *   連續播放完整長度；若背景 `BroadcastReceiver` 已開響，維持同步狀態而不中斷原聲。
+ * - 網頁／iOS：優先播預拼接好的單一 WAV Blob URL，避免節流與 AbortError 截斷。
  */
 export function ringAlarm(
   pattern: AlarmPattern,
@@ -255,28 +413,41 @@ export function ringAlarm(
 
   if (!canTryNative && !webReady) return false;
 
-  stopAlarm();
+  // 只停止本頁網頁播放，絕不在呼叫原生 playAlarm() 前誤殺正在響的原生鬧鐘
+  stopLocalWebAlarm();
   const runId = activeAlarmRun;
 
   if (canTryNative) {
     const schedule = buildAlarmSchedule(pattern, durationSeconds);
     const maxDelay = schedule[schedule.length - 1] ?? 0;
-    const clearAfterMs = pattern === 'timeup' ? Math.max(durationSeconds * 1000, maxDelay + 300) : maxDelay + 500;
+    const clearAfterMs =
+      pattern === 'timeup' ? Math.max(durationSeconds * 1000, maxDelay + 400) : maxDelay + 500;
     setRinging(true);
 
     void playNativeAlarm(pattern, durationSeconds, options?.roundKey).then((result) => {
       if (runId !== activeAlarmRun) return;
-      if (result === 'already-fired') {
-        setRinging(false);
+      if (result.status === 'already-fired') {
+        if (result.isCurrentlyRinging && result.remainingMs > 0) {
+          setRinging(true);
+          const endTid = window.setTimeout(() => {
+            if (runId === activeAlarmRun) {
+              activeTimeouts = [];
+              setRinging(false);
+            }
+          }, result.remainingMs + 400);
+          activeTimeouts.push(endTid);
+        } else {
+          setRinging(false);
+        }
         return;
       }
-      if (result === 'played') {
+      if (result.status === 'played') {
         const endTid = window.setTimeout(() => {
           if (runId === activeAlarmRun) {
             activeTimeouts = [];
             setRinging(false);
           }
-        }, clearAfterMs);
+        }, clearAfterMs + 500);
         activeTimeouts.push(endTid);
         return;
       }
@@ -297,12 +468,11 @@ export function ringAlarm(
 /**
  * 系統通知。
  *
- * - Capacitor 原生 Android App：直接走系統 `NotificationManager`（Android WebView 不支援 Web Notification API）。
+ * - Capacitor 原生 Android App：直接走系統 `NotificationManager`。
  * - 瀏覽器／PWA：走 `ServiceWorkerRegistration.showNotification`。
  *
- * ⚠️ 刻意**不**綁在音效意願上。原本 `showNotification` 整段包在
- *    `if (audioUnlocked)` 裡，所以「關閉音效」會連背景通知一起關掉；
- *    而 issue #10 要的是「都會響、都會跳通知」。
+ * ⚠️ 硬規則：`opts.silent === true` 時**絕不**帶 `vibrate`，否則 Chrome 會拋出
+ *    `Silent notifications must not specify vibration patterns`。
  */
 export function notifyAlarm(opts: {
   title: string;
@@ -312,6 +482,8 @@ export function notifyAlarm(opts: {
   tag?: string;
   roundKey?: number;
   pattern?: AlarmPattern;
+  vibrate?: number[];
+  requireInteraction?: boolean;
 }): void {
   if (isCapacitorNative()) {
     void showNativeNotification(opts);
@@ -322,24 +494,40 @@ export function notifyAlarm(opts: {
 
   navigator.serviceWorker.ready
     .then((registration) => {
+      const vibratePattern = opts.silent
+        ? undefined
+        : opts.vibrate ?? (opts.urgent ? [500, 200, 500, 200, 500] : [200, 100, 200]);
+      const requireInteraction =
+        typeof opts.requireInteraction === 'boolean' ? opts.requireInteraction : !opts.silent;
+
       return registration.showNotification(opts.title, {
         body: opts.body,
         silent: opts.silent,
-        // ⚠️ 靜音通知**不准**同時帶震動樣式，Chrome 會直接丟
-        //    `Silent notifications must not specify vibration patterns`，
-        //    而那是在 promise 裡 throw 的 —— 沒有 catch 的話整個預喚醒通知
-        //    靜靜失敗。實跑才會踩到：要先有通知權限才跑得到這一行。
-        ...(opts.silent ? {} : { vibrate: opts.urgent ? [500, 200, 500, 200, 500] : [200, 100, 200] }),
-        requireInteraction: !opts.silent,
+        ...(vibratePattern ? { vibrate: vibratePattern } : {}),
+        requireInteraction,
         tag: opts.tag ?? (opts.urgent ? 'timer-end' : 'timer-warning'),
         renotify: true,
-        actions: opts.urgent ? [{ action: 'dismiss', title: '知道了 / Dismiss' }] : [],
+        actions: opts.urgent ? [{ action: 'dismiss', title: '關閉鬧鐘 / Stop' }] : [],
       } as NotificationOptions);
     })
     .catch((err) => console.warn('[AlarmAudio] 通知失敗:', err));
 }
 
-/** 背景保活的靜音迴圈。回合進行中才需要。 */
+/** 關閉指定 tag 的網頁通知（對 getNotifications 做防禦性檢查，相容測試 mock）。 */
+export function closeWebNotificationsByTag(tag: string): void {
+  if (isCapacitorNative()) return;
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.ready
+    .then((registration) => registration.getNotifications?.({ tag }))
+    .then((notifications) => {
+      notifications?.forEach((n) => n.close());
+    })
+    .catch(() => {
+      /* ignore cleanup errors */
+    });
+}
+
+/** 背景保活的靜音迴圈。回合進行中或響鈴中才需要。 */
 export function setKeepAlive(on: boolean): void {
   if (!silentEl) return;
   if (on) {
@@ -382,22 +570,22 @@ export function useAlarmAudio(): AlarmAudio {
   const isRinging = useSyncExternalStore(subscribe, getIsRinging, () => false);
 
   const enable = React.useCallback(async () => {
-    // 這裡刻意播一聲真的聽得到的 beep：使用者按下「Test & Unlock」就是要聽到
-    // 它會響。能聽到才算驗證通過（原本 testAudio 也是這個行為）。
     try {
       if (!shortEl || !longEl) return false;
-      // Safari grants playback per media element. Prime the end alarm during
-      // the same gesture as the audible test, before awaiting either play().
       const primeEndAlarm = prime(longEl);
       shortEl.currentTime = 0;
       shortEl.volume = 1;
       const testSound = shortEl.play();
       const ctx = ensureContext();
       if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
+      void preloadRawWav('timeup');
+      void preloadRawWav('reminder');
       if (isCapacitorNative()) {
         void requestNativeNotificationPermission();
       } else if ('Notification' in window && Notification.permission === 'default') {
-        void Notification.requestPermission().catch(err => console.warn('[AlarmAudio] 通知授權失敗:', err));
+        void Notification.requestPermission().catch((err) =>
+          console.warn('[AlarmAudio] 通知授權失敗:', err),
+        );
       }
       await Promise.all([primeEndAlarm, testSound]);
       verified = true;
@@ -421,22 +609,37 @@ export function useAlarmAudio(): AlarmAudio {
   return { readiness, isRinging, enable, disable, stop: stopAlarm };
 }
 
+export function useAlarmAlert(): ActiveAlarmAlert | null {
+  return useSyncExternalStore(subscribe, getActiveAlarmAlert, () => null);
+}
+
 /**
  * 三個隱藏的音檔元素，整個 app 只渲染一次。
- *
- * 掛在 DOM 裡而不是用到才 `new Audio()`：2026-03-12 那串 commit 的結論是
- * 「隱藏的 `<audio>` 標籤是 iOS/Safari 唯一最穩定的播放方式」。
- *
- * 同時負責這個 document 的初始化：先探一次（SPA 內部導覽可能帶著 sticky
- * activation），沒過的話在使用者第一次互動時再探一次 —— 這就是原本那個
- * document 監聽想做的事，只是現在會**等** `play()` 的結果，而且**不寫意願**，
- * 所以一次誤觸最多讓 needs-gesture 變成 ready，絕不會讓 off 變成 ready。
+ * 掛載時保留站內相對路徑（`/alarm-urgent.wav`、`/beep.wav`）以利離線預快取與測試檢查；
+ * 同時在背景預抓原始 WAV 位元組供拼接完整連續音檔，並訂閱 Android 原生響鈴結束狀態。
  */
 export function AlarmAudioElements(): React.JSX.Element {
   React.useEffect(() => {
-    if (initialised) return;
-    initialised = true;
-    if (readIntent()) void probe();
+    if (!initialised) {
+      initialised = true;
+      if (readIntent()) void probe();
+    }
+    void preloadRawWav('timeup');
+    void preloadRawWav('reminder');
+
+    const removeNativeListener = addNativeAlarmStateListener(({ isRinging: nativeRinging }) => {
+      if (!nativeRinging) {
+        clearScheduledTimeouts();
+        clearLongEndedListener();
+        activeAlarmAlert = null;
+        ringing = false;
+        emit();
+      }
+    });
+
+    return () => {
+      removeNativeListener();
+    };
   }, []);
 
   const readiness = useSyncExternalStore(subscribe, getReadiness, () => 'off' as AlarmReadiness);

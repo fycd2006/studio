@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ANDROID_SHELL_VERSION, findApkUpdate, isOlderVersion } from "../../src/lib/apk-update";
 
-const SHELL_FINGERPRINT = "b504b63c5d979371";
+const SHELL_FINGERPRINT = "a27bcd192b905c26";
 
 /** 會包進 APK 的東西：原生專案、Capacitor 設定與套件版本。 */
 function shellFingerprint(): string {

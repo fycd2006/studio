@@ -4,8 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.SoundPool;
+import android.media.AudioTrack;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,20 +15,28 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Process-wide alarm playback engine shared by the foreground Capacitor plugin
- * ({@link SystemChromePlugin}) and the background {@link CampAlarmReceiver}.
+ * Process-wide alarm playback engine shared by {@link CampAlarmService},
+ * {@link SystemChromePlugin}, {@link CampAlarmReceiver}, and {@link CampAlarmActivity}.
  *
- * Uses Android's {@link AudioAttributes#USAGE_ALARM} stream so the unified camp
- * sound bypasses media volume mute, coordinates audio focus, wake locks, and
- * vibration, and deduplicates playback per timer round via SharedPreferences.
+ * Pre-stitches the entire alarm schedule into a single continuous 16-bit PCM buffer
+ * and streams it via {@link AudioTrack} on a dedicated high-priority thread using
+ * {@link AudioAttributes#USAGE_ALARM}. This guarantees the full configured duration
+ * (3/5/10/15/30/60s) plays smoothly without SoundPool clipping or Handler throttling.
  */
 public final class CampAlarmEngine {
+
+    public interface AlarmStateListener {
+        void onStateChanged(boolean isRinging, long remainingMs, String pattern);
+    }
 
     private static final CampAlarmEngine INSTANCE = new CampAlarmEngine();
 
@@ -40,33 +49,49 @@ public final class CampAlarmEngine {
     private static final int[] TIMEUP_GROUP_OFFSETS_MS = new int[]{0, 165, 330, 495};
     private static final int TIMEUP_GROUP_STRIDE_MS = 880;
     private static final int DEFAULT_ALARM_DURATION_SECONDS = 5;
+    private static final int TAIL_PADDING_MS = 250;
+    private static final int WRITE_CHUNK_BYTES = 4096;
 
-    private static final long[] TIMEUP_VIBRATION_MS = new long[]{0, 500, 200, 500, 200, 500};
+    private static final long[] TIMEUP_VIBRATION_MS = new long[]{0, 500, 250, 500, 250};
     private static final long[] REMINDER_VIBRATION_MS = new long[]{0, 200, 120, 200};
 
-    private static final long SCREEN_WAKE_TIMEOUT_MS = 6_000L;
-    private static final long CPU_WAKE_SAFETY_PADDING_MS = 3_000L;
+    private static final long SCREEN_WAKE_TIMEOUT_MS = 8_000L;
+    private static final long CPU_WAKE_SAFETY_PADDING_MS = 5_000L;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final List<Integer> activeStreamIds = new ArrayList<>();
-    private final Set<Integer> loadedSoundIds = new HashSet<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object playbackLock = new Object();
 
-    private SoundPool soundPool;
-    private int beepSoundId = 0;
-    private int urgentSoundId = 0;
-    private int pendingSoundId = 0;
-    private Runnable pendingPlayback;
+    private volatile boolean ringingNow = false;
+    private volatile long ringingUntilMs = 0L;
+    private volatile String activePattern = null;
+    private volatile int sequenceId = 0;
+    private volatile boolean cancelled = false;
+    private volatile AlarmStateListener stateListener;
 
+    private AudioTrack activeTrack;
+    private Thread playbackThread;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
     private PowerManager.WakeLock cpuWakeLock;
     private PowerManager.WakeLock screenWakeLock;
-    private int sequenceId = 0;
 
     private CampAlarmEngine() {}
 
     public static CampAlarmEngine getInstance() {
         return INSTANCE;
+    }
+
+    public void setStateListener(AlarmStateListener listener) {
+        this.stateListener = listener;
+    }
+
+    public boolean isRinging() {
+        return ringingNow && System.currentTimeMillis() < ringingUntilMs;
+    }
+
+    public long getRemainingRingingMs() {
+        if (!ringingNow) return 0L;
+        return Math.max(0L, ringingUntilMs - System.currentTimeMillis());
     }
 
     public static int clampDurationSeconds(int rawSeconds) {
@@ -143,7 +168,7 @@ public final class CampAlarmEngine {
     public void wakeScreenBriefly(Context context, long timeoutMs) {
         if (context == null) return;
         Context appContext = context.getApplicationContext();
-        handler.post(() -> acquireScreenWakeLock(appContext, Math.max(1_000L, Math.min(10_000L, timeoutMs))));
+        mainHandler.post(() -> acquireScreenWakeLock(appContext, Math.max(1_000L, Math.min(12_000L, timeoutMs))));
     }
 
     public boolean play(
@@ -154,127 +179,351 @@ public final class CampAlarmEngine {
             boolean wakeScreen,
             boolean vibrate
     ) {
+        return play(context, pattern, rawDurationSeconds, roundKey, wakeScreen, vibrate, null);
+    }
+
+    public boolean play(
+            Context context,
+            String pattern,
+            int rawDurationSeconds,
+            long roundKey,
+            boolean wakeScreen,
+            boolean vibrate,
+            Runnable onFinished
+    ) {
         if (context == null) return false;
         final Context appContext = context.getApplicationContext();
         final boolean isReminder = "reminder".equals(pattern);
+        final String normalizedPattern = isReminder ? "reminder" : "timeup";
         final int durationSeconds = clampDurationSeconds(rawDurationSeconds);
         final int[] offsets = buildScheduleOffsets(isReminder, durationSeconds);
-        int maxDelay = 0;
-        for (int delay : offsets) {
-            if (delay > maxDelay) maxDelay = delay;
+
+        final int runId;
+        synchronized (playbackLock) {
+            stopLocked(appContext, false);
+            cancelled = false;
+            runId = ++sequenceId;
         }
-        final int cleanupDelayMs = isReminder
-                ? maxDelay + 500
-                : Math.max(durationSeconds * 1000, maxDelay + 300);
+
+        if (roundKey > 0) {
+            markSoundFired(appContext, roundKey, normalizedPattern);
+        }
+
+        final ParsedPcm clip;
+        try {
+            clip = readWavPcm(appContext, isReminder ? R.raw.beep : R.raw.alarm_urgent);
+        } catch (IOException | RuntimeException e) {
+            if (onFinished != null) {
+                mainHandler.post(onFinished);
+            }
+            return false;
+        }
+
+        final byte[] stitchedPcm = stitchPcm(clip, offsets, TAIL_PADDING_MS);
+        final int bytesPerFrame = clip.numChannels * 2;
+        final long totalFrames = stitchedPcm.length / bytesPerFrame;
+        final long totalDurationMs = Math.max(500L, (totalFrames * 1000L) / clip.sampleRate);
+
+        ringingNow = true;
+        activePattern = normalizedPattern;
+        ringingUntilMs = System.currentTimeMillis() + totalDurationMs;
+        notifyState(true, totalDurationMs, normalizedPattern);
 
         if (wakeScreen) {
-            acquireScreenWakeLock(appContext, SCREEN_WAKE_TIMEOUT_MS);
+            acquireScreenWakeLock(appContext, Math.max(SCREEN_WAKE_TIMEOUT_MS, Math.min(totalDurationMs, 15_000L)));
         }
-        acquireCpuWakeLock(appContext, cleanupDelayMs + CPU_WAKE_SAFETY_PADDING_MS);
+        acquireCpuWakeLock(appContext, totalDurationMs + CPU_WAKE_SAFETY_PADDING_MS);
 
-        handler.post(() -> {
-            ensureAlarmSoundPool(appContext);
-            cancelInternal(appContext, false);
+        if (vibrate) {
+            triggerVibration(
+                    appContext,
+                    isReminder ? REMINDER_VIBRATION_MS : TIMEUP_VIBRATION_MS,
+                    isReminder ? -1 : 0
+            );
+        }
 
-            final int soundId = isReminder ? beepSoundId : urgentSoundId;
-            if (soundId == 0) {
-                releaseWakeLocks();
-                return;
-            }
-
-            if (roundKey > 0) {
-                markSoundFired(appContext, roundKey, isReminder ? "reminder" : "timeup");
-            }
-
-            if (vibrate) {
-                triggerVibration(appContext, isReminder ? REMINDER_VIBRATION_MS : TIMEUP_VIBRATION_MS);
-            }
-
-            final int runId = ++sequenceId;
-            final Runnable startPlayback = () -> {
-                if (runId != sequenceId || soundPool == null) return;
+        Thread thread = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
+            AudioTrack track = null;
+            try {
                 requestAlarmAudioFocus(appContext);
-                for (int delay : offsets) {
-                    handler.postDelayed(() -> {
-                        if (runId != sequenceId || soundPool == null) return;
-                        int streamId = soundPool.play(soundId, 1.0f, 1.0f, 1, 0, 1.0f);
-                        if (streamId != 0) {
-                            activeStreamIds.add(streamId);
-                        }
-                    }, delay);
+
+                int channelConfig = clip.numChannels == 1
+                        ? AudioFormat.CHANNEL_OUT_MONO
+                        : AudioFormat.CHANNEL_OUT_STEREO;
+                int minBuf = AudioTrack.getMinBufferSize(
+                        clip.sampleRate,
+                        channelConfig,
+                        AudioFormat.ENCODING_PCM_16BIT
+                );
+                if (minBuf <= 0) {
+                    minBuf = WRITE_CHUNK_BYTES * 2;
                 }
-                handler.postDelayed(() -> {
-                    if (runId == sequenceId) {
-                        abandonAlarmAudioFocus();
-                        activeStreamIds.clear();
-                        releaseWakeLocks();
+                int bufferSize = Math.max(minBuf, WRITE_CHUNK_BYTES * 2);
+
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                AudioFormat format = new AudioFormat.Builder()
+                        .setSampleRate(clip.sampleRate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(channelConfig)
+                        .build();
+
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(format)
+                        .setBufferSizeInBytes(bufferSize)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build();
+
+                synchronized (playbackLock) {
+                    if (cancelled || runId != sequenceId) {
+                        track.release();
+                        return;
                     }
-                }, cleanupDelayMs);
-            };
+                    activeTrack = track;
+                }
 
-            if (loadedSoundIds.contains(soundId)) {
-                startPlayback.run();
-            } else {
-                pendingSoundId = soundId;
-                pendingPlayback = startPlayback;
+                track.play();
+
+                int offset = 0;
+                while (offset < stitchedPcm.length && !cancelled && runId == sequenceId) {
+                    int toWrite = Math.min(WRITE_CHUNK_BYTES, stitchedPcm.length - offset);
+                    int written = track.write(stitchedPcm, offset, toWrite);
+                    if (written < 0) {
+                        break;
+                    }
+                    offset += written;
+                }
+
+                // Wait briefly so AudioTrack drains its internal ring buffer completely before stop/release.
+                if (!cancelled && runId == sequenceId) {
+                    long waitUntil = System.currentTimeMillis() + 350L;
+                    while (!cancelled && runId == sequenceId && System.currentTimeMillis() < waitUntil) {
+                        try {
+                            Thread.sleep(25L);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // Best effort playback cleanup below
+            } finally {
+                synchronized (playbackLock) {
+                    if (activeTrack == track) {
+                        activeTrack = null;
+                    }
+                }
+                if (track != null) {
+                    try {
+                        track.pause();
+                        track.flush();
+                        track.stop();
+                    } catch (RuntimeException ignored) {}
+                    try {
+                        track.release();
+                    } catch (RuntimeException ignored) {}
+                }
+
+                boolean isCurrentRun;
+                synchronized (playbackLock) {
+                    isCurrentRun = runId == sequenceId;
+                    if (isCurrentRun) {
+                        playbackThread = null;
+                        ringingNow = false;
+                        ringingUntilMs = 0L;
+                        activePattern = null;
+                    }
+                }
+                if (isCurrentRun) {
+                    cancelVibration(appContext);
+                    abandonAlarmAudioFocus();
+                    releaseWakeLocks();
+                    notifyState(false, 0L, normalizedPattern);
+                    if (onFinished != null) {
+                        mainHandler.post(onFinished);
+                    }
+                }
             }
-        });
+        }, "cdcamp-alarm-audio");
 
+        synchronized (playbackLock) {
+            playbackThread = thread;
+        }
+        thread.start();
         return true;
     }
 
     public void stop(Context context) {
         final Context appContext = context != null ? context.getApplicationContext() : null;
-        handler.post(() -> {
-            cancelInternal(appContext, true);
-            releaseWakeLocks();
-            if (appContext != null) {
-                CampNotificationHelper.cancelAlarmNotifications(appContext);
-            }
-        });
-    }
-
-    private void ensureAlarmSoundPool(Context appContext) {
-        if (soundPool != null) return;
-        AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build();
-        soundPool = new SoundPool.Builder()
-                .setMaxStreams(4)
-                .setAudioAttributes(attrs)
-                .build();
-        soundPool.setOnLoadCompleteListener((pool, sampleId, status) -> {
-            if (status != 0) return;
-            handler.post(() -> {
-                loadedSoundIds.add(sampleId);
-                if (pendingSoundId == sampleId && pendingPlayback != null) {
-                    Runnable run = pendingPlayback;
-                    pendingSoundId = 0;
-                    pendingPlayback = null;
-                    run.run();
-                }
-            });
-        });
-        beepSoundId = soundPool.load(appContext, R.raw.beep, 1);
-        urgentSoundId = soundPool.load(appContext, R.raw.alarm_urgent, 1);
-    }
-
-    private void cancelInternal(Context appContext, boolean cancelVibration) {
-        sequenceId++;
-        handler.removeCallbacksAndMessages(null);
-        pendingSoundId = 0;
-        pendingPlayback = null;
-        if (soundPool != null) {
-            for (int streamId : activeStreamIds) {
-                soundPool.stop(streamId);
-            }
+        final String prevPattern;
+        synchronized (playbackLock) {
+            prevPattern = activePattern;
+            stopLocked(appContext, true);
+            ringingNow = false;
+            ringingUntilMs = 0L;
+            activePattern = null;
         }
-        activeStreamIds.clear();
-        if (cancelVibration && appContext != null) {
+        releaseWakeLocks();
+        if (appContext != null) {
+            CampNotificationHelper.cancelAlarmNotifications(appContext);
+        }
+        notifyState(false, 0L, prevPattern);
+    }
+
+    private void stopLocked(Context appContext, boolean cancelVib) {
+        cancelled = true;
+        sequenceId++;
+        if (activeTrack != null) {
+            try {
+                activeTrack.pause();
+                activeTrack.flush();
+                activeTrack.stop();
+            } catch (RuntimeException ignored) {}
+            try {
+                activeTrack.release();
+            } catch (RuntimeException ignored) {}
+            activeTrack = null;
+        }
+        if (playbackThread != null) {
+            playbackThread.interrupt();
+            playbackThread = null;
+        }
+        if (cancelVib && appContext != null) {
             cancelVibration(appContext);
         }
         abandonAlarmAudioFocus();
+    }
+
+    private void notifyState(boolean isRinging, long remainingMs, String pattern) {
+        final AlarmStateListener listener = this.stateListener;
+        if (listener == null) return;
+        mainHandler.post(() -> listener.onStateChanged(isRinging, remainingMs, pattern));
+    }
+
+    private static final class ParsedPcm {
+        final int sampleRate;
+        final int numChannels;
+        final short[] samples;
+
+        ParsedPcm(int sampleRate, int numChannels, short[] samples) {
+            this.sampleRate = sampleRate;
+            this.numChannels = numChannels;
+            this.samples = samples;
+        }
+    }
+
+    private static ParsedPcm readWavPcm(Context context, int rawResId) throws IOException {
+        byte[] bytes;
+        try (InputStream is = context.getResources().openRawResource(rawResId);
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int read;
+            while ((read = is.read(buf)) != -1) {
+                baos.write(buf, 0, read);
+            }
+            bytes = baos.toByteArray();
+        }
+
+        if (bytes.length < 12
+                || !matchAscii(bytes, 0, "RIFF")
+                || !matchAscii(bytes, 8, "WAVE")) {
+            throw new IOException("Invalid WAV header");
+        }
+
+        int audioFormat = 0;
+        int numChannels = 0;
+        int sampleRate = 0;
+        int bitsPerSample = 0;
+        int dataOffset = -1;
+        int dataSize = 0;
+
+        int offset = 12;
+        while (offset + 8 <= bytes.length) {
+            int chunkSize = readInt32LE(bytes, offset + 4);
+            int payloadStart = offset + 8;
+            if (chunkSize < 0 || chunkSize > bytes.length - payloadStart) {
+                throw new IOException("Truncated WAV chunk");
+            }
+            if (matchAscii(bytes, offset, "fmt ") && chunkSize >= 16) {
+                audioFormat = readUint16LE(bytes, payloadStart);
+                numChannels = readUint16LE(bytes, payloadStart + 2);
+                sampleRate = readInt32LE(bytes, payloadStart + 4);
+                bitsPerSample = readUint16LE(bytes, payloadStart + 14);
+            } else if (matchAscii(bytes, offset, "data")) {
+                dataOffset = payloadStart;
+                dataSize = chunkSize;
+            }
+            offset = payloadStart + chunkSize + (chunkSize & 1);
+        }
+
+        if (audioFormat != 1 || bitsPerSample != 16 || numChannels <= 0 || sampleRate <= 0 || dataOffset < 0) {
+            throw new IOException("Unsupported WAV PCM format");
+        }
+
+        int sampleCount = dataSize / 2;
+        short[] samples = new short[sampleCount];
+        for (int i = 0; i < sampleCount; i++) {
+            samples[i] = readInt16LE(bytes, dataOffset + i * 2);
+        }
+        return new ParsedPcm(sampleRate, numChannels, samples);
+    }
+
+    private static byte[] stitchPcm(ParsedPcm clip, int[] offsetsMs, int tailMs) {
+        int clipFrames = clip.samples.length / clip.numChannels;
+        int maxOffsetMs = 0;
+        for (int ms : offsetsMs) {
+            if (ms > maxOffsetMs) maxOffsetMs = ms;
+        }
+        int maxOffsetFrames = Math.round((maxOffsetMs * (float) clip.sampleRate) / 1000f);
+        int tailFrames = Math.round((Math.max(0, tailMs) * (float) clip.sampleRate) / 1000f);
+        int totalFrames = Math.max(1, maxOffsetFrames + clipFrames + tailFrames);
+        int totalSamples = totalFrames * clip.numChannels;
+
+        int[] mix = new int[totalSamples];
+        for (int offsetMs : offsetsMs) {
+            int safeOffset = Math.max(0, offsetMs);
+            int startSample = Math.round((safeOffset * (float) clip.sampleRate) / 1000f) * clip.numChannels;
+            for (int i = 0; i < clip.samples.length && startSample + i < totalSamples; i++) {
+                mix[startSample + i] += clip.samples[i];
+            }
+        }
+
+        byte[] output = new byte[totalSamples * 2];
+        for (int i = 0; i < totalSamples; i++) {
+            int v = mix[i];
+            if (v > 32767) v = 32767;
+            else if (v < -32768) v = -32768;
+            output[i * 2] = (byte) (v & 0xFF);
+            output[i * 2 + 1] = (byte) ((v >> 8) & 0xFF);
+        }
+        return output;
+    }
+
+    private static boolean matchAscii(byte[] data, int offset, String target) {
+        if (offset + target.length() > data.length) return false;
+        for (int i = 0; i < target.length(); i++) {
+            if ((data[offset + i] & 0xFF) != target.charAt(i)) return false;
+        }
+        return true;
+    }
+
+    private static int readUint16LE(byte[] data, int offset) {
+        return (data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8);
+    }
+
+    private static short readInt16LE(byte[] data, int offset) {
+        return (short) readUint16LE(data, offset);
+    }
+
+    private static int readInt32LE(byte[] data, int offset) {
+        return (data[offset] & 0xFF)
+                | ((data[offset + 1] & 0xFF) << 8)
+                | ((data[offset + 2] & 0xFF) << 16)
+                | ((data[offset + 3] & 0xFF) << 24);
     }
 
     @SuppressWarnings("deprecation")
@@ -360,7 +609,7 @@ public final class CampAlarmEngine {
     }
 
     @SuppressWarnings("deprecation")
-    private void triggerVibration(Context appContext, long[] timings) {
+    private void triggerVibration(Context appContext, long[] timings, int repeatIndex) {
         Vibrator vibrator = getVibrator(appContext);
         if (vibrator == null || !vibrator.hasVibrator()) return;
         try {
@@ -369,9 +618,9 @@ public final class CampAlarmEngine {
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build();
-                vibrator.vibrate(VibrationEffect.createWaveform(timings, -1), attrs);
+                vibrator.vibrate(VibrationEffect.createWaveform(timings, repeatIndex), attrs);
             } else {
-                vibrator.vibrate(timings, -1);
+                vibrator.vibrate(timings, repeatIndex);
             }
         } catch (RuntimeException ignored) {}
     }

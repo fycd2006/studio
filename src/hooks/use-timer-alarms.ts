@@ -7,9 +7,11 @@ import { useToast } from '@/hooks/use-toast';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { getCorrectedNow, getServerTimeOffset } from '@/hooks/use-server-time';
 import {
+  cancelNativeRunningTimerNotification,
   cancelNativeTimerAlarms,
   isCapacitorNative,
   scheduleNativeTimerAlarms,
+  showNativeRunningTimerNotification,
 } from '@/lib/capacitor-bridge';
 import {
   computeNativeAlarmTimestamps,
@@ -22,40 +24,54 @@ import {
   ringAlarm,
   stopAlarm,
   notifyAlarm,
+  closeWebNotificationsByTag,
   warmUpAlarmAudio,
   setKeepAlive,
+  openAlarmAlert,
   useAlarmAudio,
 } from '@/lib/alarm-audio';
 
+function formatShortDuration(totalSeconds: number, isEn: boolean): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) {
+    return isEn
+      ? `${h}h ${m}m`
+      : m > 0
+        ? `${h} 小時 ${m} 分鐘`
+        : `${h} 小時`;
+  }
+  if (m > 0 && s === 0) {
+    return isEn ? `${m}m` : `${m} 分鐘`;
+  }
+  if (m > 0) {
+    return isEn ? `${m}m ${s}s` : `${m} 分 ${s} 秒`;
+  }
+  return isEn ? `${s}s` : `${s} 秒`;
+}
+
+function formatClockTime(epochMs: number): string {
+  try {
+    return new Date(epochMs).toLocaleTimeString('zh-TW', {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
 /**
- * 全站唯一的響鈴消費者。
- *
- * 為什麼要搬出 `AdminTimer`：原本整套響鈴（1 秒的 interval、四個里程碑、去重的
- * ref）都寫在那個元件裡，而它被 Radix 的 `<TabsContent value="timer">` 包著，
- * repo 裡沒有任何 `forceMount` —— 所以只有「admin 剛好停在計時分頁」時才會響。
- * 而計時狀態本來就每一頁都有（`TimerProvider` 在 root layout）。缺的從來只是
- * 消費者（GitHub issue #10 現象 3）。
- *
- * 三個刻意的設計：
- *
- *  1. **不自己開計時器。** `remaining` 已經由 `public/timer-worker.js` 每 500ms
- *     推進一次，還有 visibilitychange 的補算（`timer-context.tsx`）。這裡只要對
- *     它的變化作反應就好。原本那個主執行緒的 1 秒 interval 在背景分頁會被節流，
- *     本來就不是可靠的那一條路。
- *
- *  2. **不讀 `isRunning`，只看截止時刻。** 原本 `checkAlarms` 第一行是
- *     `if (!timer.isRunning || !timer.targetEndTime) return;`，而時間到的時候
- *     admin 那台會把 `isRunning` 寫成 false —— 誰先看到 0 就決定了別人會不會漏響。
- *     改看截止時刻之後，每台裝置自己就認得出這一輪，也就**不必寫任何東西**
- *     （commit 3f9b307：非管理員裝置不准碰計時器狀態）。
- *
- *  3. **`phase === 'loading'` 一定先擋掉。** 第一份 snapshot 還沒到時
- *     `remaining` 是 0，照字面解讀的話每次開頁都會「時間到」。
+ * 全站唯一的響鈴與通知消費者。
  */
 export function useTimerAlarms(): void {
   const { phase, remaining, duration, targetEndTime, alarmDurationSeconds } = useTimer();
-  const { readiness } = useAlarmAudio();
-  const { t } = useTranslation();
+  const { readiness, isRinging } = useAlarmAudio();
+  const { t, language } = useTranslation();
   const { toast } = useToast();
 
   const run = useCallback(
@@ -80,7 +96,6 @@ export function useTimerAlarms(): void {
           });
           break;
         case 'warmup-and-notify':
-          // 時間到前幾秒先把音訊硬體叫醒，真的要響的時候才不會卡在 readyState
           warmUpAlarmAudio();
           notifyAlarm({
             title: `⏱ ${t('ROTATION_NOW')}`,
@@ -90,14 +105,24 @@ export function useTimerAlarms(): void {
           });
           break;
         case 'sound-timeup':
+          if (isCapacitorNative()) {
+            cancelNativeRunningTimerNotification();
+          } else {
+            closeWebNotificationsByTag('timer-running');
+          }
+          openAlarmAlert({
+            title: t('TIME_FOR_ROTATION'),
+            body: t('PLEASE_ROTATE'),
+            roundKey: targetEndTime,
+          });
           toast({
             title: t('TIME_FOR_ROTATION'),
             description: t('PLEASE_ROTATE'),
             variant: 'destructive',
             action: createElement(
               ToastAction,
-              { altText: '關閉鬧鐘', onClick: () => stopAlarm() },
-              '關閉鬧鐘',
+              { altText: t('TIMER_STOP_ALARM'), onClick: () => stopAlarm() },
+              t('TIMER_STOP_ALARM'),
             ) as unknown as ToastActionElement,
           });
           ringAlarm('timeup', {
@@ -137,13 +162,10 @@ export function useTimerAlarms(): void {
     due.forEach(run);
   }, [phase, targetEndTime, duration, remaining, run]);
 
-  // `remaining` 每 500ms 變一次，而 evaluate 的依賴裡有它，
-  // 所以這個 effect 就是「每一拍評估一次」
   useEffect(() => {
     evaluate();
   }, [evaluate]);
 
-  // 分頁被叫回前景時補算一次（手機鎖屏回來、切分頁回來）
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') evaluate();
@@ -151,6 +173,60 @@ export function useTimerAlarms(): void {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [evaluate]);
+
+  // 偵測到開始計時：跳出明顯提醒橫幅＋短震動；Android 同時常駐系統 Chronometer 即時倒數通知列
+  useEffect(() => {
+    if (phase === 'loading') return;
+
+    if (phase === 'running' && targetEndTime && remaining > 0) {
+      const localEndMs = Math.round(targetEndTime - getServerTimeOffset());
+      const endClock = formatClockTime(localEndMs);
+      const durationText = formatShortDuration(duration, language === 'en');
+      const title = t('TIMER_STARTED_TITLE');
+      const body = t('TIMER_STARTED_BODY', { time: endClock, duration: durationText });
+
+      if (isCapacitorNative()) {
+        void showNativeRunningTimerNotification({
+          roundKey: targetEndTime,
+          endTimeMs: localEndMs,
+          title,
+          body,
+        });
+        return;
+      }
+
+      const claimed = readClaimed(targetEndTime);
+      if (!claimed.has('started')) {
+        const next = new Set(claimed);
+        next.add('started');
+        writeClaimed(targetEndTime, next);
+
+        notifyAlarm({
+          title,
+          body,
+          silent: false,
+          tag: 'timer-running',
+          vibrate: [140, 80, 140],
+          requireInteraction: false,
+        });
+
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate([140, 80, 140]);
+          }
+        } catch {
+          /* ignore unsupported vibrate */
+        }
+      }
+      return;
+    }
+
+    if (isCapacitorNative()) {
+      cancelNativeRunningTimerNotification();
+    } else {
+      closeWebNotificationsByTag('timer-running');
+    }
+  }, [phase, targetEndTime, remaining, duration, language, t]);
 
   // Android 原生 App：同步排程系統 AlarmManager.setAlarmClock，鎖屏／Doze 模式也能準時喚醒
   const syncNativeSchedule = useCallback(() => {
@@ -192,10 +268,9 @@ export function useTimerAlarms(): void {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [phase, syncNativeSchedule]);
 
-  // 回合進行中用靜音迴圈保住背景的 JS（iOS/Android）。原本只在計時分頁上跑，
-  // 所以其他頁面的裝置一進背景就什麼都不會發生了。
+  // 回合進行中或響鈴中用靜音迴圈保住背景的 JS 與音訊會話
   useEffect(() => {
-    setKeepAlive(phase === 'running');
+    setKeepAlive(phase === 'running' || isRinging);
     return () => setKeepAlive(false);
-  }, [phase]);
+  }, [phase, isRinging]);
 }
