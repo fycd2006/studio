@@ -38,6 +38,7 @@ public final class CampNotificationHelper {
     public static final int ID_PREWAKE_3MIN = 4103;
     public static final int ID_PREWAKE_END = 4104;
     public static final int ID_RUNNING = 4105;
+    public static final int ID_TEST_PUSH = 4106;
 
     private static final int REQ_OPEN_URGENT = 4201;
     private static final int REQ_OPEN_REMINDER = 4202;
@@ -261,6 +262,43 @@ public final class CampNotificationHelper {
     public static void cancelOngoingNotification(Context context) {
         if (context == null) return;
         NotificationManagerCompat.from(context.getApplicationContext()).cancel(ID_RUNNING);
+    }
+
+    public static boolean showTestPushNotification(
+            Context context,
+            String title,
+            String body
+    ) {
+        if (context == null) return false;
+        Context appContext = context.getApplicationContext();
+        ensureChannels(appContext);
+
+        if (!hasNotificationPermission(appContext)) {
+            return false;
+        }
+
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        Intent openIntent = new Intent(appContext, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent openPendingIntent = PendingIntent.getActivity(appContext, REQ_OPEN_RUNNING, openIntent, piFlags);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(appContext, CHANNEL_RUNNING)
+                .setSmallIcon(R.drawable.ic_stat_timer)
+                .setContentTitle(title != null && !title.isEmpty() ? title : "背景推播測試成功！")
+                .setContentText(body != null ? body : "即使關掉 App 一段時間，手機也能準時喚醒通知與鬧鐘。")
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+                .setContentIntent(openPendingIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+
+        try {
+            NotificationManagerCompat.from(appContext).notify(ID_TEST_PUSH, builder.build());
+            return true;
+        } catch (SecurityException ignored) {
+            return false;
+        }
     }
 
     public static boolean show(

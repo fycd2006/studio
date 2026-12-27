@@ -1,7 +1,11 @@
 package tw.edu.ntut.cdcamp;
 
+import android.content.Context;
+import android.os.PowerManager;
+
 import androidx.annotation.NonNull;
 
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
@@ -14,16 +18,23 @@ import java.util.Map;
  * Receives high-priority data-only FCM messages even when the app is swiped away
  * or the phone screen is locked.
  *
- * On "start" / "extend": immediately posts the heads-up countdown notification
- * and schedules exact AlarmManager.setAlarmClock() wake-ups so time-up still
- * launches the native full-screen CampAlarmActivity with zero WebView running.
+ * Acquires a brief PARTIAL_WAKE_LOCK while processing so Doze mode cannot suspend
+ * the CPU before AlarmManager wake-ups are registered.
  */
 public class CampFcmService extends FirebaseMessagingService {
+
+    private static final String DEFAULT_TIMER_TOPIC = "camp_timer_broadcast";
+    private static final long FCM_WAKELOCK_TIMEOUT_MS = 10_000L;
 
     @Override
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
         CampAlarmEngine.saveFcmToken(this, token);
+        if (CampAlarmEngine.isTopicSubscribedPref(this)) {
+            try {
+                FirebaseMessaging.getInstance().subscribeToTopic(DEFAULT_TIMER_TOPIC);
+            } catch (RuntimeException ignored) {}
+        }
         SystemChromePlugin.emitFcmTokenRefreshed(token);
     }
 
@@ -35,6 +46,38 @@ public class CampFcmService extends FirebaseMessagingService {
 
         String action = data.get("action");
         if (action == null) return;
+
+        PowerManager.WakeLock wakeLock = null;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cdcamp:fcmWake");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire(FCM_WAKELOCK_TIMEOUT_MS);
+            }
+            handleAction(action, data);
+        } catch (RuntimeException ignored) {
+            // Best effort delivery handling
+        } finally {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                try {
+                    wakeLock.release();
+                } catch (RuntimeException ignored) {}
+            }
+        }
+    }
+
+    private void handleAction(String action, Map<String, String> data) {
+        if ("test".equals(action)) {
+            String title = data.get("title");
+            String body = data.get("body");
+            CampAlarmEngine.getInstance().wakeScreenBriefly(this, 4_000L);
+            CampNotificationHelper.showTestPushNotification(this, title, body);
+            if (CampAlarmEngine.getSoundEnabledPref(this)) {
+                CampAlarmEngine.getInstance().play(this, "reminder", 2, 0L, false, true);
+            }
+            return;
+        }
 
         if ("stop".equals(action) || "reset".equals(action)) {
             CampAlarmReceiver.cancelAllAlarms(this);

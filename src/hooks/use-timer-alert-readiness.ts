@@ -10,7 +10,8 @@ import {
   type NativeNotificationPermissionStatus,
 } from "@/lib/capacitor-bridge";
 import { OPEN_ANDROID_INSTALL_PROMPT_EVENT } from "@/lib/apk-download";
-import { useAlarmAudio } from "@/lib/alarm-audio";
+import { hasExplicitlyDisabledAlarm, useAlarmAudio } from "@/lib/alarm-audio";
+import { requestNativePushRetry, useNativePushStatus } from "@/lib/timer-push-status";
 import { useTranslation } from "@/lib/i18n-context";
 import { useToast } from "@/hooks/use-toast";
 
@@ -56,6 +57,7 @@ export function useTimerAlertReadiness(): TimerAlertReadiness {
   const { toast } = useToast();
   const { readiness, enable } = useAlarmAudio();
   const audioUnlocked = readiness === "ready";
+  const nativePush = useNativePushStatus();
 
   const [isLoaded, setIsLoaded] = useState(false);
   const [platform, setPlatform] = useState<AlertPlatformKind>("desktop-web");
@@ -221,14 +223,48 @@ export function useTimerAlertReadiness(): TimerAlertReadiness {
     };
 
     if (platform === "android-native") {
+      const nativeAudioEnabled = !hasExplicitlyDisabledAlarm();
       const notifyGranted = nativeStatus?.granted ?? false;
       const fullScreenGranted = nativeStatus?.fullScreenGranted ?? true;
       const exactGranted = nativeStatus?.exactAlarmGranted ?? true;
-      const batteryIgnored = nativeStatus?.batteryOptimizationIgnored ?? true;
-      const backgroundReady = exactGranted && batteryIgnored;
+      const batteryIgnored = nativeStatus?.batteryOptimizationIgnored ?? false;
+      const pushReady = nativePush.status === "ready";
+      const pushError = nativePush.status === "error";
 
       return [
-        audioItem,
+        {
+          id: "audio",
+          title: isEn ? "Alarm sound enabled" : "鬧鐘鈴聲已啟用",
+          description: nativeAudioEnabled
+            ? isEn
+              ? "Android alarm stream (USAGE_ALARM) is on by default, even when media is muted."
+              : "原生 App 預設走系統鬧鐘音軌（媒體靜音仍會響），無需每次手動解鎖。"
+            : isEn
+              ? "You turned off alarm sound. Tap to re-enable."
+              : "目前已手動關閉音效，點選可重新啟用鬧鐘響鈴。",
+          status: nativeAudioEnabled ? "ready" : "action-needed",
+          essential: true,
+          actionLabel: nativeAudioEnabled ? undefined : isEn ? "Enable Sound" : "重新啟用",
+          onAction: nativeAudioEnabled ? undefined : handleEnableAudio,
+        },
+        {
+          id: "native-fcm-push",
+          title: isEn ? "Background push connection" : "關 App 背景推播連線",
+          description: pushReady
+            ? isEn
+              ? "Connected to FCM. Start alerts arrive even when the app is closed."
+              : "已連線 FCM 廣播，滑掉 App 或鎖屏也能即時收到開始通知並排程鬧鐘。"
+            : pushError
+              ? nativePush.error ||
+                (isEn ? "Push connection failed. Tap retry." : "背景推播連線失敗，請點擊重試。")
+              : isEn
+                ? "Connecting to background push service…"
+                : "正在建立背景推播訂閱…",
+          status: pushReady ? "ready" : "action-needed",
+          essential: true,
+          actionLabel: pushReady ? undefined : isEn ? "Retry" : "重新連線",
+          onAction: pushReady ? undefined : () => requestNativePushRetry(),
+        },
         {
           id: "native-notify",
           title: isEn ? "System notifications" : "允許系統通知",
@@ -268,33 +304,42 @@ export function useTimerAlertReadiness(): TimerAlertReadiness {
           onAction: fullScreenGranted ? undefined : () => openNativeAlarmSettings("fullscreen"),
         },
         {
-          id: "native-exact-battery",
-          title: isEn ? "Exact alarm & background" : "精準鬧鐘與背景不休眠",
-          description: backgroundReady
+          id: "native-battery",
+          title: isEn ? "Unrestricted battery (no sleep)" : "電池不受限制（背景不休眠）",
+          description: batteryIgnored
             ? isEn
-              ? "Protected against Doze throttling and delays."
-              : "已允許精準鬧鐘並排除電池最佳化，待機也能準時響鈴。"
-            : !exactGranted
-              ? isEn
-                ? "Allow exact alarms so countdowns ring precisely on time."
-                : "請開啟「鬧鐘與提醒（精準鬧鐘）」避免倒數延遲。"
-              : isEn
-                ? "Set battery usage to Unrestricted to prevent OEM killing."
-                : "建議將電池設為「不受限制」，避免手機省電中斷響鈴。",
-          status: backgroundReady ? "ready" : "action-needed",
-          essential: !exactGranted,
-          actionLabel: backgroundReady
+              ? "App is excluded from battery optimization."
+              : "已排除電池最佳化，關 App 一段時間後仍不易被系統凍結。"
+            : isEn
+              ? "Required so Android does not freeze the app after several minutes in background."
+              : "必填！若未設為「不受限制」，關 App 約 5–15 分鐘後容易被系統凍結而收不到推播與鈴聲。",
+          status: batteryIgnored ? "ready" : "action-needed",
+          essential: true,
+          actionLabel: batteryIgnored
             ? undefined
-            : !exactGranted
-              ? isEn
-                ? "Allow Exact Alarm"
-                : "開啟精準鬧鐘"
-              : isEn
-                ? "Disable Battery Limit"
-                : "取消省電限制",
-          onAction: backgroundReady
+            : isEn
+              ? "Allow Unrestricted"
+              : "取消省電限制",
+          onAction: batteryIgnored ? undefined : () => openNativeAlarmSettings("battery"),
+        },
+        {
+          id: "native-exact",
+          title: isEn ? "Exact alarms" : "精準鬧鐘權限",
+          description: exactGranted
+            ? isEn
+              ? "Alarms fire precisely on time."
+              : "已允許精準鬧鐘排程，倒數結束準時喚醒。"
+            : isEn
+              ? "Allow exact alarms so countdowns ring precisely on time."
+              : "請開啟「鬧鐘與提醒（精準鬧鐘）」避免倒數延遲。",
+          status: exactGranted ? "ready" : "action-needed",
+          essential: true,
+          actionLabel: exactGranted
             ? undefined
-            : () => openNativeAlarmSettings(!exactGranted ? "exact" : "battery"),
+            : isEn
+              ? "Allow Exact Alarm"
+              : "開啟精準鬧鐘",
+          onAction: exactGranted ? undefined : () => openNativeAlarmSettings("exact"),
         },
       ];
     }
@@ -391,6 +436,7 @@ export function useTimerAlertReadiness(): TimerAlertReadiness {
     audioUnlocked,
     readiness,
     nativeStatus,
+    nativePush,
     webPermission,
     handleEnableAudio,
     handleRequestWebNotification,

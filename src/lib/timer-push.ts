@@ -19,6 +19,8 @@ const MAX_DURATION_SECONDS = 24 * 60 * 60;
 const MIN_ALARM_SECONDS = 1;
 const MAX_ALARM_SECONDS = 60;
 const MAX_FCM_TOKEN_LENGTH = 4096;
+const MIN_PUSH_TTL_MS = 300_000; // 5 minutes
+const MAX_PUSH_TTL_MS = 3_600_000; // 1 hour
 
 function isFiniteNonNegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -66,6 +68,28 @@ export function validateTimerPushInput(raw: unknown): TimerPushInput | null {
     targetEndTime: Math.round(targetEndTime),
     durationSeconds: Math.round(durationSeconds),
     alarmDurationSeconds: clampedAlarm,
+  };
+}
+
+/**
+ * 決定 FCM Android 推播優先級與 TTL：
+ * - 僅 `start` / `extend` 使用 `priority: "high"`（會立即顯示通知），避免 `stop` / `reset`
+ *   這類不顯示通知的靜默更新觸發 Google Play Services 自動降權。
+ * - `ttlMs` 至少 5 分鐘（最長對齊該回合時長，上限 1 小時），避免 Doze 短暫延遲時被丟棄。
+ */
+export function computeTimerPushOptions(input: TimerPushInput): {
+  priority: "high" | "normal";
+  ttlMs: number;
+} {
+  if (input.action === "start" || input.action === "extend") {
+    return {
+      priority: "high",
+      ttlMs: Math.max(MIN_PUSH_TTL_MS, Math.min(MAX_PUSH_TTL_MS, input.durationSeconds * 1000)),
+    };
+  }
+  return {
+    priority: "normal",
+    ttlMs: MIN_PUSH_TTL_MS,
   };
 }
 

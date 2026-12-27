@@ -63,6 +63,8 @@ interface SystemChromePluginInterface {
   cancelRunningTimerNotification(): Promise<void>;
   setAlarmSoundPreference(options: { enabled: boolean }): Promise<void>;
   getFcmToken(): Promise<{ token?: string | null }>;
+  subscribeTimerTopic(options: { topic: string }): Promise<{ subscribed?: boolean }>;
+  unsubscribeTimerTopic(options: { topic: string }): Promise<{ unsubscribed?: boolean }>;
   testFullScreenAlarm(options: {
     durationSeconds?: number;
     title?: string;
@@ -81,7 +83,7 @@ interface SystemChromePluginInterface {
   }): Promise<{ scheduled?: boolean; exact?: boolean }>;
   cancelTimerAlarms(): Promise<void>;
   openAlarmSettings(options?: {
-    target?: "notifications" | "exact" | "fullscreen" | "battery";
+    target?: "notifications" | "exact" | "fullscreen" | "battery" | "app-details";
   }): Promise<void>;
   addListener(
     eventName: "alarmStateChanged",
@@ -302,6 +304,28 @@ export async function getNativeFcmToken(): Promise<string | null> {
   }
 }
 
+/** Subscribes to an FCM topic directly via Android FirebaseMessaging SDK (persistent & auto-retried). */
+export async function subscribeNativeTimerTopic(topic: string): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.subscribeTimerTopic({ topic });
+    return Boolean(res?.subscribed);
+  } catch {
+    return false;
+  }
+}
+
+/** Unsubscribes from an FCM topic via Android FirebaseMessaging SDK on logout. */
+export async function unsubscribeNativeTimerTopic(topic: string): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.unsubscribeTimerTopic({ topic });
+    return Boolean(res?.unsubscribed);
+  } catch {
+    return false;
+  }
+}
+
 /** Subscribes to Android FCM token refreshes so the app can re-subscribe to the timer topic. */
 export function addNativeFcmTokenListener(listener: (token: string) => void): () => void {
   if (!isCapacitorNative()) return () => {};
@@ -382,9 +406,9 @@ export function addNativeAlarmStateListener(
   };
 }
 
-/** Opens Android app notification, exact-alarm, full-screen intent, or battery settings. */
+/** Opens Android app notification, exact-alarm, full-screen intent, battery, or app details settings. */
 export function openNativeAlarmSettings(
-  target: "notifications" | "exact" | "fullscreen" | "battery" = "notifications",
+  target: "notifications" | "exact" | "fullscreen" | "battery" | "app-details" = "notifications",
 ): void {
   if (!isCapacitorNative()) return;
   void SystemChrome.openAlarmSettings({ target }).catch(() => {});
