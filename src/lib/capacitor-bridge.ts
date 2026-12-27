@@ -36,6 +36,7 @@ interface SystemChromePluginInterface {
     pattern: "reminder" | "timeup";
     durationSeconds?: number;
     roundKey?: number;
+    trackIndex?: number;
   }): Promise<{
     played?: boolean;
     alreadyFired?: boolean;
@@ -45,6 +46,15 @@ interface SystemChromePluginInterface {
   stopAlarm(): Promise<void>;
   getNotificationPermissionStatus(): Promise<Partial<NativeNotificationPermissionStatus>>;
   requestNotificationPermission(): Promise<Partial<NativeNotificationPermissionStatus>>;
+  setCustomReminderSound(options: {
+    audioBase64: string | null;
+    versionKey?: string;
+  }): Promise<{ saved?: boolean; cleared?: boolean }>;
+  setCustomTimeupSounds(options: {
+    tracks: string[];
+    versionKey?: string;
+  }): Promise<{ saved?: boolean; cleared?: boolean; count?: number }>;
+  requestMicrophonePermission(): Promise<{ granted?: boolean }>;
   showNotification(options: {
     title: string;
     body: string;
@@ -67,6 +77,7 @@ interface SystemChromePluginInterface {
   unsubscribeTimerTopic(options: { topic: string }): Promise<{ unsubscribed?: boolean }>;
   testFullScreenAlarm(options: {
     durationSeconds?: number;
+    trackIndex?: number;
     title?: string;
     body?: string;
   }): Promise<{ started?: boolean }>;
@@ -75,6 +86,7 @@ interface SystemChromePluginInterface {
     reminderAtMs?: number;
     timeupAtMs?: number;
     alarmDurationSeconds: number;
+    trackIndex?: number;
     playSound: boolean;
     reminderTitle: string;
     reminderBody: string;
@@ -153,10 +165,11 @@ export async function playNativeAlarm(
   pattern: "reminder" | "timeup",
   durationSeconds?: number,
   roundKey?: number,
+  trackIndex?: number,
 ): Promise<NativeAlarmPlayResult> {
   if (!isCapacitorNative()) return { status: "unavailable" };
   try {
-    const res = await SystemChrome.playAlarm({ pattern, durationSeconds, roundKey });
+    const res = await SystemChrome.playAlarm({ pattern, durationSeconds, roundKey, trackIndex });
     if (res?.alreadyFired) {
       return {
         status: "already-fired",
@@ -233,6 +246,7 @@ export async function scheduleNativeTimerAlarms(options: {
   reminderAtMs: number | null;
   timeupAtMs: number | null;
   alarmDurationSeconds: number;
+  trackIndex?: number;
   playSound: boolean;
   reminderTitle: string;
   reminderBody: string;
@@ -246,6 +260,7 @@ export async function scheduleNativeTimerAlarms(options: {
       reminderAtMs: options.reminderAtMs ?? 0,
       timeupAtMs: options.timeupAtMs ?? 0,
       alarmDurationSeconds: options.alarmDurationSeconds,
+      trackIndex: options.trackIndex ?? 0,
       playSound: options.playSound,
       reminderTitle: options.reminderTitle,
       reminderBody: options.reminderBody,
@@ -412,6 +427,46 @@ export function openNativeAlarmSettings(
 ): void {
   if (!isCapacitorNative()) return;
   void SystemChrome.openAlarmSettings({ target }).catch(() => {});
+}
+
+/** Saves or clears the synced custom 3-minute reminder WAV on native Android storage. */
+export async function setNativeCustomReminderSound(options: {
+  audioBase64: string | null;
+  versionKey?: string;
+}): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.setCustomReminderSound(options);
+    return Boolean(res?.saved || res?.cleared);
+  } catch {
+    return false;
+  }
+}
+
+/** Saves or clears the synced custom time-up rotation WAV playlist on native Android storage. */
+export async function setNativeCustomTimeupSounds(options: {
+  tracks: string[];
+  versionKey?: string;
+}): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.setCustomTimeupSounds(options);
+    return Boolean(res?.saved || res?.cleared);
+  } catch {
+    return false;
+  }
+}
+
+/** Requests Android RECORD_AUDIO runtime permission before starting MediaRecorder. */
+export async function requestNativeMicrophonePermission(): Promise<boolean> {
+  if (!isCapacitorNative()) return true;
+  try {
+    const res = await SystemChrome.requestMicrophonePermission();
+    return Boolean(res?.granted);
+  } catch {
+    // Older APK shell without method: fall through to browser getUserMedia prompt
+    return true;
+  }
 }
 
 /** Fires native Android tactile impact via @capacitor/haptics when inside the app shell. */

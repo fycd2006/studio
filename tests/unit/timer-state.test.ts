@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { deriveSnapshot, dueMilestones } from "../../src/lib/timer-state";
+import {
+  deriveSnapshot,
+  dueMilestones,
+  nextTimeupTrackIndex,
+  normalizeTimeupTrackIndex,
+} from "../../src/lib/timer-state";
 import type { UserSettings } from "../../src/types/plan";
 
 const TARGET = 1_800_000_000_000;
@@ -47,5 +52,29 @@ describe("響鈴時機", () => {
 
   it("新的一輪剛開始時，上一輪殘留的 0 秒不會誤觸響鈴", () => {
     assert.deepEqual(due({ remaining: 0, now: TARGET - 30_000 }), []);
+  });
+});
+
+describe("時間到動態輪播索引", () => {
+  it("normalizeTimeupTrackIndex 會依歌單長度安全回繞", () => {
+    assert.equal(normalizeTimeupTrackIndex(undefined, 4), 0);
+    assert.equal(normalizeTimeupTrackIndex(null, 4), 0);
+    assert.equal(normalizeTimeupTrackIndex(0, 4), 0);
+    assert.equal(normalizeTimeupTrackIndex(3, 4), 3);
+    assert.equal(normalizeTimeupTrackIndex(4, 4), 0);
+    assert.equal(normalizeTimeupTrackIndex(-1, 4), 3);
+    assert.equal(normalizeTimeupTrackIndex(5, 2), 1);
+    assert.equal(normalizeTimeupTrackIndex(3, 0), 0);
+  });
+
+  it("nextTimeupTrackIndex 依歌單長度循環切換", () => {
+    assert.equal(nextTimeupTrackIndex(undefined, 4), 0);
+    assert.equal(nextTimeupTrackIndex(0, 4), 1);
+    assert.equal(nextTimeupTrackIndex(1, 4), 2);
+    assert.equal(nextTimeupTrackIndex(2, 4), 3);
+    assert.equal(nextTimeupTrackIndex(3, 4), 0);
+    assert.equal(nextTimeupTrackIndex(0, 2), 1);
+    assert.equal(nextTimeupTrackIndex(1, 2), 0);
+    assert.equal(nextTimeupTrackIndex(0, 0), 0);
   });
 });

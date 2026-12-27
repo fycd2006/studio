@@ -486,4 +486,247 @@ describe('行政中心 — 同步計時器', () => {
     cy.getByTestId('timer-fullscreen-stop').should('be.visible').click();
     cy.getByTestId('timer-fullscreen-alarm').should('not.be.visible');
   });
+
+  it('F1 · admin 可上傳並自動調音剩 3 分鐘自訂音效、全體同步持久化，crew 看不到管理入口', () => {
+    const createWavBuffer = (hz = 425, sampleRate = 16000, durationSec = 1) => {
+      const sampleCount = Math.round(sampleRate * durationSec);
+      const byteLen = 44 + sampleCount * 2;
+      const ab = new ArrayBuffer(byteLen);
+      const view = new DataView(ab);
+      const writeStr = (offset: number, s: string) => {
+        for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + sampleCount * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, sampleCount * 2, true);
+      for (let i = 0; i < sampleCount; i++) {
+        const sample = 0.5 * Math.sin((2 * Math.PI * hz * i) / sampleRate);
+        view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+      }
+      return Cypress.Buffer.from(new Uint8Array(ab));
+    };
+
+    cy.loginAs('admin');
+    cy.visitApp('/admin?tab=timer', { campId: scenario.campId });
+    cy.getByTestId('admin-lock-toggle').click();
+
+    cy.getByTestId('timer-reminder-sound-group').should('be.visible');
+    cy.getByTestId('timer-reminder-sound-manage').should('be.visible').click();
+
+    cy.getByTestId('reminder-upload-input').selectFile(
+      {
+        contents: createWavBuffer(425, 16000, 1),
+        fileName: 'three-min.wav',
+        mimeType: 'audio/wav',
+      },
+      { force: true },
+    );
+
+    cy.getByTestId('reminder-autotune-group').should('be.visible').contains('button', '自然修音').click();
+    cy.getByTestId('reminder-sound-name-input').clear().type('三分鐘集合廣播');
+    cy.getByTestId('reminder-sound-save').click();
+
+    cy.dbDocsUntil<{
+      id: string;
+      name: string;
+      slot: string;
+      mimeType: string;
+      audioBase64: string;
+    }>(
+      'timerSounds',
+      (docs) =>
+        docs.length === 1 &&
+        docs[0].name === '三分鐘集合廣播' &&
+        docs[0].slot === 'reminder' &&
+        docs[0].mimeType === 'audio/wav' &&
+        docs[0].audioBase64.length > 100,
+      { reason: '應成功寫入 timerSounds 集合' },
+    );
+
+    cy.dbDocsUntil<TimerDoc & { reminderSoundId?: string | null; reminderSoundName?: string | null }>(
+      'userSettings',
+      (docs) => {
+        const g = docs.find((d) => d.id === 'global');
+        return !!g && g.reminderSoundName === '三分鐘集合廣播' && !!g.reminderSoundId;
+      },
+      { reason: 'userSettings/global 應同步更新 reminderSoundName' },
+    );
+
+    cy.reload();
+    cy.getByTestId('admin-lock-toggle').click();
+    cy.getByTestId('timer-reminder-sound-group').should('contain.text', '三分鐘集合廣播');
+
+    cy.getByTestId('timer-reminder-sound-manage').click();
+    cy.getByTestId('reminder-sound-item-default').contains('button', '套用').click();
+    cy.dbDocsUntil<TimerDoc & { reminderSoundId?: string | null }>(
+      'userSettings',
+      (docs) => docs.find((d) => d.id === 'global')?.reminderSoundId === null,
+      { reason: '切回預設提示音後 reminderSoundId 應為 null' },
+    );
+
+    cy.get('[data-testid^="reminder-sound-delete-"]').should('have.length', 1).click();
+    cy.dbDocsUntil('timerSounds', (docs) => docs.length === 0, {
+      reason: '刪除後 timerSounds 應為空',
+    });
+
+    cy.loginAs('crew');
+    cy.visitApp('/admin?tab=timer', { campId: scenario.campId });
+    cy.getByTestId('timer-remaining').should('be.visible');
+    cy.getByTestId('timer-reminder-sound-manage').should('not.exist');
+  });
+
+  it('F2 · admin 可建立時間到輪播歌單，每開新回合換下一首（0→1→0），暫停續跑不跳首', () => {
+    const createWavBuffer = (hz = 440, sampleRate = 16000, durationSec = 1) => {
+      const sampleCount = Math.round(sampleRate * durationSec);
+      const ab = new ArrayBuffer(44 + sampleCount * 2);
+      const view = new DataView(ab);
+      const writeStr = (offset: number, s: string) => {
+        for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + sampleCount * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, sampleCount * 2, true);
+      for (let i = 0; i < sampleCount; i++) {
+        view.setInt16(44 + i * 2, Math.round(0.4 * Math.sin((2 * Math.PI * hz * i) / sampleRate) * 32767), true);
+      }
+      return Cypress.Buffer.from(new Uint8Array(ab));
+    };
+
+    seedTimer({
+      duration: 300,
+      timeLeft: 0,
+      isRunning: false,
+      targetEndTime: Date.now() - 60_000,
+    });
+
+    cy.loginAs('admin');
+    cy.visitApp('/admin?tab=timer', { campId: scenario.campId });
+    cy.getByTestId('admin-lock-toggle').click();
+
+    // 開啟時間到輪播歌單，上傳 2 首自訂音檔（存 Firestore，不進公開 Git）
+    cy.getByTestId('timer-timeup-sound-manage').should('be.visible').click();
+    cy.getByTestId('reminder-upload-input').selectFile(
+      { contents: createWavBuffer(440), fileName: 'track-a.wav', mimeType: 'audio/wav' },
+      { force: true },
+    );
+    cy.getByTestId('reminder-sound-name-input').should('have.value', 'track-a');
+    cy.getByTestId('reminder-sound-name-input').clear();
+    cy.getByTestId('reminder-sound-name-input').type('輪播曲 A');
+    cy.getByTestId('reminder-sound-save').click();
+    cy.dbDocsUntil<{ slot: string; name: string }>(
+      'timerSounds',
+      (docs) => docs.filter((d) => d.slot === 'timeup').length === 1,
+      { reason: '應新增第 1 首時間到輪播曲' },
+    );
+
+    cy.getByTestId('reminder-upload-input').selectFile(
+      { contents: createWavBuffer(523), fileName: 'track-b.wav', mimeType: 'audio/wav' },
+      { force: true },
+    );
+    cy.getByTestId('reminder-sound-name-input').should('have.value', 'track-b');
+    cy.getByTestId('reminder-sound-name-input').clear();
+    cy.getByTestId('reminder-sound-name-input').type('輪播曲 B');
+    cy.getByTestId('reminder-sound-save').click();
+    cy.dbDocsUntil<TimerDoc & { timeupSoundIds?: string[] }>(
+      'userSettings',
+      (docs) => (docs.find((d) => d.id === 'global')?.timeupSoundIds?.length ?? 0) === 2,
+      { reason: 'timeupSoundIds 應包含 2 首歌曲' },
+    );
+    cy.get('body').type('{esc}');
+
+    // 第 1 輪：index 0
+    cy.getByTestId('timer-start').click();
+    cy.dbDocsUntil<TimerDoc & { timeupTrackIndex?: number }>(
+      'userSettings',
+      (docs) => {
+        const g = docs.find((d) => d.id === 'global');
+        return !!g && g.isRunning === true && g.timeupTrackIndex === 0;
+      },
+      { reason: '第一輪應使用第 1 首（index 0）' },
+    );
+    cy.getByTestId('timer-alarm-duration-group').should('contain.text', '本輪第 1 首');
+
+    // 暫停後續跑（含未滿 1 秒立刻暫停）：維持 index 0
+    cy.getByTestId('timer-start').click();
+    cy.dbDocsUntil<TimerDoc>(
+      'userSettings',
+      (docs) => docs.find((d) => d.id === 'global')?.isRunning === false,
+      { reason: '先暫停' },
+    );
+    cy.getByTestId('timer-start').click();
+    cy.dbDocsUntil<TimerDoc & { timeupTrackIndex?: number }>(
+      'userSettings',
+      (docs) => {
+        const g = docs.find((d) => d.id === 'global');
+        return !!g && g.isRunning === true && g.timeupTrackIndex === 0;
+      },
+      { reason: '暫停續跑不應切換輪播歌曲' },
+    );
+
+    // 重設後開第 2 輪：輪播至 index 1
+    cy.getByTestId('timer-reset').click();
+    cy.getByTestId('timer-reset-confirm').click();
+    cy.dbDocsUntil<TimerDoc>(
+      'userSettings',
+      (docs) => docs.find((d) => d.id === 'global')?.isRunning === false,
+      { reason: '重設完成' },
+    );
+    cy.getByTestId('timer-start').click();
+    cy.dbDocsUntil<TimerDoc & { timeupTrackIndex?: number }>(
+      'userSettings',
+      (docs) => {
+        const g = docs.find((d) => d.id === 'global');
+        return !!g && g.isRunning === true && g.timeupTrackIndex === 1;
+      },
+      { reason: '第二輪應自動切換至第 2 首（index 1）' },
+    );
+    cy.getByTestId('timer-alarm-duration-group').should('contain.text', '本輪第 2 首');
+
+    // 重設後開第 3 輪：循環回 index 0
+    cy.getByTestId('timer-reset').click();
+    cy.getByTestId('timer-reset-confirm').click();
+    cy.dbDocsUntil<TimerDoc>(
+      'userSettings',
+      (docs) => docs.find((d) => d.id === 'global')?.isRunning === false,
+      { reason: '再次重設完成' },
+    );
+    cy.getByTestId('timer-start').click();
+    cy.dbDocsUntil<TimerDoc & { timeupTrackIndex?: number }>(
+      'userSettings',
+      (docs) => {
+        const g = docs.find((d) => d.id === 'global');
+        return !!g && g.isRunning === true && g.timeupTrackIndex === 0;
+      },
+      { reason: '第三輪應回繞至第 1 首（index 0）' },
+    );
+
+    // 還原預設警報聲
+    cy.getByTestId('timer-timeup-sound-manage').click();
+    cy.getByTestId('timeup-sound-item-default').contains('button', '還原預設').click();
+    cy.dbDocsUntil<TimerDoc & { timeupSoundIds?: string[] }>(
+      'userSettings',
+      (docs) => (docs.find((d) => d.id === 'global')?.timeupSoundIds?.length ?? -1) === 0,
+      { reason: '還原預設後 timeupSoundIds 應為空陣列' },
+    );
+  });
 });

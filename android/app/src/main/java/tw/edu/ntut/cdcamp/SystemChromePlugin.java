@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -20,9 +21,11 @@ import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -30,9 +33,13 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import android.util.Base64;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONException;
 
 /**
  * Synchronizes both Android status bar (including display cutout / punch-hole area)
@@ -46,6 +53,10 @@ import java.lang.ref.WeakReference;
                 @Permission(
                         alias = "notifications",
                         strings = { Manifest.permission.POST_NOTIFICATIONS }
+                ),
+                @Permission(
+                        alias = "microphone",
+                        strings = { Manifest.permission.RECORD_AUDIO }
                 )
         }
 )
@@ -177,6 +188,7 @@ public class SystemChromePlugin extends Plugin {
     public void playAlarm(PluginCall call) {
         String pattern = call.getString("pattern", "timeup");
         int rawDuration = call.getInt("durationSeconds", DEFAULT_ALARM_DURATION_SECONDS);
+        int trackIndex = CampAlarmEngine.normalizeTrackIndex(call.getInt("trackIndex", 0));
         long roundKey = getLongArg(call, "roundKey", 0L);
 
         Context context = getContext();
@@ -210,6 +222,7 @@ public class SystemChromePlugin extends Plugin {
                     roundKey,
                     pattern,
                     rawDuration,
+                    trackIndex,
                     true,
                     false,
                     !isReminder,
@@ -217,7 +230,7 @@ public class SystemChromePlugin extends Plugin {
                     body
             );
         } catch (RuntimeException ignored) {
-            played = engine.play(context, pattern, rawDuration, roundKey, false, !isReminder);
+            played = engine.play(context, pattern, rawDuration, roundKey, trackIndex, false, !isReminder, null);
         }
 
         JSObject res = new JSObject();
@@ -234,6 +247,133 @@ public class SystemChromePlugin extends Plugin {
     @PluginMethod
     public void getNotificationPermissionStatus(PluginCall call) {
         call.resolve(buildPermissionStatus(getContext()));
+    }
+
+    @PluginMethod
+    public void setCustomReminderSound(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            JSObject res = new JSObject();
+            res.put("saved", false);
+            call.resolve(res);
+            return;
+        }
+        String audioBase64 = call.getString("audioBase64");
+        String versionKey = call.getString("versionKey", "");
+        if (audioBase64 == null || audioBase64.trim().isEmpty()) {
+            CampAlarmEngine.clearCustomReminderWav(context);
+            JSObject res = new JSObject();
+            res.put("saved", false);
+            res.put("cleared", true);
+            call.resolve(res);
+            return;
+        }
+
+        final Context appContext = context.getApplicationContext();
+        final String encoded = audioBase64.trim();
+        new Thread(() -> {
+            boolean saved = false;
+            try {
+                byte[] wavBytes = Base64.decode(encoded, Base64.DEFAULT);
+                saved = CampAlarmEngine.saveCustomReminderWav(appContext, versionKey, wavBytes);
+            } catch (IllegalArgumentException ignored) {
+                saved = false;
+            }
+            JSObject res = new JSObject();
+            res.put("saved", saved);
+            call.resolve(res);
+        }, "cdcamp-save-reminder-wav").start();
+    }
+
+    @PluginMethod
+    public void setCustomTimeupSounds(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            JSObject res = new JSObject();
+            res.put("saved", false);
+            res.put("count", 0);
+            call.resolve(res);
+            return;
+        }
+        JSArray tracks = call.getArray("tracks");
+        String versionKey = call.getString("versionKey", "");
+        if (tracks == null || tracks.length() == 0) {
+            CampAlarmEngine.clearCustomTimeupWavs(context);
+            JSObject res = new JSObject();
+            res.put("saved", false);
+            res.put("cleared", true);
+            res.put("count", 0);
+            call.resolve(res);
+            return;
+        }
+
+        final Context appContext = context.getApplicationContext();
+        final List<String> encodedList = new ArrayList<>();
+        for (int i = 0; i < tracks.length(); i++) {
+            try {
+                String b64 = tracks.getString(i);
+                if (b64 != null && !b64.trim().isEmpty()) {
+                    encodedList.add(b64.trim());
+                }
+            } catch (JSONException ignored) {
+                // Skip invalid entries
+            }
+        }
+        if (encodedList.isEmpty()) {
+            CampAlarmEngine.clearCustomTimeupWavs(appContext);
+            JSObject res = new JSObject();
+            res.put("saved", false);
+            res.put("cleared", true);
+            res.put("count", 0);
+            call.resolve(res);
+            return;
+        }
+
+        new Thread(() -> {
+            List<byte[]> decoded = new ArrayList<>();
+            for (String b64 : encodedList) {
+                try {
+                    decoded.add(Base64.decode(b64, Base64.DEFAULT));
+                } catch (IllegalArgumentException ignored) {
+                    // Skip invalid base64
+                }
+            }
+            boolean saved = CampAlarmEngine.saveCustomTimeupWavs(appContext, versionKey, decoded);
+            JSObject res = new JSObject();
+            res.put("saved", saved);
+            res.put("count", decoded.size());
+            call.resolve(res);
+        }, "cdcamp-save-timeup-wavs").start();
+    }
+
+    @PluginMethod
+    public void requestMicrophonePermission(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            JSObject res = new JSObject();
+            res.put("granted", false);
+            call.resolve(res);
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            JSObject res = new JSObject();
+            res.put("granted", true);
+            call.resolve(res);
+            return;
+        }
+        requestPermissionForAlias("microphone", call, "microphonePermissionCallback");
+    }
+
+    @PermissionCallback
+    private void microphonePermissionCallback(PluginCall call) {
+        Context context = getContext();
+        boolean granted = context != null
+                && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        JSObject res = new JSObject();
+        res.put("granted", granted);
+        call.resolve(res);
     }
 
     @PluginMethod
@@ -421,6 +561,7 @@ public class SystemChromePlugin extends Plugin {
         }
 
         int durationSeconds = CampAlarmEngine.clampDurationSeconds(call.getInt("durationSeconds", 5));
+        int trackIndex = CampAlarmEngine.normalizeTrackIndex(call.getInt("trackIndex", 0));
         String title = call.getString("title", "全螢幕鬧鐘測試");
         String body = call.getString("body", "確認鈴聲完整響完並點選「關閉鬧鐘」");
 
@@ -431,6 +572,7 @@ public class SystemChromePlugin extends Plugin {
                     0L,
                     "timeup",
                     durationSeconds,
+                    trackIndex,
                     true,
                     true,
                     true,
@@ -443,7 +585,7 @@ public class SystemChromePlugin extends Plugin {
             activityIntent.putExtra(CampAlarmActivity.EXTRA_BODY, body);
             context.startActivity(activityIntent);
         } catch (RuntimeException ignored) {
-            started = CampAlarmEngine.getInstance().play(context, "timeup", durationSeconds, 0L, true, true);
+            started = CampAlarmEngine.getInstance().play(context, "timeup", durationSeconds, 0L, trackIndex, true, true, null);
         }
 
         JSObject res = new JSObject();
@@ -466,6 +608,7 @@ public class SystemChromePlugin extends Plugin {
         long reminderAtMs = getLongArg(call, "reminderAtMs", 0L);
         long timeupAtMs = getLongArg(call, "timeupAtMs", 0L);
         int alarmDurationSeconds = call.getInt("alarmDurationSeconds", DEFAULT_ALARM_DURATION_SECONDS);
+        int trackIndex = CampAlarmEngine.normalizeTrackIndex(call.getInt("trackIndex", 0));
         boolean playSound = Boolean.TRUE.equals(call.getBoolean("playSound", false));
         String reminderTitle = call.getString("reminderTitle", "剩餘 3 分鐘");
         String reminderBody = call.getString("reminderBody", "");
@@ -501,6 +644,7 @@ public class SystemChromePlugin extends Plugin {
                     roundKey,
                     "timeup",
                     alarmDurationSeconds,
+                    trackIndex,
                     playSound,
                     timeupTitle,
                     timeupBody

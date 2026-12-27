@@ -155,3 +155,151 @@ export function stitchAlarmWav(
 
   return output;
 }
+
+/**
+ * 將任意長度的 16-bit PCM WAV 從頭播放並平滑循環／裁切至指定秒數（末尾淡出）。
+ */
+export function loopAlarmWavToDuration(
+  sourceWav: ArrayBuffer,
+  durationSeconds: number,
+  fadeOutMs = 250,
+): Uint8Array {
+  const pcm = parseWavPcm(sourceWav);
+  const clampedSeconds = Math.max(1, Math.min(60, durationSeconds));
+  const sourceFrames = Math.max(1, Math.floor(pcm.samples.length / pcm.numChannels));
+  const targetFrames = Math.max(1, Math.round(clampedSeconds * pcm.sampleRate));
+  const targetSamples = targetFrames * pcm.numChannels;
+  const outputSamples = new Int16Array(targetSamples);
+
+  const crossfadeFrames = Math.min(
+    Math.floor(sourceFrames / 4),
+    Math.round(pcm.sampleRate * 0.02),
+  );
+
+  for (let f = 0; f < targetFrames; f++) {
+    const srcFrame = f % sourceFrames;
+    const isLoopWrap = f >= sourceFrames && crossfadeFrames > 0 && srcFrame < crossfadeFrames;
+    const wrapGain = isLoopWrap ? srcFrame / crossfadeFrames : 1;
+    for (let ch = 0; ch < pcm.numChannels; ch++) {
+      const sample = pcm.samples[srcFrame * pcm.numChannels + ch];
+      if (isLoopWrap) {
+        const tailFrame = sourceFrames - crossfadeFrames + srcFrame;
+        const tailSample = pcm.samples[tailFrame * pcm.numChannels + ch];
+        outputSamples[f * pcm.numChannels + ch] = Math.round(
+          tailSample * (1 - wrapGain) + sample * wrapGain,
+        );
+      } else {
+        outputSamples[f * pcm.numChannels + ch] = sample;
+      }
+    }
+  }
+
+  const fadeFrames = Math.min(
+    Math.floor(targetFrames / 3),
+    Math.round((Math.max(0, fadeOutMs) / 1000) * pcm.sampleRate),
+  );
+  for (let i = 0; i < fadeFrames; i++) {
+    const frameIdx = targetFrames - 1 - i;
+    const gain = fadeFrames > 1 ? i / (fadeFrames - 1) : 0;
+    for (let ch = 0; ch < pcm.numChannels; ch++) {
+      const idx = frameIdx * pcm.numChannels + ch;
+      outputSamples[idx] = Math.round(outputSamples[idx] * gain);
+    }
+  }
+
+  const dataByteLength = targetSamples * 2;
+  const output = new Uint8Array(44 + dataByteLength);
+  const view = new DataView(output.buffer);
+
+  writeAscii(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeAscii(view, 8, "WAVE");
+
+  writeAscii(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, pcm.numChannels, true);
+  view.setUint32(24, pcm.sampleRate, true);
+  const blockAlign = pcm.numChannels * 2;
+  view.setUint32(28, pcm.sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+
+  writeAscii(view, 36, "data");
+  view.setUint32(40, dataByteLength, true);
+
+  for (let i = 0; i < targetSamples; i++) {
+    view.setInt16(44 + i * 2, outputSamples[i], true);
+  }
+
+  return output;
+}
+
+/**
+ * 將單聲道 Float32 PCM（[-1, 1]）編碼為標準 44-byte header 的 16-bit PCM WAV。
+ */
+export function encodeMonoWavPcm16(samples: Float32Array, sampleRate: number): Uint8Array {
+  const safeRate = Math.max(8000, Math.round(sampleRate));
+  const dataByteLength = samples.length * 2;
+  const output = new Uint8Array(44 + dataByteLength);
+  const view = new DataView(output.buffer);
+
+  writeAscii(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeAscii(view, 8, "WAVE");
+
+  writeAscii(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, safeRate, true);
+  view.setUint32(28, safeRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+
+  writeAscii(view, 36, "data");
+  view.setUint32(40, dataByteLength, true);
+
+  for (let i = 0; i < samples.length; i++) {
+    const s = Number.isFinite(samples[i]) ? Math.max(-1, Math.min(1, samples[i])) : 0;
+    const pcm = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+    view.setInt16(44 + i * 2, pcm, true);
+  }
+
+  return output;
+}
+
+/**
+ * 將 Uint8Array 轉為 Base64 字串（瀏覽器分塊避免 call stack 溢位，Node 直接走 Buffer）。
+ */
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+  }
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    parts.push(String.fromCharCode(...slice));
+  }
+  return btoa(parts.join(""));
+}
+
+/**
+ * 將 Base64 字串解碼為 Uint8Array（相容瀏覽器與 Node）。
+ */
+export function base64ToUint8Array(base64: string): Uint8Array {
+  const cleaned = base64.replace(/\s+/g, "");
+  if (typeof Buffer !== "undefined") {
+    const buf = Buffer.from(cleaned, "base64");
+    const out = new Uint8Array(buf.length);
+    out.set(buf);
+    return out;
+  }
+  const binary = atob(cleaned);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}

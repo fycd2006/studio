@@ -16,6 +16,9 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -48,6 +51,14 @@ public final class CampAlarmEngine {
     private static final String KEY_LAST_RUNNING_ROUND = "last_running_round_key";
     private static final String KEY_FCM_TOKEN = "fcm_token";
     private static final String KEY_TOPIC_SUBSCRIBED = "fcm_topic_subscribed";
+    private static final String KEY_CUSTOM_REMINDER_VERSION = "custom_reminder_version";
+    private static final String CUSTOM_REMINDER_FILE = "custom_reminder.wav";
+    private static final int MAX_CUSTOM_REMINDER_BYTES = 350_000;
+    private static final String KEY_CUSTOM_TIMEUP_COUNT = "custom_timeup_count";
+    private static final String KEY_CUSTOM_TIMEUP_VERSION = "custom_timeup_version";
+    private static final String CUSTOM_TIMEUP_PREFIX = "custom_timeup_";
+    private static final int MAX_CUSTOM_TIMEUP_TRACKS = 8;
+    private static final int LOOP_FADE_OUT_MS = 250;
 
     private static final int[] REMINDER_OFFSETS_MS = new int[]{0, 300, 1000, 1300};
     private static final int[] TIMEUP_GROUP_OFFSETS_MS = new int[]{0, 165, 330, 495};
@@ -101,6 +112,15 @@ public final class CampAlarmEngine {
     public static int clampDurationSeconds(int rawSeconds) {
         if (rawSeconds <= 0) return DEFAULT_ALARM_DURATION_SECONDS;
         return Math.max(1, Math.min(60, rawSeconds));
+    }
+
+    public static int normalizeTrackIndex(int rawTrackIndex) {
+        return Math.max(0, Math.min(99, rawTrackIndex));
+    }
+
+    public static int normalizeTrackIndex(int rawTrackIndex, int count) {
+        if (count <= 0) return 0;
+        return ((rawTrackIndex % count) + count) % count;
     }
 
     public static int[] buildScheduleOffsets(boolean isReminder, int durationSeconds) {
@@ -197,6 +217,140 @@ public final class CampAlarmEngine {
         prefs.edit().putBoolean(KEY_TOPIC_SUBSCRIBED, subscribed).apply();
     }
 
+    public static synchronized boolean saveCustomReminderWav(Context context, String versionKey, byte[] wavBytes) {
+        if (context == null || wavBytes == null || wavBytes.length < 44 || wavBytes.length > MAX_CUSTOM_REMINDER_BYTES) {
+            return false;
+        }
+        try {
+            parseWavPcm(wavBytes);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+
+        Context appContext = context.getApplicationContext();
+        File target = new File(appContext.getFilesDir(), CUSTOM_REMINDER_FILE);
+        File tmp = new File(appContext.getFilesDir(), CUSTOM_REMINDER_FILE + ".tmp");
+        try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
+            fos.write(wavBytes);
+            fos.getFD().sync();
+        } catch (IOException e) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return false;
+        }
+
+        if (!tmp.renameTo(target)) {
+            try (FileOutputStream fos = new FileOutputStream(target, false)) {
+                fos.write(wavBytes);
+                fos.getFD().sync();
+            } catch (IOException e) {
+                return false;
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+        }
+
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_CUSTOM_REMINDER_VERSION, versionKey != null ? versionKey : "").apply();
+        return true;
+    }
+
+    public static synchronized void clearCustomReminderWav(Context context) {
+        if (context == null) return;
+        Context appContext = context.getApplicationContext();
+        File target = new File(appContext.getFilesDir(), CUSTOM_REMINDER_FILE);
+        if (target.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+        }
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().remove(KEY_CUSTOM_REMINDER_VERSION).apply();
+    }
+
+    public static synchronized boolean saveCustomTimeupWavs(
+            Context context,
+            String versionKey,
+            List<byte[]> tracks
+    ) {
+        if (context == null || tracks == null || tracks.isEmpty()) {
+            clearCustomTimeupWavs(context);
+            return false;
+        }
+        Context appContext = context.getApplicationContext();
+        File dir = appContext.getFilesDir();
+        int savedCount = 0;
+        int limit = Math.min(MAX_CUSTOM_TIMEUP_TRACKS, tracks.size());
+        for (int i = 0; i < limit; i++) {
+            byte[] wavBytes = tracks.get(i);
+            if (wavBytes == null || wavBytes.length < 44 || wavBytes.length > MAX_CUSTOM_REMINDER_BYTES) {
+                continue;
+            }
+            try {
+                parseWavPcm(wavBytes);
+            } catch (IOException | RuntimeException e) {
+                continue;
+            }
+            File target = new File(dir, CUSTOM_TIMEUP_PREFIX + savedCount + ".wav");
+            File tmp = new File(dir, CUSTOM_TIMEUP_PREFIX + savedCount + ".wav.tmp");
+            boolean wrote = false;
+            try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
+                fos.write(wavBytes);
+                fos.getFD().sync();
+                wrote = true;
+            } catch (IOException ignored) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+            if (!wrote) continue;
+            if (!tmp.renameTo(target)) {
+                try (FileOutputStream fos = new FileOutputStream(target, false)) {
+                    fos.write(wavBytes);
+                    fos.getFD().sync();
+                } catch (IOException ignored) {
+                    continue;
+                } finally {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+            }
+            savedCount++;
+        }
+
+        for (int j = savedCount; j < MAX_CUSTOM_TIMEUP_TRACKS; j++) {
+            File stale = new File(dir, CUSTOM_TIMEUP_PREFIX + j + ".wav");
+            if (stale.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                stale.delete();
+            }
+        }
+
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit()
+                .putInt(KEY_CUSTOM_TIMEUP_COUNT, savedCount)
+                .putString(KEY_CUSTOM_TIMEUP_VERSION, versionKey != null ? versionKey : "")
+                .apply();
+        return savedCount > 0;
+    }
+
+    public static synchronized void clearCustomTimeupWavs(Context context) {
+        if (context == null) return;
+        Context appContext = context.getApplicationContext();
+        File dir = appContext.getFilesDir();
+        for (int i = 0; i < MAX_CUSTOM_TIMEUP_TRACKS; i++) {
+            File f = new File(dir, CUSTOM_TIMEUP_PREFIX + i + ".wav");
+            if (f.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        }
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit()
+                .putInt(KEY_CUSTOM_TIMEUP_COUNT, 0)
+                .remove(KEY_CUSTOM_TIMEUP_VERSION)
+                .apply();
+    }
+
     private void markPattern(Context context, long roundKey, String setKey, String pattern) {
         SharedPreferences prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         long storedRound = prefs.getLong(KEY_ROUND_KEY, -1L);
@@ -231,7 +385,7 @@ public final class CampAlarmEngine {
             boolean wakeScreen,
             boolean vibrate
     ) {
-        return play(context, pattern, rawDurationSeconds, roundKey, wakeScreen, vibrate, null);
+        return play(context, pattern, rawDurationSeconds, roundKey, 0, wakeScreen, vibrate, null);
     }
 
     public boolean play(
@@ -243,12 +397,24 @@ public final class CampAlarmEngine {
             boolean vibrate,
             Runnable onFinished
     ) {
+        return play(context, pattern, rawDurationSeconds, roundKey, 0, wakeScreen, vibrate, onFinished);
+    }
+
+    public boolean play(
+            Context context,
+            String pattern,
+            int rawDurationSeconds,
+            long roundKey,
+            int trackIndex,
+            boolean wakeScreen,
+            boolean vibrate,
+            Runnable onFinished
+    ) {
         if (context == null) return false;
         final Context appContext = context.getApplicationContext();
         final boolean isReminder = "reminder".equals(pattern);
         final String normalizedPattern = isReminder ? "reminder" : "timeup";
         final int durationSeconds = clampDurationSeconds(rawDurationSeconds);
-        final int[] offsets = buildScheduleOffsets(isReminder, durationSeconds);
 
         final int runId;
         synchronized (playbackLock) {
@@ -261,17 +427,55 @@ public final class CampAlarmEngine {
             markSoundFired(appContext, roundKey, normalizedPattern);
         }
 
-        final ParsedPcm clip;
-        try {
-            clip = readWavPcm(appContext, isReminder ? R.raw.beep : R.raw.alarm_urgent);
-        } catch (IOException | RuntimeException e) {
-            if (onFinished != null) {
-                mainHandler.post(onFinished);
+        ParsedPcm loadedClip = null;
+        boolean usedCustomReminder = false;
+        boolean usedTimeupTrack = false;
+        if (isReminder) {
+            File customFile = new File(appContext.getFilesDir(), CUSTOM_REMINDER_FILE);
+            if (customFile.exists() && customFile.length() > 44 && customFile.length() <= MAX_CUSTOM_REMINDER_BYTES) {
+                try {
+                    loadedClip = readWavPcm(customFile);
+                    usedCustomReminder = true;
+                } catch (IOException | RuntimeException ignored) {
+                    loadedClip = null;
+                }
             }
-            return false;
+        } else {
+            SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            int customCount = prefs.getInt(KEY_CUSTOM_TIMEUP_COUNT, 0);
+            if (customCount > 0) {
+                int idx = normalizeTrackIndex(trackIndex, customCount);
+                File customTrackFile = new File(appContext.getFilesDir(), CUSTOM_TIMEUP_PREFIX + idx + ".wav");
+                if (customTrackFile.exists()
+                        && customTrackFile.length() > 44
+                        && customTrackFile.length() <= MAX_CUSTOM_REMINDER_BYTES) {
+                    try {
+                        loadedClip = readWavPcm(customTrackFile);
+                        usedTimeupTrack = true;
+                    } catch (IOException | RuntimeException ignored) {
+                        loadedClip = null;
+                    }
+                }
+            }
         }
-
-        final byte[] stitchedPcm = stitchPcm(clip, offsets, TAIL_PADDING_MS);
+        if (loadedClip == null) {
+            try {
+                loadedClip = readWavPcm(appContext, isReminder ? R.raw.beep : R.raw.alarm_urgent);
+            } catch (IOException | RuntimeException e) {
+                if (onFinished != null) {
+                    mainHandler.post(onFinished);
+                }
+                return false;
+            }
+        }
+        final ParsedPcm clip = loadedClip;
+        final byte[] stitchedPcm;
+        if (usedTimeupTrack) {
+            stitchedPcm = loopPcmToDuration(clip, durationSeconds, LOOP_FADE_OUT_MS);
+        } else {
+            final int[] offsets = usedCustomReminder ? new int[]{0} : buildScheduleOffsets(isReminder, durationSeconds);
+            stitchedPcm = stitchPcm(clip, offsets, TAIL_PADDING_MS);
+        }
         final int bytesPerFrame = clip.numChannels * 2;
         final long totalFrames = stitchedPcm.length / bytesPerFrame;
         final long totalDurationMs = Math.max(500L, (totalFrames * 1000L) / clip.sampleRate);
@@ -469,17 +673,29 @@ public final class CampAlarmEngine {
     }
 
     private static ParsedPcm readWavPcm(Context context, int rawResId) throws IOException {
-        byte[] bytes;
-        try (InputStream is = context.getResources().openRawResource(rawResId);
-             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+        try (InputStream is = context.getResources().openRawResource(rawResId)) {
+            return parseWavPcm(readAllBytes(is));
+        }
+    }
+
+    private static ParsedPcm readWavPcm(File file) throws IOException {
+        try (InputStream is = new FileInputStream(file)) {
+            return parseWavPcm(readAllBytes(is));
+        }
+    }
+
+    private static byte[] readAllBytes(InputStream is) throws IOException {
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[4096];
             int read;
             while ((read = is.read(buf)) != -1) {
                 baos.write(buf, 0, read);
             }
-            bytes = baos.toByteArray();
+            return baos.toByteArray();
         }
+    }
 
+    private static ParsedPcm parseWavPcm(byte[] bytes) throws IOException {
         if (bytes.length < 12
                 || !matchAscii(bytes, 0, "RIFF")
                 || !matchAscii(bytes, 8, "WAVE")) {
@@ -522,6 +738,51 @@ public final class CampAlarmEngine {
             samples[i] = readInt16LE(bytes, dataOffset + i * 2);
         }
         return new ParsedPcm(sampleRate, numChannels, samples);
+    }
+
+    private static byte[] loopPcmToDuration(ParsedPcm clip, int durationSeconds, int fadeOutMs) {
+        int clampedSeconds = clampDurationSeconds(durationSeconds);
+        int sourceFrames = Math.max(1, clip.samples.length / clip.numChannels);
+        int targetFrames = Math.max(1, clampedSeconds * clip.sampleRate);
+        int totalSamples = targetFrames * clip.numChannels;
+        short[] outSamples = new short[totalSamples];
+
+        int crossfadeFrames = Math.min(sourceFrames / 4, Math.round(clip.sampleRate * 0.02f));
+        for (int f = 0; f < targetFrames; f++) {
+            int srcFrame = f % sourceFrames;
+            boolean isWrap = f >= sourceFrames && crossfadeFrames > 0 && srcFrame < crossfadeFrames;
+            float wrapGain = isWrap ? ((float) srcFrame / crossfadeFrames) : 1f;
+            for (int ch = 0; ch < clip.numChannels; ch++) {
+                short sample = clip.samples[srcFrame * clip.numChannels + ch];
+                if (isWrap) {
+                    int tailFrame = sourceFrames - crossfadeFrames + srcFrame;
+                    short tailSample = clip.samples[tailFrame * clip.numChannels + ch];
+                    outSamples[f * clip.numChannels + ch] = (short) Math.round(
+                            tailSample * (1f - wrapGain) + sample * wrapGain
+                    );
+                } else {
+                    outSamples[f * clip.numChannels + ch] = sample;
+                }
+            }
+        }
+
+        int fadeFrames = Math.min(targetFrames / 3, Math.round((Math.max(0, fadeOutMs) / 1000f) * clip.sampleRate));
+        for (int i = 0; i < fadeFrames; i++) {
+            int frameIdx = targetFrames - 1 - i;
+            float gain = fadeFrames > 1 ? ((float) i / (fadeFrames - 1)) : 0f;
+            for (int ch = 0; ch < clip.numChannels; ch++) {
+                int idx = frameIdx * clip.numChannels + ch;
+                outSamples[idx] = (short) Math.round(outSamples[idx] * gain);
+            }
+        }
+
+        byte[] output = new byte[totalSamples * 2];
+        for (int i = 0; i < totalSamples; i++) {
+            short v = outSamples[i];
+            output[i * 2] = (byte) (v & 0xFF);
+            output[i * 2 + 1] = (byte) ((v >> 8) & 0xFF);
+        }
+        return output;
     }
 
     private static byte[] stitchPcm(ParsedPcm clip, int[] offsetsMs, int tailMs) {

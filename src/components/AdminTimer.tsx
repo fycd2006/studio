@@ -13,6 +13,7 @@ import {
   BellOff,
   BellRing,
   CheckCircle2,
+  Mic,
   Moon,
   Sun,
   Plus,
@@ -42,6 +43,7 @@ import { cn } from "@/lib/utils";
 import { useServerTime } from "@/hooks/use-server-time";
 import { useTimerAlertReadiness } from "@/hooks/use-timer-alert-readiness";
 import { TimerSetupGuideDialog, TimerSetupNudge } from "@/components/TimerSetupGuideDialog";
+import { ReminderSoundDialog } from "@/components/ReminderSoundDialog";
 import { useTranslation } from "@/lib/i18n-context";
 import { useTimer } from "@/lib/timer-context";
 import { useAlarmAudio, ringAlarm, openAlarmAlert } from "@/lib/alarm-audio";
@@ -422,6 +424,8 @@ export function AdminTimer({
   const [saverTheme, setSaverTheme] = useState<"oled" | "daylight">("oled");
   const [wakeLockFailed, setWakeLockFailed] = useState(false);
   const [isSetupGuideOpen, setIsSetupGuideOpen] = useState(false);
+  const [isReminderSoundOpen, setIsReminderSoundOpen] = useState(false);
+  const [isTimeupSoundOpen, setIsTimeupSoundOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [portalMounted, setPortalMounted] = useState(false);
   const [addMinuteFeedbackId, setAddMinuteFeedbackId] = useState<number | null>(null);
@@ -430,6 +434,7 @@ export function AdminTimer({
   const autoEnterHandledRef = useRef(false);
   const addMinuteSeqRef = useRef(0);
   const addMinuteFeedbackTimerRef = useRef<number | null>(null);
+  const previewTrackRef = useRef<number | null>(null);
 
   const { readiness, isRinging, enable, disable, stop: stopAlarm } = useAlarmAudio();
   const audioUnlocked = readiness === "ready";
@@ -468,15 +473,55 @@ export function AdminTimer({
         return;
       }
     }
+    const trackCount = timer.timeupSoundIds.length;
+    const trackIdx =
+      trackCount > 0
+        ? (previewTrackRef.current === null
+            ? timer.timeupTrackIndex
+            : previewTrackRef.current) % trackCount
+        : 0;
+    if (trackCount > 0) {
+      previewTrackRef.current = (trackIdx + 1) % trackCount;
+    } else {
+      previewTrackRef.current = null;
+    }
+    const trackLabel = trackCount > 0 ? timer.timeupSoundNames[trackIdx] ?? `音效 ${trackIdx + 1}` : null;
     openAlarmAlert({
       title: language === "en" ? "Full-Screen Alarm Test" : "全螢幕鬧鐘測試",
-      body:
-        language === "en"
+      body: trackLabel
+        ? language === "en"
+          ? `Track ${trackIdx + 1}/${trackCount} · ${trackLabel} · ${timer.alarmDurationSeconds}s`
+          : `試聽第 ${trackIdx + 1}/${trackCount} 首 · ${trackLabel} · ${timer.alarmDurationSeconds} 秒`
+        : language === "en"
           ? `Playing ${timer.alarmDurationSeconds}s alarm preview`
           : `試聽全體響鈴 ${timer.alarmDurationSeconds} 秒`,
       isPreview: true,
     });
-    ringAlarm("timeup", { durationSeconds: timer.alarmDurationSeconds });
+    ringAlarm("timeup", {
+      durationSeconds: timer.alarmDurationSeconds,
+      trackIndex: trackIdx,
+    });
+  };
+
+  const handlePreviewReminderSound = async () => {
+    triggerHaptic(8);
+    if (isRinging) {
+      stopAlarm();
+      return;
+    }
+    if (!audioUnlocked) {
+      const ok = await enable();
+      void alertReadiness.refresh();
+      if (!ok) {
+        toast({
+          title: t("AUDIO_UNLOCK_FAILED_TITLE"),
+          description: t("AUDIO_UNLOCK_FAILED_DESC"),
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    ringAlarm("reminder");
   };
 
   const activeCamp = camps.find((c) => c.id === activeCampId);
@@ -1400,39 +1445,70 @@ export function AdminTimer({
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      "text-xs font-medium",
-                      isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
-                    )}
-                  >
-                    時間到響鈴（全體同步）
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="timer-alarm-preview"
-                    onClick={handlePreviewAlarm}
-                    className={cn(
-                      "inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
-                      isRinging
-                        ? "bg-tonal-alert text-white hover:opacity-90"
-                        : isFinished
+                  <div className="min-w-0">
+                    <span
+                      className={cn(
+                        "block text-xs font-medium",
+                        isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
+                      )}
+                    >
+                      時間到響鈴（全體同步）
+                    </span>
+                    <span
+                      className={cn(
+                        "block text-xs tabular-nums truncate mt-0.5",
+                        isFinished ? "text-tonal-on-alert-soft/80" : "text-muted-foreground",
+                      )}
+                    >
+                      {timer.timeupSoundIds.length > 0
+                        ? `${timer.timeupSoundIds.length} 首輪播 · 本輪第 ${timer.timeupTrackIndex + 1} 首（${timer.timeupSoundNames[timer.timeupTrackIndex] ?? ""}）`
+                        : "系統預設警報聲（可上傳多首輪播）"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="timer-timeup-sound-manage"
+                      onClick={() => {
+                        triggerHaptic(6);
+                        setIsTimeupSoundOpen(true);
+                      }}
+                      className={cn(
+                        "inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                        isFinished
                           ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
                           : "bg-surface-container text-foreground hover:bg-surface-container-hover",
-                    )}
-                  >
-                    {isRinging ? (
-                      <>
-                        <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>停止</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>試聽</span>
-                      </>
-                    )}
-                  </button>
+                      )}
+                    >
+                      <Mic className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t("TIMEUP_SOUND_MANAGE")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="timer-alarm-preview"
+                      onClick={handlePreviewAlarm}
+                      className={cn(
+                        "inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                        isRinging
+                          ? "bg-tonal-alert text-white hover:opacity-90"
+                          : isFinished
+                            ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
+                            : "bg-surface-container text-foreground hover:bg-surface-container-hover",
+                      )}
+                    >
+                      {isRinging ? (
+                        <>
+                          <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>停止</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>試聽</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 <div
@@ -1464,6 +1540,72 @@ export function AdminTimer({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              <div
+                data-testid="timer-reminder-sound-group"
+                className={cn(
+                  "rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5",
+                  isFinished ? "bg-black/10" : "bg-surface-container-high/70",
+                )}
+              >
+                <div className="min-w-0">
+                  <div
+                    className={cn(
+                      "text-xs font-medium",
+                      isFinished ? "text-tonal-on-alert-soft" : "text-muted-foreground",
+                    )}
+                  >
+                    {t("REMINDER_SOUND_LABEL")}
+                  </div>
+                  <div
+                    className={cn(
+                      "text-sm font-semibold truncate mt-0.5",
+                      isFinished ? "text-tonal-on-alert-soft" : "text-foreground",
+                    )}
+                  >
+                    {timer.reminderSoundName || t("REMINDER_SOUND_DEFAULT")}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="timer-reminder-preview"
+                    onClick={handlePreviewReminderSound}
+                    aria-label={isRinging ? "停止試聽" : "試聽剩 3 分鐘音效"}
+                    className={cn(
+                      "inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-full cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      isRinging
+                        ? "bg-tonal-alert text-white hover:opacity-90"
+                        : isFinished
+                          ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
+                          : "bg-surface-container text-foreground hover:bg-surface-container-hover",
+                    )}
+                  >
+                    {isRinging ? (
+                      <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="timer-reminder-sound-manage"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setIsReminderSoundOpen(true);
+                    }}
+                    className={cn(
+                      "inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      isFinished
+                        ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
+                        : "bg-surface-container text-foreground hover:bg-surface-container-hover",
+                    )}
+                  >
+                    <Mic className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t("REMINDER_SOUND_MANAGE")}</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1590,9 +1732,24 @@ export function AdminTimer({
         readinessState={alertReadiness}
       />
 
+      {!isLocked && (
+        <>
+          <ReminderSoundDialog
+            slot="reminder"
+            open={isReminderSoundOpen}
+            onOpenChange={setIsReminderSoundOpen}
+          />
+          <ReminderSoundDialog
+            slot="timeup"
+            open={isTimeupSoundOpen}
+            onOpenChange={setIsTimeupSoundOpen}
+          />
+        </>
+      )}
+
       <TimerSetupNudge
         readinessState={alertReadiness}
-        suppressed={isSaverMode || isSetupGuideOpen}
+        suppressed={isSaverMode || isSetupGuideOpen || isReminderSoundOpen || isTimeupSoundOpen}
         onStartSetup={() => setIsSetupGuideOpen(true)}
       />
 

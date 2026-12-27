@@ -26,6 +26,24 @@ export const ALARM_DURATION_OPTIONS = [3, 5, 10, 15, 30] as const;
 const MIN_ALARM_DURATION_SECONDS = 1;
 const MAX_ALARM_DURATION_SECONDS = 60;
 
+/** 預設輪播曲數（未指定歌單長度時相容舊呼叫）。 */
+export const TIMEUP_TRACK_COUNT = 4;
+
+export function normalizeTimeupTrackIndex(value: unknown, trackCount: number = TIMEUP_TRACK_COUNT): number {
+  if (!Number.isFinite(trackCount) || trackCount <= 0) return 0;
+  const count = Math.floor(trackCount);
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return ((Math.round(value) % count) + count) % count;
+}
+
+/** 第一輪（尚未設定過）從 0 開始；之後每次新回合依序輪播下一首。 */
+export function nextTimeupTrackIndex(current: unknown, trackCount: number = TIMEUP_TRACK_COUNT): number {
+  if (!Number.isFinite(trackCount) || trackCount <= 0) return 0;
+  const count = Math.floor(trackCount);
+  if (typeof current !== 'number' || !Number.isFinite(current)) return 0;
+  return (normalizeTimeupTrackIndex(current, count) + 1) % count;
+}
+
 /** 兩短聲 × 兩輪（毫秒）。 */
 export const REMINDER_BEEP_OFFSETS_MS = [0, 300, 1000, 1300] as const;
 /** 急促高頻四連響（每組 880ms）。 */

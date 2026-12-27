@@ -13,6 +13,7 @@ export interface TimerPushInput {
   targetEndTime: number;
   durationSeconds: number;
   alarmDurationSeconds: number;
+  trackIndex: number;
 }
 
 const MAX_DURATION_SECONDS = 24 * 60 * 60;
@@ -42,6 +43,7 @@ export function validateTimerPushInput(raw: unknown): TimerPushInput | null {
   const alarmDurationSeconds = obj.alarmDurationSeconds ?? 5;
   const targetEndTime = obj.targetEndTime ?? 0;
   const roundKey = obj.roundKey ?? targetEndTime;
+  const rawTrackIndex = obj.trackIndex;
 
   if (
     !isFiniteNonNegative(durationSeconds) ||
@@ -52,6 +54,15 @@ export function validateTimerPushInput(raw: unknown): TimerPushInput | null {
   ) {
     return null;
   }
+
+  if (
+    rawTrackIndex !== undefined &&
+    (typeof rawTrackIndex !== "number" || !Number.isFinite(rawTrackIndex))
+  ) {
+    return null;
+  }
+  const normalizedTrackIndex =
+    typeof rawTrackIndex === "number" ? Math.max(0, Math.min(99, Math.round(rawTrackIndex))) : 0;
 
   const clampedAlarm = Math.min(
     MAX_ALARM_SECONDS,
@@ -68,6 +79,7 @@ export function validateTimerPushInput(raw: unknown): TimerPushInput | null {
     targetEndTime: Math.round(targetEndTime),
     durationSeconds: Math.round(durationSeconds),
     alarmDurationSeconds: clampedAlarm,
+    trackIndex: normalizedTrackIndex,
   };
 }
 
@@ -106,6 +118,7 @@ export function buildTimerPushPayload(
     targetEndTime: String(input.targetEndTime),
     durationSeconds: String(input.durationSeconds),
     alarmDurationSeconds: String(input.alarmDurationSeconds),
+    trackIndex: String(input.trackIndex),
     sentAtMs: String(Math.round(sentAtMs)),
   };
 }

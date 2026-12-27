@@ -100,6 +100,22 @@ export interface UserSettings {
   isAlarmSet: boolean;
   /** 全體統一的時間到響鈴長度（秒，1–60；預設 5）。 */
   alarmDurationSeconds?: number;
+  /** 本輪「時間到」輪播曲目索引（0..N-1，每開新一輪遞增循環）。 */
+  timeupTrackIndex?: number;
+  /** 區分「按了暫停（未滿 1 秒）」與「重設／新回合」，避免剛啟動立刻暫停再續跑誤跳下一首。 */
+  timeupMidRoundPaused?: boolean;
+  /** 全體同步的「時間到」輪播歌單 ID 清單（空陣列代表系統預設警報聲）。 */
+  timeupSoundIds?: string[];
+  /** 全體同步的「時間到」輪播歌單名稱清單（與 timeupSoundIds 一一對應）。 */
+  timeupSoundNames?: string[];
+  /** 最近一次更新「時間到」輪播歌單的時間戳（觸發各裝置更新快取）。 */
+  timeupSoundUpdatedAt?: number;
+  /** 全體同步的「剩 3 分鐘」自訂音效 ID（null/未設定代表使用系統預設 beep）。 */
+  reminderSoundId?: string | null;
+  /** 全體同步的「剩 3 分鐘」自訂音效顯示名稱。 */
+  reminderSoundName?: string | null;
+  /** 最近一次切換「剩 3 分鐘」音效的時間戳（觸發各裝置更新快取）。 */
+  reminderSoundUpdatedAt?: number;
   updatedAt: number;
   activityTypes?: string[];
   groupTypes?: string[];
