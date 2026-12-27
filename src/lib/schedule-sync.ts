@@ -1,61 +1,80 @@
-/** Pure helpers for schedule real-time sync state transitions and error formatting. */
+/** Pure helpers for schedule sync and load error formatting. */
 
-export function shouldClearDirtyOnWriteComplete(
-  completedRevision: number,
-  latestRevision: number,
-): boolean {
-  return completedRevision === latestRevision;
+function getErrorFields(err: unknown): { code: string; message: string; name: string } {
+  const record =
+    err && typeof err === "object"
+      ? (err as { code?: unknown; message?: unknown; name?: unknown })
+      : null;
+  return {
+    code: typeof record?.code === "string" ? record.code : "",
+    message: typeof record?.message === "string" ? record.message : "",
+    name: typeof record?.name === "string" ? record.name : "",
+  };
 }
 
-export function shouldAcceptRemoteSchedule(params: {
-  hasDirtyLocal: boolean;
-  remoteUpdatedAt: number;
-  lastWrittenAt: number;
-}): boolean {
-  return !params.hasDirtyLocal;
-}
-
-export function shouldApplyDeferredRemoteAfterFlush(params: {
-  remoteUpdatedAt: number | null;
-  flushedUpdatedAt: number;
-}): boolean {
+function isPermissionDeniedError(err: unknown): boolean {
+  const { code, message, name } = getErrorFields(err);
   return (
-    params.remoteUpdatedAt !== null &&
-    params.remoteUpdatedAt > params.flushedUpdatedAt
+    code === "permission-denied" ||
+    (name === "FirebaseError" && message.includes("Missing or insufficient permissions")) ||
+    message.includes("Missing or insufficient permissions") ||
+    message.includes("permission-denied") ||
+    name === "FirestorePermissionError"
   );
 }
 
-export function formatScheduleSyncError(err: unknown, isEn: boolean): string {
-  const record =
-    err && typeof err === "object" ? (err as { code?: unknown; message?: unknown; name?: unknown }) : null;
-  const code = typeof record?.code === "string" ? record.code : "";
-  const message = typeof record?.message === "string" ? record.message : "";
-  const name = typeof record?.name === "string" ? record.name : "";
-
-  const isPermissionDenied =
-    code === "permission-denied" ||
-    name === "FirebaseError" && message.includes("Missing or insufficient permissions") ||
-    message.includes("Missing or insufficient permissions") ||
-    message.includes("permission-denied") ||
-    (name === "FirestorePermissionError");
-
-  if (isPermissionDenied) {
-    return isEn
-      ? "Permission denied when syncing schedule. Ensure Firestore rules for campSchedules are deployed and you are signed in as an admin."
-      : "流程表同步權限不足：請確認已部署 campSchedules 的 Firestore 安全規則，並確認目前為管理員帳號。";
-  }
-
-  const isOffline =
+function isOfflineError(err: unknown): boolean {
+  const { code } = getErrorFields(err);
+  return (
     code === "unavailable" ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
+    (typeof navigator !== "undefined" && navigator.onLine === false)
+  );
+}
 
-  if (isOffline) {
-    return isEn
-      ? "Network offline or Firestore unavailable. Your changes are still pending locally—retry when connected."
-      : "網路連線異常，目前無法寫入雲端；您的修改暫保留於本機，請於連線恢復後重試同步。";
+export function formatScheduleSyncError(
+  err: unknown,
+  isEn: boolean,
+  kept?: boolean,
+): string {
+  let base: string;
+  if (isPermissionDeniedError(err)) {
+    base = isEn
+      ? "This account can't edit the schedule right now. Check that you're signed in as an admin."
+      : "這個帳號目前不能修改流程表，請確認是用管理員帳號登入。";
+  } else if (isOfflineError(err)) {
+    base = isEn
+      ? "No connection. Not saved to the cloud yet."
+      : "網路連不上，還沒存到雲端。";
+  } else {
+    base = isEn
+      ? "Not saved to the cloud. Please try again."
+      : "沒有存到雲端，請再試一次。";
   }
 
+  if (kept === true) {
+    return (
+      base +
+      (isEn
+        ? " Your edits are still here; press Retry to save them."
+        : "剛才的修改還在，恢復後按「重試」就會存好。")
+    );
+  }
+  if (kept === false) {
+    return (
+      base +
+      (isEn ? " Your last action was not applied." : "剛才的動作沒有生效。")
+    );
+  }
+  return base;
+}
+
+export function formatScheduleLoadError(err: unknown, isEn: boolean): string {
+  if (isPermissionDeniedError(err)) {
+    return isEn
+      ? "This account can't view the schedule right now. Please sign in again or ask an admin."
+      : "這個帳號目前看不到流程表，請重新登入或請管理員確認。";
+  }
   return isEn
-    ? "Failed to sync schedule with the cloud. Please retry."
-    : "流程表同步至雲端失敗，請稍後再試一次。";
+    ? "Couldn't load the schedule. Check your connection and refresh."
+    : "流程表載入失敗，請確認網路後重新整理。";
 }

@@ -313,7 +313,7 @@ const zh = {
   SCHEDULE_TODAY: "今日",
   SCHEDULE_IMPORT: "匯入流程",
   SCHEDULE_EXPORT: "匯出流程",
-  SCHEDULE_COPY_CAMP: "複製到營隊",
+  SCHEDULE_COPY_CAMP: "從其他營隊複製",
   SCHEDULE_NOTES: "營期備註",
   SCHEDULE_LIVE_NOW: "進行中",
   SCHEDULE_NEXT_UP: "接下來",

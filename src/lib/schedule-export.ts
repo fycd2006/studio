@@ -58,10 +58,51 @@ function formatSlotTimeText(slot: Pick<ScheduleSlot, "startMinutes" | "durationM
   return `${start}-${end}(${slot.durationMinutes})`;
 }
 
+export interface ScheduleExportOptions {
+  crew?: boolean;
+}
+
+interface CrewExportSlot {
+  startMinutes: number;
+  durationMinutes: number | null;
+  title: string;
+  color: ScheduleHighlightColor;
+}
+
+interface CrewExportDay {
+  phase: SchedulePhase;
+  label: string;
+  date?: string;
+  slots: CrewExportSlot[];
+}
+
+/** 先濾掉組員視角不顯示的欄位，確保不會意外落進匯出檔。 */
+function toCrewExportDays(schedule: CampSchedule): CrewExportDay[] {
+  return schedule.days.map((day) => ({
+    phase: day.phase,
+    label: day.label,
+    date: day.date,
+    slots: [...day.slots]
+      .sort((a, b) => a.startMinutes - b.startMinutes)
+      .map((slot) => ({
+        startMinutes: slot.startMinutes,
+        durationMinutes: slot.durationMinutes,
+        title: slot.title,
+        color: slot.color,
+      })),
+  }));
+}
+
 function formatDayBanner(day: ScheduleDay): string {
   const parts = [`[${PHASE_LABEL[day.phase]}] ${day.label}`];
   if (day.date) parts.push(day.date);
   if (day.venue) parts.push(day.venue);
+  return parts.join(" · ");
+}
+
+function formatCrewDayBanner(day: Pick<CrewExportDay, "phase" | "label" | "date">): string {
+  const parts = [`[${PHASE_LABEL[day.phase]}] ${day.label}`];
+  if (day.date) parts.push(day.date);
   return parts.join(" · ");
 }
 
@@ -150,7 +191,8 @@ function makeCell(
  */
 export async function exportScheduleDocx(
   schedule: CampSchedule,
-  campName?: string
+  campName?: string,
+  options?: ScheduleExportOptions
 ): Promise<Blob> {
   const titleText = campName ? `${campName} 流程表` : "營隊流程表";
   const children: Array<Paragraph | Table> = [
@@ -161,6 +203,61 @@ export async function exportScheduleDocx(
       children: [new TextRun({ text: titleText, bold: true, size: 32 })],
     }),
   ];
+
+  if (options?.crew) {
+    const crewDays = toCrewExportDays(schedule);
+    for (const day of crewDays) {
+      const rows: TableRow[] = [
+        new TableRow({
+          children: [
+            makeCell(formatCrewDayBanner(day), {
+              fill: "FEF3C7",
+              bold: true,
+              center: true,
+              columnSpan: 2,
+            }),
+          ],
+        }),
+        new TableRow({
+          tableHeader: true,
+          children: [
+            makeCell("時間", { fill: "F1F5F9", bold: true, center: true, widthPct: 28 }),
+            makeCell("內容", { fill: "F1F5F9", bold: true, center: true, widthPct: 72 }),
+          ],
+        }),
+      ];
+
+      for (const slot of day.slots) {
+        const fill = COLOR_FILL[slot.color];
+        rows.push(
+          new TableRow({
+            children: [
+              makeCell(formatSlotTimeText(slot), {
+                fill,
+                center: true,
+                widthPct: 28,
+              }),
+              makeCell(slot.title, { fill, widthPct: 72 }),
+            ],
+          })
+        );
+      }
+
+      children.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows,
+        }),
+        new Paragraph({ spacing: { after: 200 }, children: [] })
+      );
+    }
+
+    const doc = new Document({
+      sections: [{ children }],
+    });
+    const buffer = await Packer.toArrayBuffer(doc);
+    return new Blob([buffer], { type: DOCX_MIME });
+  }
 
   for (const day of schedule.days) {
     const rows: TableRow[] = [
@@ -255,10 +352,44 @@ export async function exportScheduleDocx(
  */
 export function exportScheduleXlsx(
   schedule: CampSchedule,
-  campName?: string
+  campName?: string,
+  options?: ScheduleExportOptions
 ): Blob {
   const wb = XLSX.utils.book_new();
   const usedNames = new Set<string>();
+
+  if (options?.crew) {
+    const crewDays = toCrewExportDays(schedule);
+    if (crewDays.length === 0) {
+      const emptySheet = XLSX.utils.aoa_to_sheet([
+        [campName ? `${campName} 流程表` : "營隊流程表", ""],
+        ["時間", "內容"],
+      ]);
+      emptySheet["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+      emptySheet["!cols"] = [{ wch: 20 }, { wch: 44 }];
+      XLSX.utils.book_append_sheet(wb, emptySheet, sanitizeSheetName("流程表", usedNames));
+    }
+
+    for (const day of crewDays) {
+      const aoa: string[][] = [
+        [formatCrewDayBanner(day), ""],
+        ["時間", "內容"],
+      ];
+      const merges: XLSX.Range[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }];
+
+      for (const slot of day.slots) {
+        aoa.push([formatSlotTimeText(slot), slot.title]);
+      }
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws["!merges"] = merges;
+      ws["!cols"] = [{ wch: 20 }, { wch: 44 }];
+      XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(day.label, usedNames));
+    }
+
+    const out = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+    return new Blob([out], { type: XLSX_MIME });
+  }
 
   if (schedule.days.length === 0) {
     const emptySheet = XLSX.utils.aoa_to_sheet([
@@ -334,9 +465,10 @@ async function saveBlob(blob: Blob, fileName: string): Promise<void> {
  */
 export async function downloadScheduleDocx(
   schedule: CampSchedule,
-  campName?: string
+  campName?: string,
+  options?: ScheduleExportOptions
 ): Promise<void> {
-  const blob = await exportScheduleDocx(schedule, campName);
+  const blob = await exportScheduleDocx(schedule, campName, options);
   const fileName = `${sanitizeFileStem(campName ? `${campName}_流程表` : "營隊流程表")}.docx`;
   await saveBlob(blob, fileName);
 }
@@ -346,9 +478,10 @@ export async function downloadScheduleDocx(
  */
 export function downloadScheduleXlsx(
   schedule: CampSchedule,
-  campName?: string
+  campName?: string,
+  options?: ScheduleExportOptions
 ): void {
-  const blob = exportScheduleXlsx(schedule, campName);
+  const blob = exportScheduleXlsx(schedule, campName, options);
   const fileName = `${sanitizeFileStem(campName ? `${campName}_流程表` : "營隊流程表")}.xlsx`;
   void saveBlob(blob, fileName);
 }

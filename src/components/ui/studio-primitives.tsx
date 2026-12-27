@@ -226,6 +226,8 @@ export interface BottomSheetProps {
   ariaLabel: string;
   children: React.ReactNode;
   className?: string;
+  /** 僅在需要於螢幕鍵盤上方維持輸入框與底部操作列可見時開啟 */
+  avoidKeyboard?: boolean;
 }
 
 const DRAG_CLOSE_DISTANCE_PX = 72;
@@ -240,12 +242,27 @@ export function BottomSheet({
   ariaLabel,
   children,
   className,
+  avoidKeyboard = false,
 }: BottomSheetProps) {
   const isMobile = useIsMobile();
   const [mounted, setMounted] = React.useState(false);
   const [isDragging, setIsDragging] = React.useState(false);
+  const [keyboardLayout, setKeyboardLayout] = React.useState<{
+    bottom: number;
+    maxHeight: number;
+  } | null>(null);
 
   const sheetRef = React.useRef<HTMLDivElement>(null);
+  // 抽屜開啟瞬間先記下觸發按鈕，避免子元件在 useLayoutEffect 搶先聚焦後蓋掉原本的 opener
+  const isOpenRef = React.useRef(false);
+  const openerRef = React.useRef<HTMLElement | null>(null);
+  if (open && !isOpenRef.current) {
+    openerRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  }
+  isOpenRef.current = open;
   // 抽屜要等 mounted 才在畫面上，早一步讀不到它的底色
   useOverlayScrim(open && isMobile && mounted, 0.45, sheetRef);
   const scrimRef = React.useRef<HTMLDivElement>(null);
@@ -282,9 +299,15 @@ export function BottomSheet({
   React.useEffect(() => {
     const sheet = sheetRef.current;
     if (!open || !mounted || !sheet || sheet.getClientRects().length === 0) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // 聚焦在抽屜本身而不是第一顆按鈕：按 Enter 才不會誤觸
-    if (!sheet.contains(previous)) sheet.focus({ preventScroll: true });
+    const activeAtOpen = document.activeElement;
+    const previous =
+      openerRef.current && !sheet.contains(openerRef.current)
+        ? openerRef.current
+        : activeAtOpen instanceof HTMLElement && !sheet.contains(activeAtOpen)
+          ? activeAtOpen
+          : null;
+    // 聚焦在抽屜本身而不是第一顆按鈕：按 Enter 才不會誤觸；若子元件已主動聚焦則保留
+    if (!sheet.contains(activeAtOpen)) sheet.focus({ preventScroll: true });
 
     const handleTab = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || sheet.getClientRects().length === 0) return;
@@ -312,8 +335,10 @@ export function BottomSheet({
     document.addEventListener("keydown", handleTab);
     return () => {
       document.removeEventListener("keydown", handleTab);
+      if (isOpenRef.current && sheet.isConnected) return;
       const active = document.activeElement;
       const focusMoved = active && active !== document.body && !sheet.contains(active);
+      openerRef.current = null;
       if (!focusMoved && previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [open, mounted]);
@@ -324,6 +349,34 @@ export function BottomSheet({
     setIsDragging(false);
     dragRef.current = null;
   }, [open]);
+
+  React.useEffect(() => {
+    if (!open || !isMobile || !avoidKeyboard) {
+      setKeyboardLayout(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const update = () => {
+      if (dragRef.current) return;
+      const bottom = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      const maxHeight = Math.max(200, Math.round(vv.height * 0.92));
+      setKeyboardLayout((prev) =>
+        prev && prev.bottom === bottom && prev.maxHeight === maxHeight
+          ? prev
+          : { bottom, maxHeight },
+      );
+    };
+
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [open, isMobile, avoidKeyboard]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!open) return;
@@ -388,10 +441,25 @@ export function BottomSheet({
         aria-modal={open ? true : undefined}
         aria-label={ariaLabel}
         tabIndex={-1}
-        style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+        style={{
+          paddingBottom:
+            keyboardLayout && keyboardLayout.bottom > 0
+              ? "0.75rem"
+              : "max(1.25rem, env(safe-area-inset-bottom))",
+          ...(keyboardLayout
+            ? {
+                bottom: `${keyboardLayout.bottom}px`,
+                maxHeight: `${keyboardLayout.maxHeight}px`,
+              }
+            : {}),
+        }}
         className={cn(
           "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] dark:bg-surface-container dark:ring-0 flex flex-col overflow-hidden outline-none will-change-transform",
-          !isDragging && "transition-[transform,opacity,box-shadow,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          // 僅在關閉時過渡 visibility，開啟時立刻可見，確保子元件在點擊當下能同步 focus() 喚起鍵盤
+          !isDragging &&
+            (open
+              ? "transition-[transform,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+              : "transition-[transform,opacity,box-shadow,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"),
           open
             ? "translate-y-0 opacity-100 visible pointer-events-auto shadow-[0_-14px_38px_rgba(37,30,25,0.14)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.11),0_-18px_44px_rgba(0,0,0,0.65)]"
             : "translate-y-full opacity-0 invisible pointer-events-none shadow-none",
@@ -427,6 +495,8 @@ export interface ResponsiveSheetDialogProps {
   description?: string;
   maxWidthClass?: string;
   className?: string;
+  avoidKeyboard?: boolean;
+  onOpenAutoFocus?: (event: Event) => void;
   children: React.ReactNode;
 }
 
@@ -437,6 +507,8 @@ export function ResponsiveSheetDialog({
   description = "",
   maxWidthClass = "max-w-sm",
   className,
+  avoidKeyboard = false,
+  onOpenAutoFocus,
   children,
 }: ResponsiveSheetDialogProps) {
   const isMobile = useIsMobile();
@@ -448,6 +520,7 @@ export function ResponsiveSheetDialog({
         onClose={() => onOpenChange(false)}
         ariaLabel={typeof title === "string" ? title : "操作面板"}
         className={className}
+        avoidKeyboard={avoidKeyboard}
       >
         <div className="space-y-3.5 pb-2">
           <div className="flex items-center justify-between gap-3">
@@ -472,6 +545,7 @@ export function ResponsiveSheetDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        onOpenAutoFocus={onOpenAutoFocus}
         className={cn(
           maxWidthClass,
           "rounded-[28px] border-none bg-white dark:bg-surface-container ring-1 ring-foreground/[0.06] dark:ring-0 shadow-2xl dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_24px_60px_rgba(0,0,0,0.65)] p-6",

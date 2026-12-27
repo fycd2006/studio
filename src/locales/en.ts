@@ -313,7 +313,7 @@ const en = {
   SCHEDULE_TODAY: "Today",
   SCHEDULE_IMPORT: "Import",
   SCHEDULE_EXPORT: "Export",
-  SCHEDULE_COPY_CAMP: "Copy to Camp",
+  SCHEDULE_COPY_CAMP: "Copy from another camp",
   SCHEDULE_NOTES: "Camp Notes",
   SCHEDULE_LIVE_NOW: "Now",
   SCHEDULE_NEXT_UP: "Next Up",
