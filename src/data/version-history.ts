@@ -19,6 +19,30 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.14.0",
+    "version": "2.14.0",
+    "label": "更新項目",
+    "date": "2026-12-27",
+    "title": "修正待機失聯與預設靜音，補齊各品牌防殺引導與背景實測",
+    "summary": "修正關掉 App 一段時間後因 FCM 降權與 60 秒過期導致收不到通知與鬧鐘的問題，確保原生鬧鐘預設開啟並加入雙軌持久化訂閱；設定精靈將電池不受限制與背景推播連線列為必填，並提供 5 秒關 App 背景推播實測與六大品牌防殺速查。",
+    "changes": {
+      "added": [
+        "設定精靈新增「實測關 App 背景推播（5 秒後推送）」（POST /api/timer/test-push，僅推給自己裝置），可在關 App 鎖屏後立即驗證這台手機是否能準時喚醒與提示",
+        "設定精靈新增可展開的「各品牌手機防殺背景設定速查」（涵蓋 Samsung、Xiaomi／Redmi／POCO、OPPO／Realme／OnePlus、vivo／iQOO、ASUS、Pixel），並附一鍵「開啟 App 資訊頁」",
+        "設定精靈即時顯示「關 App 背景推播連線」狀態與失敗原因，支援一鍵重新連線"
+      ],
+      "improved": [
+        "Android 改採雙軌訂閱（FirebaseMessaging 原生 SDK 持久化＋伺服器 API）並於 token 輪換時自動續訂；CampFcmService 處理推播期間持有 10 秒 PARTIAL_WAKE_LOCK，降低 Doze 深度休眠遺漏機率",
+        "設定精靈將「電池不受限制（背景不休眠）」升為必填項目，不再被精準鬧鐘預設開啟掩蓋而提前顯示已就緒",
+        "將 Android App 殼層版本更新為 v2.14.0，舊版 App 使用者於新版 APK 上架後將收到更新提醒"
+      ],
+      "fixed": [
+        "修正 stop／reset 無通知推播仍送 high priority 導致 Google Play Services 自動降權，以及 TTL 僅 60 秒在 Doze 延遲時直接丟棄的問題（改為僅 start／extend 用 high、TTL 至少 5 分鐘最長 1 小時）",
+        "修正 Android 原生 App 未點過網頁「音效解鎖」時會將原生鬧鐘誤寫成靜音的問題（改為預設開啟，只有使用者主動關閉音效才靜音）"
+      ]
+    }
+  },
+  {
     "id": "release-2.13.0",
     "version": "2.13.0",
     "label": "更新項目",
