@@ -12,6 +12,10 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -36,6 +40,7 @@ import com.getcapacitor.annotation.PermissionCallback;
 import android.util.Base64;
 import com.google.firebase.messaging.FirebaseMessaging;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +74,16 @@ public class SystemChromePlugin extends Plugin {
     private static volatile WeakReference<SystemChromePlugin> activePluginRef = null;
 
     private static final int DEFAULT_ALARM_DURATION_SECONDS = 5;
+    private static final int RECORD_SAMPLE_RATE = 16000;
+    private static final int RECORD_MAX_BYTES = RECORD_SAMPLE_RATE * 2 * 10 + (RECORD_SAMPLE_RATE); // ~10.5s 16-bit mono
+
+    private final Object recordLock = new Object();
+    private volatile boolean isNativeRecording = false;
+    private AudioRecord activeAudioRecord = null;
+    private Thread recordingThread = null;
+    private ByteArrayOutputStream recordedPcm = null;
+    private long recordStartedAtMs = 0L;
+    private PluginCall pendingRecordCall = null;
 
     private static final class SplitBarDrawable extends Drawable {
         private final Paint paint = new Paint();
@@ -102,11 +117,18 @@ public class SystemChromePlugin extends Plugin {
         }
     }
 
+    private void setActivityVolumeStream(int streamType) {
+        Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> activity.setVolumeControlStream(streamType));
+    }
+
     @Override
     public void load() {
         super.load();
         activePluginRef = new WeakReference<>(this);
         CampAlarmEngine.getInstance().setStateListener((isRinging, remainingMs, pattern) -> {
+            setActivityVolumeStream(isRinging ? AudioManager.STREAM_ALARM : AudioManager.USE_DEFAULT_STREAM_TYPE);
             JSObject event = new JSObject();
             event.put("isRinging", isRinging);
             event.put("remainingMs", Math.max(0L, remainingMs));
@@ -119,6 +141,9 @@ public class SystemChromePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        releaseNativeRecorder();
+        CampAlarmEngine.getInstance().stopPreview(getContext(), -1);
+        setActivityVolumeStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
         if (activePluginRef != null && activePluginRef.get() == this) {
             activePluginRef = null;
         }
@@ -241,6 +266,54 @@ public class SystemChromePlugin extends Plugin {
     @PluginMethod
     public void stopAlarm(PluginCall call) {
         CampAlarmService.stop(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void playPreviewWav(PluginCall call) {
+        Context context = getContext();
+        String audioBase64 = call.getString("audioBase64");
+        int previewId = call.getInt("previewId", 0);
+        if (context == null || audioBase64 == null || audioBase64.trim().isEmpty()) {
+            JSObject res = new JSObject();
+            res.put("played", false);
+            call.resolve(res);
+            return;
+        }
+
+        final Context appContext = context.getApplicationContext();
+        final String encoded = audioBase64.trim();
+        new Thread(() -> {
+            boolean played = false;
+            try {
+                byte[] wavBytes = Base64.decode(encoded, Base64.DEFAULT);
+                played = CampAlarmEngine.getInstance().playPreviewWav(appContext, wavBytes, previewId, () -> {
+                    if (!CampAlarmEngine.getInstance().isRinging()) {
+                        setActivityVolumeStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
+                    }
+                    JSObject ev = new JSObject();
+                    ev.put("previewId", previewId);
+                    notifyListeners("previewEnded", ev);
+                });
+            } catch (IllegalArgumentException ignored) {
+                played = false;
+            }
+            if (played) {
+                setActivityVolumeStream(AudioManager.STREAM_ALARM);
+            }
+            JSObject res = new JSObject();
+            res.put("played", played);
+            call.resolve(res);
+        }, "cdcamp-decode-preview").start();
+    }
+
+    @PluginMethod
+    public void stopPreviewWav(PluginCall call) {
+        int previewId = call.getInt("previewId", -1);
+        CampAlarmEngine.getInstance().stopPreview(getContext(), previewId);
+        if (!CampAlarmEngine.getInstance().isRinging()) {
+            setActivityVolumeStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
+        }
         call.resolve();
     }
 
@@ -371,9 +444,279 @@ public class SystemChromePlugin extends Plugin {
         boolean granted = context != null
                 && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
+        if (call == pendingRecordCall) {
+            pendingRecordCall = null;
+            if (!granted) {
+                JSObject res = new JSObject();
+                res.put("started", false);
+                res.put("denied", true);
+                call.resolve(res);
+                return;
+            }
+            beginNativeRecording(call);
+            return;
+        }
         JSObject res = new JSObject();
         res.put("granted", granted);
         call.resolve(res);
+    }
+
+    @PluginMethod
+    public void startNativeRecording(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingRecordCall = call;
+            requestPermissionForAlias("microphone", call, "microphonePermissionCallback");
+            return;
+        }
+        beginNativeRecording(call);
+    }
+
+    private void beginNativeRecording(PluginCall call) {
+        releaseNativeRecorder();
+        int minBuf = AudioRecord.getMinBufferSize(
+                RECORD_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+        );
+        if (minBuf <= 0) {
+            minBuf = 4096;
+        }
+        int bufSize = Math.max(minBuf * 2, 4096);
+
+        AudioRecord recorder = null;
+        int[] sources = new int[]{
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+        };
+        for (int source : sources) {
+            try {
+                AudioRecord candidate = new AudioRecord(
+                        source,
+                        RECORD_SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                );
+                if (candidate.getState() == AudioRecord.STATE_INITIALIZED) {
+                    recorder = candidate;
+                    break;
+                }
+                candidate.release();
+            } catch (SecurityException | IllegalArgumentException ignored) {
+                // Try next source
+            }
+        }
+
+        if (recorder == null) {
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+            return;
+        }
+
+        final AudioRecord finalRecorder = recorder;
+        final ByteArrayOutputStream pcmOut = new ByteArrayOutputStream();
+        synchronized (recordLock) {
+            activeAudioRecord = finalRecorder;
+            recordedPcm = pcmOut;
+            recordStartedAtMs = System.currentTimeMillis();
+            isNativeRecording = true;
+        }
+
+        try {
+            finalRecorder.startRecording();
+        } catch (IllegalStateException | SecurityException e) {
+            releaseNativeRecorder();
+            JSObject res = new JSObject();
+            res.put("started", false);
+            call.resolve(res);
+            return;
+        }
+
+        Thread worker = new Thread(() -> {
+            byte[] readBuf = new byte[2048];
+            long lastEmitMs = 0L;
+            boolean hitLimit = false;
+            while (isNativeRecording) {
+                int read;
+                try {
+                    read = finalRecorder.read(readBuf, 0, readBuf.length);
+                } catch (RuntimeException e) {
+                    break;
+                }
+                if (read > 0) {
+                    synchronized (recordLock) {
+                        if (recordedPcm == pcmOut) {
+                            int remaining = RECORD_MAX_BYTES - pcmOut.size();
+                            if (remaining <= 0) {
+                                hitLimit = true;
+                                break;
+                            }
+                            int toWrite = Math.min(read, remaining);
+                            pcmOut.write(readBuf, 0, toWrite);
+                            if (pcmOut.size() >= RECORD_MAX_BYTES) {
+                                hitLimit = true;
+                            }
+                        }
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmitMs >= 80L) {
+                        lastEmitMs = now;
+                        int peak = 0;
+                        for (int i = 0; i + 1 < read; i += 2) {
+                            int sample = (short) ((readBuf[i] & 0xFF) | (readBuf[i + 1] << 8));
+                            int abs = Math.abs(sample);
+                            if (abs > peak) peak = abs;
+                        }
+                        JSObject event = new JSObject();
+                        event.put("level", Math.min(1.0, (peak / 32768.0) * 2.5));
+                        event.put("elapsedMs", Math.max(0L, now - recordStartedAtMs));
+                        notifyListeners("recordingLevel", event);
+                    }
+                    if (hitLimit) {
+                        isNativeRecording = false;
+                        break;
+                    }
+                } else if (read < 0) {
+                    break;
+                }
+            }
+            if (hitLimit) {
+                notifyListeners("recordingStopped", new JSObject());
+            }
+        }, "cdcamp-native-record");
+
+        synchronized (recordLock) {
+            recordingThread = worker;
+        }
+        worker.start();
+
+        JSObject res = new JSObject();
+        res.put("started", true);
+        res.put("sampleRate", RECORD_SAMPLE_RATE);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void stopNativeRecording(PluginCall call) {
+        byte[] pcmBytes;
+        Thread toJoin;
+        AudioRecord rec;
+        synchronized (recordLock) {
+            isNativeRecording = false;
+            toJoin = recordingThread;
+            recordingThread = null;
+            rec = activeAudioRecord;
+            activeAudioRecord = null;
+        }
+        if (rec != null) {
+            try {
+                rec.stop();
+            } catch (IllegalStateException ignored) {}
+        }
+        if (toJoin != null) {
+            try {
+                toJoin.join(500L);
+            } catch (InterruptedException ignored) {}
+        }
+        if (rec != null) {
+            try {
+                rec.release();
+            } catch (RuntimeException ignored) {}
+        }
+        synchronized (recordLock) {
+            pcmBytes = recordedPcm != null ? recordedPcm.toByteArray() : new byte[0];
+            recordedPcm = null;
+        }
+
+        if (pcmBytes.length == 0) {
+            JSObject res = new JSObject();
+            res.put("audioBase64", "");
+            res.put("sampleRate", RECORD_SAMPLE_RATE);
+            res.put("durationMs", 0);
+            call.resolve(res);
+            return;
+        }
+
+        byte[] wav = wrapPcmAsWav(pcmBytes, RECORD_SAMPLE_RATE);
+        int durationMs = (int) Math.round(((pcmBytes.length / 2.0) / RECORD_SAMPLE_RATE) * 1000.0);
+        JSObject res = new JSObject();
+        res.put("audioBase64", Base64.encodeToString(wav, Base64.NO_WRAP));
+        res.put("sampleRate", RECORD_SAMPLE_RATE);
+        res.put("durationMs", durationMs);
+        call.resolve(res);
+    }
+
+    private void releaseNativeRecorder() {
+        Thread toJoin;
+        AudioRecord rec;
+        synchronized (recordLock) {
+            isNativeRecording = false;
+            toJoin = recordingThread;
+            recordingThread = null;
+            rec = activeAudioRecord;
+            activeAudioRecord = null;
+            recordedPcm = null;
+        }
+        if (rec != null) {
+            try {
+                rec.stop();
+            } catch (IllegalStateException ignored) {}
+        }
+        if (toJoin != null) {
+            try {
+                toJoin.join(300L);
+            } catch (InterruptedException ignored) {}
+        }
+        if (rec != null) {
+            try {
+                rec.release();
+            } catch (RuntimeException ignored) {}
+        }
+    }
+
+    private static byte[] wrapPcmAsWav(byte[] pcm, int sampleRate) {
+        int totalDataLen = pcm.length + 36;
+        int byteRate = sampleRate * 2;
+        byte[] header = new byte[44];
+        header[0] = 'R'; header[1] = 'I'; header[2] = 'F'; header[3] = 'F';
+        header[4] = (byte) (totalDataLen & 0xff);
+        header[5] = (byte) ((totalDataLen >> 8) & 0xff);
+        header[6] = (byte) ((totalDataLen >> 16) & 0xff);
+        header[7] = (byte) ((totalDataLen >> 24) & 0xff);
+        header[8] = 'W'; header[9] = 'A'; header[10] = 'V'; header[11] = 'E';
+        header[12] = 'f'; header[13] = 'm'; header[14] = 't'; header[15] = ' ';
+        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0;
+        header[20] = 1; header[21] = 0;
+        header[22] = 1; header[23] = 0;
+        header[24] = (byte) (sampleRate & 0xff);
+        header[25] = (byte) ((sampleRate >> 8) & 0xff);
+        header[26] = (byte) ((sampleRate >> 16) & 0xff);
+        header[27] = (byte) ((sampleRate >> 24) & 0xff);
+        header[28] = (byte) (byteRate & 0xff);
+        header[29] = (byte) ((byteRate >> 8) & 0xff);
+        header[30] = (byte) ((byteRate >> 16) & 0xff);
+        header[31] = (byte) ((byteRate >> 24) & 0xff);
+        header[32] = 2; header[33] = 0;
+        header[34] = 16; header[35] = 0;
+        header[36] = 'd'; header[37] = 'a'; header[38] = 't'; header[39] = 'a';
+        header[40] = (byte) (pcm.length & 0xff);
+        header[41] = (byte) ((pcm.length >> 8) & 0xff);
+        header[42] = (byte) ((pcm.length >> 16) & 0xff);
+        header[43] = (byte) ((pcm.length >> 24) & 0xff);
+
+        byte[] wav = new byte[44 + pcm.length];
+        System.arraycopy(header, 0, wav, 0, 44);
+        System.arraycopy(pcm, 0, wav, 44, pcm.length);
+        return wav;
     }
 
     @PluginMethod

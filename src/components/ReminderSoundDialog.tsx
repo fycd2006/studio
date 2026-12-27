@@ -19,12 +19,17 @@ import { useTimer } from "@/lib/timer-context";
 import { useTranslation } from "@/lib/i18n-context";
 import { useToast } from "@/hooks/use-toast";
 import { playPreviewWavBytes, ringAlarm, stopAlarm, useAlarmAudio } from "@/lib/alarm-audio";
-import { base64ToUint8Array, encodeMonoWavPcm16 } from "@/lib/alarm-wav";
+import { base64ToUint8Array, encodeMonoWavPcm16, parseWavPcm } from "@/lib/alarm-wav";
 import {
   decodeAudioBlobToMono,
   processCustomAlarmAudio,
 } from "@/lib/audio-processor";
-import { isCapacitorNative, requestNativeMicrophonePermission } from "@/lib/capacitor-bridge";
+import {
+  addNativeRecordingListener,
+  isCapacitorNative,
+  startNativeRecording,
+  stopNativeRecording,
+} from "@/lib/capacitor-bridge";
 import { triggerHaptic } from "@/lib/m3-motion";
 import { cn } from "@/lib/utils";
 import {
@@ -171,12 +176,16 @@ export function ReminderSoundDialog({
   const [activePreviewKey, setActivePreviewKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
-  const recordRafRef = useRef<number | null>(null);
-  const meterCtxRef = useRef<AudioContext | null>(null);
+  const captureCtxRef = useRef<AudioContext | null>(null);
+  const captureSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const captureProcRef = useRef<ScriptProcessorNode | null>(null);
+  const captureGainRef = useRef<GainNode | null>(null);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const pcmSampleRateRef = useRef<number>(16000);
+  const usingNativeRecorderRef = useRef(false);
+  const removeNativeRecListenerRef = useRef<(() => void) | null>(null);
   const stopPreviewRef = useRef<(() => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recordStartedAtRef = useRef(0);
@@ -200,36 +209,155 @@ export function ReminderSoundDialog({
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
     }
-    if (recordRafRef.current !== null) {
-      window.cancelAnimationFrame(recordRafRef.current);
-      recordRafRef.current = null;
+    if (removeNativeRecListenerRef.current) {
+      removeNativeRecListenerRef.current();
+      removeNativeRecListenerRef.current = null;
+    }
+    if (captureProcRef.current) {
+      captureProcRef.current.onaudioprocess = null;
+      try {
+        captureProcRef.current.disconnect();
+      } catch {
+        /* ignore */
+      }
+      captureProcRef.current = null;
+    }
+    if (captureSourceRef.current) {
+      try {
+        captureSourceRef.current.disconnect();
+      } catch {
+        /* ignore */
+      }
+      captureSourceRef.current = null;
+    }
+    if (captureGainRef.current) {
+      try {
+        captureGainRef.current.disconnect();
+      } catch {
+        /* ignore */
+      }
+      captureGainRef.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
-    if (meterCtxRef.current) {
-      void meterCtxRef.current.close().catch(() => {});
-      meterCtxRef.current = null;
+    if (captureCtxRef.current) {
+      void captureCtxRef.current.close().catch(() => {});
+      captureCtxRef.current = null;
     }
-    recorderRef.current = null;
     setInputLevel(0);
   }, []);
 
-  const stopRecording = useCallback(() => {
-    const rec = recorderRef.current;
-    if (rec && rec.state !== "inactive") {
-      try {
-        rec.stop();
-      } catch {
-        releaseRecordingResources();
-        setIsRecording(false);
+  const applyCapturedSamples = useCallback(
+    (samples: Float32Array, sampleRate: number, sourceLabel: string) => {
+      if (samples.length === 0) {
+        setErrorMsg(isEn ? "No audio was captured. Please try again." : "未錄到任何音訊，請再試一次。");
+        return;
       }
+      let peak = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const abs = Math.abs(samples[i]);
+        if (abs > peak) peak = abs;
+      }
+      if (peak < 0.005) {
+        const msg = isEn
+          ? "Recording is completely silent. Check microphone permissions or move closer to the mic."
+          : "錄到的聲音幾乎是靜音，請確認麥克風沒有被遮住或權限是否正常。";
+        setErrorMsg(msg);
+        toast({ title: isEn ? "Silent recording" : "未偵測到人聲", description: msg, variant: "destructive" });
+        return;
+      }
+      const previewSamples = samples.slice(0, Math.min(samples.length, sampleRate * 12));
+      const rawWavBytes = encodeMonoWavPcm16(previewSamples, sampleRate);
+      setOptions(
+        isTimeupSlot ? { ...DEFAULT_TIMEUP_PROCESS_OPTIONS } : { ...DEFAULT_AUDIO_PROCESS_OPTIONS },
+      );
+      setDraft({
+        samples,
+        sampleRate,
+        durationSec: samples.length / sampleRate,
+        rawWavBytes,
+        sourceLabel,
+      });
+      setSoundName((prev) => prev.trim() || sourceLabel.slice(0, SOUND_NAME_MAX_LENGTH));
+    },
+    [isEn, isTimeupSlot, toast],
+  );
+
+  const stopRecording = useCallback(() => {
+    if (usingNativeRecorderRef.current) {
+      usingNativeRecorderRef.current = false;
+      releaseRecordingResources();
+      if (mountedRef.current) {
+        setIsRecording(false);
+        setRecordingMs(0);
+      }
+      void stopNativeRecording().then((result) => {
+        if (!mountedRef.current) return;
+        if (!result || !result.audioBase64) {
+          setErrorMsg(isEn ? "No audio was captured. Please try again." : "未錄到任何音訊，請再試一次。");
+          return;
+        }
+        try {
+          const wavBytes = base64ToUint8Array(result.audioBase64);
+          const copy = new Uint8Array(wavBytes.byteLength);
+          copy.set(wavBytes);
+          const pcm = parseWavPcm(copy.buffer);
+          const floats = new Float32Array(pcm.samples.length);
+          for (let i = 0; i < pcm.samples.length; i++) {
+            floats[i] = pcm.samples[i] / 32768;
+          }
+          applyCapturedSamples(
+            floats,
+            pcm.sampleRate,
+            isTimeupSlot
+              ? isEn
+                ? "Time-up recording"
+                : "時間到錄音"
+              : isEn
+                ? "3-min recording"
+                : "3 分鐘錄音",
+          );
+        } catch {
+          setErrorMsg(isEn ? "Failed to read recorded audio." : "讀取錄音檔失敗，請重試。");
+        }
+      });
       return;
     }
+
+    const chunks = pcmChunksRef.current;
+    const sampleRate = pcmSampleRateRef.current;
+    pcmChunksRef.current = [];
+    const hadWebCapture = captureCtxRef.current !== null || streamRef.current !== null;
     releaseRecordingResources();
-    setIsRecording(false);
-  }, [releaseRecordingResources]);
+    if (mountedRef.current) {
+      setIsRecording(false);
+      setRecordingMs(0);
+    }
+
+    if (hadWebCapture && chunks.length > 0 && mountedRef.current) {
+      let totalLen = 0;
+      for (const c of chunks) totalLen += c.length;
+      const merged = new Float32Array(totalLen);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+      applyCapturedSamples(
+        merged,
+        sampleRate,
+        isTimeupSlot
+          ? isEn
+            ? "Time-up recording"
+            : "時間到錄音"
+          : isEn
+            ? "3-min recording"
+            : "3 分鐘錄音",
+      );
+    }
+  }, [applyCapturedSamples, isEn, isTimeupSlot, releaseRecordingResources]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -301,7 +429,43 @@ export function ReminderSoundDialog({
     setErrorMsg(null);
     stopPreview();
 
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    // Path 1: Android Capacitor native AudioRecord (avoids WebView MediaRecorder & dual-permission bugs).
+    if (isCapacitorNative()) {
+      const nativeRes = await startNativeRecording();
+      if (!mountedRef.current) {
+        if (nativeRes.started) void stopNativeRecording();
+        return;
+      }
+      if (nativeRes.denied) {
+        const msg = isEn
+          ? "Microphone permission was denied. Enable it in system settings or upload an audio file."
+          : "尚未開啟麥克風權限，請到系統設定允許或改用上傳音檔。";
+        setErrorMsg(msg);
+        toast({ title: isEn ? "Permission denied" : "沒有麥克風權限", description: msg, variant: "destructive" });
+        return;
+      }
+      if (nativeRes.started) {
+        usingNativeRecorderRef.current = true;
+        setRecordingMs(0);
+        setIsRecording(true);
+        removeNativeRecListenerRef.current = addNativeRecordingListener(
+          ({ level, elapsedMs }) => {
+            if (!mountedRef.current) return;
+            setInputLevel(level);
+            setRecordingMs(Math.min(elapsedMs, MAX_CUSTOM_SOUND_SECONDS * 1000));
+          },
+          () => {
+            if (!mountedRef.current || !usingNativeRecorderRef.current) return;
+            stopRecording();
+          },
+        );
+        return;
+      }
+      // Fall through to Web PCM capture if running on an older APK shell (< 2.15.1)
+    }
+
+    // Path 2: Single-AudioContext Direct Float32 PCM capture (reliable across iOS Safari, Android Chrome & desktop).
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       const msg = isEn
         ? "This browser does not support audio recording. Please upload an audio file instead."
         : "此瀏覽器不支援直接錄音，請改用「上傳音檔」。";
@@ -310,102 +474,98 @@ export function ReminderSoundDialog({
       return;
     }
 
-    if (isCapacitorNative()) {
-      const granted = await requestNativeMicrophonePermission();
-      if (!granted) {
-        const msg = isEn
-          ? "Microphone permission was denied. Enable it in system settings or upload an audio file."
-          : "尚未開啟麥克風權限，請到系統設定允許或改用上傳音檔。";
-        setErrorMsg(msg);
-        toast({ title: isEn ? "Permission denied" : "沒有麥克風權限", description: msg, variant: "destructive" });
-        return;
-      }
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) {
+      const msg = isEn
+        ? "Audio capture is not supported in this browser."
+        : "此瀏覽器不支援音訊擷取，請改用「上傳音檔」。";
+      setErrorMsg(msg);
+      toast({ title: isEn ? "Recording unavailable" : "無法錄音", description: msg, variant: "destructive" });
+      return;
+    }
+
+    // Create & resume AudioContext inside the user gesture BEFORE awaiting getUserMedia (required by iOS Safari).
+    const ctx = new Ctor();
+    captureCtxRef.current = ctx;
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: false,
-        },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch (constraintErr) {
+        if (
+          constraintErr instanceof Error &&
+          (constraintErr.name === "OverconstrainedError" || constraintErr.name === "TypeError")
+        ) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
+
       if (!mountedRef.current) {
         stream.getTracks().forEach((track) => track.stop());
+        void ctx.close().catch(() => {});
+        captureCtxRef.current = null;
         return;
       }
 
-      streamRef.current = stream;
-      chunksRef.current = [];
-
-      const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
-      const preferredMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported?.(m));
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
-        : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        chunksRef.current = [];
-        releaseRecordingResources();
-        if (mountedRef.current) {
-          setIsRecording(false);
-          setRecordingMs(0);
-        }
-        if (blob.size > 0) {
-          void loadDecodedBlob(blob, isEn ? "3-min recording" : "3 分鐘錄音");
-        }
-      };
-
-      recorder.onerror = () => {
-        releaseRecordingResources();
-        if (mountedRef.current) {
-          setIsRecording(false);
-          setErrorMsg(isEn ? "Recording failed" : "錄音中斷，請重試");
-        }
-      };
-
-      // Drive live level bar with AnalyserNode instead of CSS keyframe animation.
-      try {
-        const Ctor =
-          window.AudioContext ??
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (Ctor) {
-          const ctx = new Ctor();
-          meterCtxRef.current = ctx;
-          const src = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          src.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          const tickLevel = () => {
-            if (!mountedRef.current || !meterCtxRef.current) return;
-            analyser.getByteTimeDomainData(data);
-            let maxDev = 0;
-            for (let i = 0; i < data.length; i++) {
-              const dev = Math.abs(data[i] - 128) / 128;
-              if (dev > maxDev) maxDev = dev;
-            }
-            setInputLevel(Math.min(1, maxDev * 2.2));
-            recordRafRef.current = window.requestAnimationFrame(tickLevel);
-          };
-          recordRafRef.current = window.requestAnimationFrame(tickLevel);
-        }
-      } catch {
-        /* meter is optional */
+      if (ctx.state === "suspended") {
+        await ctx.resume().catch(() => {});
       }
+
+      streamRef.current = stream;
+      pcmChunksRef.current = [];
+      pcmSampleRateRef.current = ctx.sampleRate;
+
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      captureSourceRef.current = source;
+      captureProcRef.current = processor;
+      captureGainRef.current = silentGain;
+
+      const maxSamples = Math.round(ctx.sampleRate * (MAX_CUSTOM_SOUND_SECONDS + 0.5));
+      let collected = 0;
+
+      processor.onaudioprocess = (event) => {
+        if (!mountedRef.current || captureCtxRef.current !== ctx) return;
+        const input = event.inputBuffer.getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < input.length; i++) {
+          const abs = Math.abs(input[i]);
+          if (abs > peak) peak = abs;
+        }
+        setInputLevel(Math.min(1, peak * 2.5));
+
+        if (collected < maxSamples) {
+          const copy = new Float32Array(input.length);
+          copy.set(input);
+          pcmChunksRef.current.push(copy);
+          collected += copy.length;
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
 
       recordStartedAtRef.current = Date.now();
       setRecordingMs(0);
       setIsRecording(true);
-      recorder.start();
 
       recordTimerRef.current = window.setInterval(() => {
         const elapsed = Date.now() - recordStartedAtRef.current;
@@ -415,16 +575,17 @@ export function ReminderSoundDialog({
         }
       }, 100);
     } catch (err) {
+      pcmChunksRef.current = [];
       releaseRecordingResources();
       setIsRecording(false);
       const msg =
         err instanceof Error && err.name === "NotAllowedError"
           ? isEn
             ? "Microphone access blocked. Allow microphone permission or upload a file."
-            : "麥克風存取被封鎖，請允許權限後重試或改用上傳音檔。"
+            : "麥克風存取被封鎖，請允許權限後重試（Android App 請更新至 v2.15.1 以上）。"
           : isEn
             ? "Could not start recording."
-            : "無法啟動錄音，請確認裝置有麥克風。";
+            : "無法啟動錄音，請確認裝置有麥克風或改用上傳音檔。";
       setErrorMsg(msg);
       toast({ title: isEn ? "Recording failed" : "錄音失敗", description: msg, variant: "destructive" });
     }

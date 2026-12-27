@@ -2,9 +2,10 @@
  * 純 TypeScript 音訊處理引擎（無外部依賴，瀏覽器與 Node 單元測試結果一致）。
  *
  * 功能：
- *  1. 降取樣、前後靜音自動裁切
- *  2. 廣播人聲美化（去直流、100Hz 高通降噪、EQ 人聲增強、軟膝壓縮器、-1 dBFS 正規化、淡入淡出）
- *  3. YIN 音高偵測 + Auto-Tune 音階吸附修音（自然修音 / 電音感，支援 C 大調 / 半音階）
+ *  1. 4 階 Butterworth 反混疊低通濾波 + 三次 Hermite 內插重採樣
+ *  2. 廣播人聲美化（去直流、85Hz 高通、溫和向下雜訊門限、EQ、RMS 軟壓縮、響度正規化、淡入淡出）
+ *  3. 真正的 TD-PSOLA（Pitch-Synchronous Overlap-Add）Auto-Tune 修音：
+ *     嚴格有聲偵測 + 5 幀中位數濾波防八度跳動 + 聲門峰值同步視窗疊加 + 有聲／無聲邊界交叉淡化
  *  4. 編碼為單聲道 16-bit PCM WAV 並保證 base64 <= 330 KB（供 Firestore 單文件同步）
  */
 import { encodeMonoWavPcm16, uint8ArrayToBase64 } from "@/lib/alarm-wav";
@@ -56,8 +57,100 @@ function applyFades(samples: Float32Array, sampleRate: number, fadeInMs = 15, fa
   }
 }
 
+function computeActiveSpeechRms(samples: Float32Array, sampleRate: number): number {
+  const frameSize = Math.max(1, Math.round(sampleRate * 0.02));
+  const frameCount = Math.floor(samples.length / frameSize);
+  if (frameCount === 0) {
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    return Math.sqrt(sumSq / Math.max(1, samples.length));
+  }
+  const rmsList: number[] = [];
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * frameSize;
+    let sumSq = 0;
+    for (let i = 0; i < frameSize; i++) {
+      const v = samples[start + i];
+      sumSq += v * v;
+    }
+    rmsList.push(Math.sqrt(sumSq / frameSize));
+  }
+  rmsList.sort((a, b) => b - a);
+  const topCount = Math.max(1, Math.ceil(rmsList.length * 0.4));
+  let sum = 0;
+  for (let i = 0; i < topCount; i++) sum += rmsList[i];
+  return sum / topCount;
+}
+
 /**
- * 單聲道重採樣：降取樣前先套 3-tap 低通濾波減少混疊，再做線性內插。
+ * Direct Form II Transposed 雙二階濾波器（Biquad）。
+ */
+export function applyBiquad(
+  samples: Float32Array,
+  b0: number,
+  b1: number,
+  b2: number,
+  a1: number,
+  a2: number,
+): Float32Array {
+  const out = new Float32Array(samples.length);
+  let z1 = 0;
+  let z2 = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i];
+    const y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    out[i] = y;
+  }
+  return out;
+}
+
+function lowPassCoeffs(sampleRate: number, cutoffHz: number, q = 0.707) {
+  const w0 = (2 * Math.PI * Math.min(cutoffHz, sampleRate * 0.48)) / sampleRate;
+  const cosW0 = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: (1 - cosW0) / 2 / a0,
+    b1: (1 - cosW0) / a0,
+    b2: (1 - cosW0) / 2 / a0,
+    a1: (-2 * cosW0) / a0,
+    a2: (1 - alpha) / a0,
+  };
+}
+
+function highPassCoeffs(sampleRate: number, cutoffHz: number, q = 0.707) {
+  const w0 = (2 * Math.PI * cutoffHz) / sampleRate;
+  const cosW0 = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: (1 + cosW0) / 2 / a0,
+    b1: -(1 + cosW0) / a0,
+    b2: (1 + cosW0) / 2 / a0,
+    a1: (-2 * cosW0) / a0,
+    a2: (1 - alpha) / a0,
+  };
+}
+
+function peakingEqCoeffs(sampleRate: number, freqHz: number, gainDb: number, q = 1.0) {
+  const w0 = (2 * Math.PI * Math.min(freqHz, sampleRate * 0.45)) / sampleRate;
+  const cosW0 = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a = Math.pow(10, gainDb / 40);
+  const a0 = 1 + alpha / a;
+  return {
+    b0: (1 + alpha * a) / a0,
+    b1: (-2 * cosW0) / a0,
+    b2: (1 - alpha * a) / a0,
+    a1: (-2 * cosW0) / a0,
+    a2: (1 - alpha / a) / a0,
+  };
+}
+
+/**
+ * 單聲道重採樣：降取樣前套 4 階 Butterworth 低通濾波防止高頻混疊，再以三次 Hermite 內插取樣。
  */
 export function resampleMono(samples: Float32Array, fromRate: number, toRate: number): Float32Array {
   if (samples.length === 0 || fromRate <= 0 || toRate <= 0) return new Float32Array(0);
@@ -67,27 +160,33 @@ export function resampleMono(samples: Float32Array, fromRate: number, toRate: nu
 
   let src = samples;
   if (toRate < fromRate) {
-    const filtered = new Float32Array(samples.length);
-    filtered[0] = samples[0];
-    for (let i = 1; i < samples.length - 1; i++) {
-      filtered[i] = 0.25 * samples[i - 1] + 0.5 * samples[i] + 0.25 * samples[i + 1];
-    }
-    if (samples.length > 1) {
-      filtered[samples.length - 1] = samples[samples.length - 1];
-    }
-    src = filtered;
+    const cutoff = 0.42 * toRate;
+    const s1 = lowPassCoeffs(fromRate, cutoff, 0.5411961);
+    const s2 = lowPassCoeffs(fromRate, cutoff, 1.306563);
+    src = applyBiquad(src, s1.b0, s1.b1, s1.b2, s1.a1, s1.a2);
+    src = applyBiquad(src, s2.b0, s2.b1, s2.b2, s2.a1, s2.a2);
   }
 
   const ratio = fromRate / toRate;
   const outLength = Math.max(1, Math.round(samples.length / ratio));
   const out = new Float32Array(outLength);
+  const lastIdx = src.length - 1;
+
   for (let i = 0; i < outLength; i++) {
     const pos = i * ratio;
     const idx = Math.floor(pos);
-    const frac = pos - idx;
-    const s0 = src[Math.min(idx, src.length - 1)];
-    const s1 = src[Math.min(idx + 1, src.length - 1)];
-    out[i] = s0 + (s1 - s0) * frac;
+    const t = pos - idx;
+
+    const p0 = src[clamp(idx - 1, 0, lastIdx)];
+    const p1 = src[clamp(idx, 0, lastIdx)];
+    const p2 = src[clamp(idx + 1, 0, lastIdx)];
+    const p3 = src[clamp(idx + 2, 0, lastIdx)];
+
+    // Catmull-Rom / cubic Hermite interpolation
+    const a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+    const b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+    const c = -0.5 * p0 + 0.5 * p2;
+    out[i] = ((a * t + b) * t + c) * t + p1;
   }
   return out;
 }
@@ -155,114 +254,102 @@ export function trimSilence(
 }
 
 /**
- * Direct Form II Transposed 雙二階濾波器（Biquad）。
+ * 溫和向下雜訊門限（Soft Noise Expander）：低於人聲平均響度 -34 dB 的底噪平滑衰減最多 -12 dB。
  */
-export function applyBiquad(
-  samples: Float32Array,
-  b0: number,
-  b1: number,
-  b2: number,
-  a1: number,
-  a2: number,
-): Float32Array {
+function applySoftNoiseExpander(samples: Float32Array, sampleRate: number): Float32Array {
+  const speechRms = computeActiveSpeechRms(samples, sampleRate);
+  if (speechRms < 1e-4) return new Float32Array(samples);
+
+  const openThreshold = speechRms * Math.pow(10, -34 / 20);
+  const minGain = Math.pow(10, -12 / 20); // -12 dB floor
+  const attackCoeff = Math.exp(-1 / Math.max(1, 0.015 * sampleRate));
+  const releaseCoeff = Math.exp(-1 / Math.max(1, 0.08 * sampleRate));
+  const envCoeff = Math.exp(-1 / Math.max(1, 0.01 * sampleRate));
+
   const out = new Float32Array(samples.length);
-  let z1 = 0;
-  let z2 = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const x = samples[i];
-    const y = b0 * x + z1;
-    z1 = b1 * x - a1 * y + z2;
-    z2 = b2 * x - a2 * y;
-    out[i] = y;
-  }
-  return out;
-}
-
-function highPassCoeffs(sampleRate: number, cutoffHz: number, q = 0.707) {
-  const w0 = (2 * Math.PI * cutoffHz) / sampleRate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * q);
-  const a0 = 1 + alpha;
-  return {
-    b0: (1 + cosW0) / 2 / a0,
-    b1: -(1 + cosW0) / a0,
-    b2: (1 + cosW0) / 2 / a0,
-    a1: (-2 * cosW0) / a0,
-    a2: (1 - alpha) / a0,
-  };
-}
-
-function peakingEqCoeffs(sampleRate: number, freqHz: number, gainDb: number, q = 1.0) {
-  const w0 = (2 * Math.PI * Math.min(freqHz, sampleRate * 0.45)) / sampleRate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * q);
-  const a = Math.pow(10, gainDb / 40);
-  const a0 = 1 + alpha / a;
-  return {
-    b0: (1 + alpha * a) / a0,
-    b1: (-2 * cosW0) / a0,
-    b2: (1 - alpha * a) / a0,
-    a1: (-2 * cosW0) / a0,
-    a2: (1 - alpha / a) / a0,
-  };
-}
-
-function applySoftCompressor(
-  samples: Float32Array,
-  sampleRate: number,
-  thresholdDb = -16,
-  ratio = 3.5,
-  attackMs = 8,
-  releaseMs = 90,
-): Float32Array {
-  const out = new Float32Array(samples.length);
-  const attackCoeff = Math.exp(-1 / Math.max(1, (attackMs / 1000) * sampleRate));
-  const releaseCoeff = Math.exp(-1 / Math.max(1, (releaseMs / 1000) * sampleRate));
   let env = 0;
+  let gain = 1;
 
   for (let i = 0; i < samples.length; i++) {
     const abs = Math.abs(samples[i]);
-    const coeff = abs > env ? attackCoeff : releaseCoeff;
-    env = coeff * env + (1 - coeff) * abs;
-
-    const envDb = 20 * Math.log10(Math.max(env, 1e-6));
-    let gainDb = 0;
-    if (envDb > thresholdDb) {
-      gainDb = (thresholdDb + (envDb - thresholdDb) / ratio) - envDb;
-    }
-    const gain = Math.pow(10, gainDb / 20);
+    env = envCoeff * env + (1 - envCoeff) * abs;
+    const targetGain =
+      env >= openThreshold
+        ? 1
+        : Math.max(minGain, env / Math.max(openThreshold, 1e-6));
+    const coeff = targetGain > gain ? attackCoeff : releaseCoeff;
+    gain = coeff * gain + (1 - coeff) * targetGain;
     out[i] = samples[i] * gain;
   }
   return out;
 }
 
+function applyRmsCompressor(
+  samples: Float32Array,
+  sampleRate: number,
+  thresholdDb = -18,
+  ratio = 2.5,
+  attackMs = 12,
+  releaseMs = 120,
+): Float32Array {
+  const out = new Float32Array(samples.length);
+  const attackCoeff = Math.exp(-1 / Math.max(1, (attackMs / 1000) * sampleRate));
+  const releaseCoeff = Math.exp(-1 / Math.max(1, (releaseMs / 1000) * sampleRate));
+  const rmsWindowCoeff = Math.exp(-1 / Math.max(1, 0.015 * sampleRate));
+  let rmsSq = 0;
+  let gainEnv = 1;
+
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i];
+    rmsSq = rmsWindowCoeff * rmsSq + (1 - rmsWindowCoeff) * x * x;
+    const rmsDb = 20 * Math.log10(Math.max(Math.sqrt(rmsSq), 1e-6));
+
+    let targetGainDb = 0;
+    if (rmsDb > thresholdDb) {
+      targetGainDb = (thresholdDb + (rmsDb - thresholdDb) / ratio) - rmsDb;
+    }
+    const targetGain = Math.pow(10, targetGainDb / 20);
+    const coeff = targetGain < gainEnv ? attackCoeff : releaseCoeff;
+    gainEnv = coeff * gainEnv + (1 - coeff) * targetGain;
+    out[i] = x * gainEnv;
+  }
+  return out;
+}
+
 /**
- * 廣播人聲美化：去直流 → 100Hz 高通降噪 → 280Hz 去悶 → 3kHz 人聲清晰度增強 → 軟壓縮 → -1 dBFS 正規化 → 淡入淡出。
+ * 廣播人聲美化：去直流 → 85Hz 高通 → 溫和雜訊門限 → 平滑人聲 EQ → RMS 軟壓縮 → 上限 8x 響度正規化 → 淡入淡出。
  */
 export function applyBroadcastVocalPolish(samples: Float32Array, sampleRate: number): Float32Array {
   if (samples.length === 0) return new Float32Array(0);
 
   let signal = removeDcOffset(samples);
 
-  const hp = highPassCoeffs(sampleRate, 100, 0.707);
+  const hp = highPassCoeffs(sampleRate, 85, 0.707);
   signal = applyBiquad(signal, hp.b0, hp.b1, hp.b2, hp.a1, hp.a2);
 
-  const mudCut = peakingEqCoeffs(sampleRate, 280, -2.0, 1.0);
+  signal = applySoftNoiseExpander(signal, sampleRate);
+
+  const mudCut = peakingEqCoeffs(sampleRate, 250, -1.5, 1.0);
   signal = applyBiquad(signal, mudCut.b0, mudCut.b1, mudCut.b2, mudCut.a1, mudCut.a2);
 
-  const presence = peakingEqCoeffs(sampleRate, 3000, 3.5, 1.1);
+  const presence = peakingEqCoeffs(sampleRate, 2800, 2.5, 1.0);
   signal = applyBiquad(signal, presence.b0, presence.b1, presence.b2, presence.a1, presence.a2);
 
-  signal = applySoftCompressor(signal, sampleRate, -16, 3.5, 8, 90);
+  signal = applyRmsCompressor(signal, sampleRate, -18, 2.5, 12, 120);
 
+  // Normalize active speech RMS toward -15 dBFS, capped at 8x so quiet rooms never hiss loudly.
+  const activeRms = computeActiveSpeechRms(signal, sampleRate);
   let peak = 0;
   for (let i = 0; i < signal.length; i++) {
     const abs = Math.abs(signal[i]);
     if (abs > peak) peak = abs;
   }
 
-  const targetPeak = Math.pow(10, -1 / 20); // ~0.891 (-1 dBFS)
-  const makeup = peak > 1e-4 ? Math.min(18, targetPeak / peak) : 1;
+  const targetRms = Math.pow(10, -15 / 20); // ~0.178
+  const rmsGain = activeRms > 1e-4 ? targetRms / activeRms : 1;
+  const peakSafeGain = peak > 1e-4 ? 0.92 / peak : 1;
+  const makeup = Math.min(8.0, Math.max(rmsGain, peakSafeGain * 0.72), peakSafeGain * 1.15);
+
   for (let i = 0; i < signal.length; i++) {
     signal[i] = softLimit(signal[i] * makeup, 0.85, 0.96);
   }
@@ -279,12 +366,12 @@ export function detectPitchYin(
   sampleRate: number,
   minHz = 85,
   maxHz = 520,
-): { hz: number; probability: number } | null {
+  cmndfThreshold = 0.16,
+): { hz: number; probability: number; cmndf: number } | null {
   const minTau = Math.max(2, Math.floor(sampleRate / maxHz));
   const maxTau = Math.min(Math.floor(frame.length / 2), Math.floor(sampleRate / minHz));
   if (maxTau <= minTau + 2) return null;
 
-  const diff = new Float32Array(maxTau + 1);
   const cmndf = new Float32Array(maxTau + 1);
   cmndf[0] = 1;
 
@@ -298,15 +385,13 @@ export function detectPitchYin(
       const delta = frame[i] - frame[i + tau];
       sum += delta * delta;
     }
-    diff[tau] = sum;
     runningSum += sum;
     cmndf[tau] = runningSum > 0 ? (sum * tau) / runningSum : 1;
   }
 
-  const threshold = 0.22;
   let tauEstimate = -1;
   for (let tau = minTau; tau <= maxTau; tau++) {
-    if (cmndf[tau] < threshold) {
+    if (cmndf[tau] < cmndfThreshold) {
       while (tau + 1 <= maxTau && cmndf[tau + 1] < cmndf[tau]) {
         tau++;
       }
@@ -315,18 +400,7 @@ export function detectPitchYin(
     }
   }
 
-  if (tauEstimate === -1) {
-    let bestTau = minTau;
-    let bestVal = cmndf[minTau];
-    for (let tau = minTau + 1; tau <= maxTau; tau++) {
-      if (cmndf[tau] < bestVal) {
-        bestVal = cmndf[tau];
-        bestTau = tau;
-      }
-    }
-    if (bestVal > 0.35) return null;
-    tauEstimate = bestTau;
-  }
+  if (tauEstimate === -1) return null;
 
   let betterTau = tauEstimate;
   if (tauEstimate > minTau && tauEstimate < maxTau) {
@@ -341,8 +415,8 @@ export function detectPitchYin(
 
   const hz = sampleRate / betterTau;
   if (!Number.isFinite(hz) || hz < minHz * 0.9 || hz > maxHz * 1.1) return null;
-  const probability = clamp(1 - cmndf[tauEstimate], 0, 1);
-  return { hz, probability };
+  const bestCmndf = cmndf[tauEstimate];
+  return { hz, probability: clamp(1 - bestCmndf, 0, 1), cmndf: bestCmndf };
 }
 
 /**
@@ -371,8 +445,150 @@ export function snapFrequencyToScale(hz: number, scale: AutoTuneScale, strength:
   return 440 * Math.pow(2, (targetMidi - 69) / 12);
 }
 
+interface VoicedSegment {
+  startFrame: number;
+  endFrame: number; // inclusive
+  startSample: number;
+  endSample: number;
+}
+
+function trackPitchContour(
+  samples: Float32Array,
+  sampleRate: number,
+  winSize: number,
+  hopSize: number,
+): { f0: Float32Array; segments: VoicedSegment[] } {
+  const frameCount = Math.max(0, Math.floor((samples.length - winSize) / hopSize) + 1);
+  const rawF0 = new Float32Array(frameCount);
+  const frameBuf = new Float32Array(winSize);
+  const speechRms = computeActiveSpeechRms(samples, sampleRate);
+  const rmsGate = Math.max(0.018, speechRms * 0.16);
+
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * hopSize;
+    let sumSq = 0;
+    for (let i = 0; i < winSize; i++) {
+      const v = samples[start + i];
+      frameBuf[i] = v;
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / winSize);
+    if (rms < rmsGate) continue;
+
+    const pitch = detectPitchYin(frameBuf, sampleRate, 85, 520, 0.16);
+    if (pitch) {
+      rawF0[f] = pitch.hz;
+    }
+  }
+
+  // 5-frame median filter on voiced frames removes single-frame octave jumps.
+  const f0 = new Float32Array(frameCount);
+  for (let f = 0; f < frameCount; f++) {
+    if (rawF0[f] <= 0) continue;
+    const neighbors: number[] = [];
+    for (let k = Math.max(0, f - 2); k <= Math.min(frameCount - 1, f + 2); k++) {
+      if (rawF0[k] > 0) neighbors.push(rawF0[k]);
+    }
+    if (neighbors.length < 2) continue;
+    neighbors.sort((a, b) => a - b);
+    f0[f] = neighbors[Math.floor(neighbors.length / 2)];
+  }
+
+  // Group contiguous voiced frames and discard blips shorter than 3 frames (30ms).
+  const segments: VoicedSegment[] = [];
+  let i = 0;
+  while (i < frameCount) {
+    if (f0[i] <= 0) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < frameCount && f0[j + 1] > 0) j++;
+    if (j - i + 1 >= 3) {
+      const startSample = Math.max(0, i * hopSize);
+      const endSample = Math.min(samples.length - 1, j * hopSize + winSize);
+      segments.push({ startFrame: i, endFrame: j, startSample, endSample });
+    } else {
+      for (let k = i; k <= j; k++) f0[k] = 0;
+    }
+    i = j + 1;
+  }
+
+  return { f0, segments };
+}
+
+function interpolateF0AtSample(
+  sampleIdx: number,
+  seg: VoicedSegment,
+  f0: Float32Array,
+  winSize: number,
+  hopSize: number,
+): number {
+  const halfWin = winSize * 0.5;
+  const pos = clamp((sampleIdx - halfWin) / hopSize, seg.startFrame, seg.endFrame);
+  const idx0 = Math.floor(pos);
+  const idx1 = Math.min(seg.endFrame, idx0 + 1);
+  const frac = pos - idx0;
+  const v0 = f0[idx0] > 0 ? f0[idx0] : f0[seg.startFrame];
+  const v1 = f0[idx1] > 0 ? f0[idx1] : v0;
+  return v0 + (v1 - v0) * frac;
+}
+
+function extractPitchMarks(
+  samples: Float32Array,
+  sampleRate: number,
+  seg: VoicedSegment,
+  f0: Float32Array,
+  winSize: number,
+  hopSize: number,
+): number[] {
+  const marks: number[] = [];
+  let cursor = seg.startSample;
+  const initT0 = sampleRate / Math.max(85, f0[seg.startFrame]);
+  const initSearchEnd = Math.min(seg.endSample, Math.floor(seg.startSample + initT0));
+  let bestPeakIdx = cursor;
+  let bestVal = -Infinity;
+  for (let i = seg.startSample; i <= initSearchEnd; i++) {
+    const abs = Math.abs(samples[i]);
+    if (abs > bestVal) {
+      bestVal = abs;
+      bestPeakIdx = i;
+    }
+  }
+  cursor = bestPeakIdx;
+  marks.push(cursor);
+
+  while (cursor < seg.endSample) {
+    const localHz = Math.max(85, interpolateF0AtSample(cursor, seg, f0, winSize, hopSize));
+    const T0 = sampleRate / localHz;
+    const expected = cursor + T0;
+    if (expected >= seg.endSample) break;
+
+    const radius = Math.max(2, Math.floor(T0 * 0.25));
+    const lo = Math.max(cursor + Math.floor(T0 * 0.5), Math.floor(expected - radius));
+    const hi = Math.min(seg.endSample, Math.ceil(expected + radius));
+    if (lo > hi) break;
+
+    let bestIdx = Math.round(expected);
+    let maxVal = -Infinity;
+    for (let i = lo; i <= hi; i++) {
+      // Match positive glottal peaks consistently to preserve waveform phase across marks.
+      if (samples[i] > maxVal) {
+        maxVal = samples[i];
+        bestIdx = i;
+      }
+    }
+    marks.push(bestIdx);
+    cursor = bestIdx;
+  }
+
+  return marks;
+}
+
 /**
- * Auto-Tune 音高修正（週期同步視窗重採樣 + Hann 疊加，保持時長不變）。
+ * TD-PSOLA Auto-Tune 音高修正：
+ * 僅在嚴格有聲段執行聲門峰值同步的 2-週期 Hann 視窗重疊相加，
+ * 輔音與靜音原樣保留並於邊界做 10ms 交叉淡化，避免破音、電音卡頓與共振峰失真。
  */
 export function applyAutoTune(
   samples: Float32Array,
@@ -384,91 +600,87 @@ export function applyAutoTune(
     return { samples: new Float32Array(samples), medianHz: null };
   }
 
-  const frameSize = Math.max(256, Math.round(sampleRate * 0.04)); // 40ms
+  const winSize = Math.max(256, Math.round(sampleRate * 0.03)); // 30ms
   const hopSize = Math.max(64, Math.round(sampleRate * 0.01)); // 10ms
-  if (samples.length < frameSize) {
+  if (samples.length < winSize) {
     return { samples: new Float32Array(samples), medianHz: null };
   }
 
-  const hann = new Float32Array(frameSize);
-  for (let i = 0; i < frameSize; i++) {
-    hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (frameSize - 1)));
+  const { f0, segments } = trackPitchContour(samples, sampleRate, winSize, hopSize);
+  const allVoiced: number[] = [];
+  for (let i = 0; i < f0.length; i++) {
+    if (f0[i] > 0) allVoiced.push(f0[i]);
+  }
+  let medianHz: number | null = null;
+  if (allVoiced.length > 0) {
+    allVoiced.sort((a, b) => a - b);
+    const mid = Math.floor(allVoiced.length / 2);
+    medianHz =
+      allVoiced.length % 2 === 0 ? (allVoiced[mid - 1] + allVoiced[mid]) / 2 : allVoiced[mid];
   }
 
-  const output = new Float32Array(samples.length);
-  const weightSum = new Float32Array(samples.length);
-  const frameBuf = new Float32Array(frameSize);
-  const detectedHzList: number[] = [];
+  const output = new Float32Array(samples);
+  if (segments.length === 0) {
+    return { samples: output, medianHz };
+  }
 
-  const strength = mode === "robot" ? 1.0 : 0.58;
+  const strength = mode === "robot" ? 1.0 : 0.6;
   const smoothAlpha = mode === "robot" ? 0.85 : 0.35;
-  let smoothedRatio = 1.0;
+  const boundaryFade = Math.max(1, Math.round(sampleRate * 0.01)); // 10ms crossfade
 
-  // Read head phase preserved across voiced frames for smooth pitch shifting without clicks.
-  let readPhase = 0;
+  for (const seg of segments) {
+    const marks = extractPitchMarks(samples, sampleRate, seg, f0, winSize, hopSize);
+    if (marks.length < 3) continue;
 
-  for (let start = 0; start + frameSize <= samples.length; start += hopSize) {
-    let sumSq = 0;
-    for (let i = 0; i < frameSize; i++) {
-      const v = samples[start + i];
-      frameBuf[i] = v;
-      sumSq += v * v;
-    }
-    const rms = Math.sqrt(sumSq / frameSize);
-    const pitch = rms > 0.015 ? detectPitchYin(frameBuf, sampleRate) : null;
+    const segLen = seg.endSample - seg.startSample + 1;
+    const synthAcc = new Float32Array(segLen);
+    const weightAcc = new Float32Array(segLen);
 
-    if (pitch) {
-      detectedHzList.push(pitch.hz);
-      const targetHz = snapFrequencyToScale(pitch.hz, scale, strength);
-      const rawRatio = clamp(targetHz / pitch.hz, 0.75, 1.35);
+    let markIdx = 0;
+    let tSynth = marks[0];
+    let smoothedRatio = 1.0;
+
+    while (tSynth <= seg.endSample) {
+      while (markIdx + 1 < marks.length && Math.abs(marks[markIdx + 1] - tSynth) < Math.abs(marks[markIdx] - tSynth)) {
+        markIdx++;
+      }
+      const tAnalysis = marks[markIdx];
+      const localHz = Math.max(85, interpolateF0AtSample(tAnalysis, seg, f0, winSize, hopSize));
+      const targetHz = snapFrequencyToScale(localHz, scale, strength);
+      const rawRatio = clamp(targetHz / localHz, 0.8, 1.25); // ±4 semitones max
       smoothedRatio = smoothedRatio + (rawRatio - smoothedRatio) * smoothAlpha;
 
-      const period = clamp(sampleRate / pitch.hz, sampleRate / 520, sampleRate / 85);
-      const center = frameSize * 0.5;
-      for (let i = 0; i < frameSize; i++) {
-        // Shift around frame center, wrapping cleanly across integer pitch periods inside the frame.
-        let pos = center + (i - center) * smoothedRatio + readPhase;
-        while (pos < 0) pos += period;
-        while (pos >= frameSize - 1) pos -= period;
+      const synthHz = clamp(localHz * smoothedRatio, 80, 560);
+      const analysisPeriod = Math.max(8, Math.round(sampleRate / localHz));
+      const synthPeriod = Math.max(8, sampleRate / synthHz);
 
-        const idx = Math.floor(pos);
-        const frac = pos - idx;
-        const sample =
-          frameBuf[idx] + (frameBuf[Math.min(idx + 1, frameSize - 1)] - frameBuf[idx]) * frac;
-        const w = hann[i];
-        output[start + i] += sample * w * w;
-        weightSum[start + i] += w * w;
+      // Extract a 2-period Hann-windowed grain centered on analysis pitch mark `tAnalysis`.
+      const halfGrain = analysisPeriod;
+      const grainLen = halfGrain * 2 + 1;
+      for (let g = -halfGrain; g <= halfGrain; g++) {
+        const srcIdx = tAnalysis + g;
+        const dstIdx = Math.round(tSynth) + g;
+        if (srcIdx < 0 || srcIdx >= samples.length) continue;
+        if (dstIdx < seg.startSample || dstIdx > seg.endSample) continue;
+        const w = 0.5 * (1 - Math.cos((2 * Math.PI * (g + halfGrain)) / (grainLen - 1)));
+        const localDst = dstIdx - seg.startSample;
+        synthAcc[localDst] += samples[srcIdx] * w;
+        weightAcc[localDst] += w;
       }
 
-      readPhase = (readPhase + hopSize * (smoothedRatio - 1)) % period;
-      if (readPhase < 0) readPhase += period;
-    } else {
-      smoothedRatio = smoothedRatio + (1.0 - smoothedRatio) * 0.25;
-      readPhase = 0;
-      for (let i = 0; i < frameSize; i++) {
-        const w = hann[i];
-        output[start + i] += frameBuf[i] * w * w;
-        weightSum[start + i] += w * w;
-      }
+      tSynth += synthPeriod;
     }
-  }
 
-  for (let i = 0; i < output.length; i++) {
-    if (weightSum[i] > 1e-4) {
-      output[i] = softLimit(output[i] / weightSum[i], 0.85, 0.96);
-    } else {
-      output[i] = samples[i];
+    for (let k = 0; k < segLen; k++) {
+      const dstIdx = seg.startSample + k;
+      const w = weightAcc[k];
+      if (w <= 1e-4) continue;
+      const tunedSample = synthAcc[k] / w;
+      let mix = 1;
+      if (k < boundaryFade) mix = k / boundaryFade;
+      else if (k >= segLen - boundaryFade) mix = (segLen - 1 - k) / boundaryFade;
+      output[dstIdx] = softLimit(samples[dstIdx] * (1 - mix) + tunedSample * mix, 0.85, 0.96);
     }
-  }
-
-  let medianHz: number | null = null;
-  if (detectedHzList.length > 0) {
-    detectedHzList.sort((a, b) => a - b);
-    const mid = Math.floor(detectedHzList.length / 2);
-    medianHz =
-      detectedHzList.length % 2 === 0
-        ? (detectedHzList[mid - 1] + detectedHzList[mid]) / 2
-        : detectedHzList[mid];
   }
 
   return { samples: output, medianHz };
@@ -548,7 +760,7 @@ function finalizeToWav(
 }
 
 /**
- * 處理自訂 3 分鐘提醒音效，輸出符合 Firestore 容量上限的單聲道 16-bit PCM WAV。
+ * 處理自訂提醒／輪播音效，輸出符合 Firestore 容量上限的單聲道 16-bit PCM WAV。
  */
 export function processCustomAlarmAudio(
   inputMono: Float32Array,
@@ -615,7 +827,7 @@ export function processCustomAlarmAudio(
 }
 
 /**
- * 瀏覽器端解碼上傳或錄音取得的音訊 Blob，混成單聲道 Float32Array。
+ * 瀏覽器端解碼上傳的音訊 Blob，混成單聲道 Float32Array。
  */
 export async function decodeAudioBlobToMono(
   blob: Blob,
