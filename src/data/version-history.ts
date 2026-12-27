@@ -19,6 +19,29 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.12.0",
+    "version": "2.12.0",
+    "label": "更新項目",
+    "date": "2026-12-27",
+    "title": "全螢幕鬧鐘、開始計時通知與設定引導",
+    "summary": "修正計時器時間到聲音無法完整響完的問題，新增全螢幕鬧鐘畫面與開始計時即時通知，並提供分平台設定引導與一鍵試跑。",
+    "changes": {
+      "added": [
+        "時間到全螢幕鬧鐘：Android 原生 App 支援鎖屏免解鎖跳出全螢幕鬧鐘頁（支援實體音量鍵靜音關閉），網頁與 App 內所有頁面時間到也會跳出全螢幕覆蓋層一鍵關閉",
+        "開始計時即時通知：偵測到開始計時立即跳出提醒橫幅與短震動，Android 原生 App 同步於通知欄常駐系統即時倒數列，暫停、重設或結束時自動收掉",
+        "跨平台鬧鐘與通知設定引導：計時頁固定顯示設定狀態入口，首次進入且權限未齊全時提供可略過引導卡；依 Android App、iOS Safari、iOS PWA、Android 瀏覽器與桌面瀏覽器提供對應步驟、一鍵跳轉系統設定與 5 秒全螢幕鬧鐘試跑"
+      ],
+      "improved": [
+        "Android 原生 App 改採前景服務搭配 AudioTrack 獨立音訊執行緒連續播放完整秒數（3–60 秒不斷音），並即時將響鈴與關閉狀態同步回畫面",
+        "將 Android App 殼層版本對齊為 v2.12.0，舊版 App 使用者於新版 APK 上架後將收到更新提醒"
+      ],
+      "fixed": [
+        "修正網頁版計時器因背景計時器節流與連點覆蓋導致時間到響鈴響一半就斷掉的問題（改為預先拼接單一連續 WAV 音檔播放）",
+        "修正 Android 原生 App 在時間到交接時誤停背景已開響鬧鐘的競態問題"
+      ]
+    }
+  },
+  {
     "id": "release-2.11.0",
     "version": "2.11.0",
     "label": "更新項目",
