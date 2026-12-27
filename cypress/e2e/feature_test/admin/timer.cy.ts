@@ -638,6 +638,7 @@ describe('行政中心 — 同步計時器', () => {
       (docs) => docs.filter((d) => d.slot === 'timeup').length === 1,
       { reason: '應新增第 1 首時間到輪播曲' },
     );
+    cy.getByTestId('reminder-sound-name-input').should('not.exist');
 
     cy.getByTestId('reminder-upload-input').selectFile(
       { contents: createWavBuffer(523), fileName: 'track-b.wav', mimeType: 'audio/wav' },

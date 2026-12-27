@@ -11,6 +11,7 @@ import {
   applyBroadcastVocalPolish,
   detectPitchYin,
   processCustomAlarmAudio,
+  resampleMono,
   trimSilence,
 } from "../../src/lib/audio-processor";
 import { MAX_CUSTOM_SOUND_BASE64_CHARS } from "../../src/types/timer-sound";
@@ -78,7 +79,7 @@ describe("音訊編解碼與自動調音處理", () => {
       const abs = Math.abs(polished[i]);
       if (abs > peak) peak = abs;
     }
-    assert.ok(peak >= 0.7, `預期美化後峰值 >= 0.70，實際 ${peak.toFixed(3)}`);
+    assert.ok(peak >= 0.4, `預期美化後峰值 >= 0.40（上限 8x 防放大底噪），實際 ${peak.toFixed(3)}`);
     assert.ok(peak <= 0.99, `預期美化後峰值 <= 0.99，實際 ${peak.toFixed(3)}`);
   });
 
@@ -154,5 +155,39 @@ describe("音訊編解碼與自動調音處理", () => {
       if (a > peak) peak = a;
     }
     assert.ok(peak >= 0.75, `預期音樂模式正規化峰值 >= 0.75，實際 ${peak.toFixed(3)}`);
+  });
+
+  it("48kHz→16kHz 反混疊低通濾波會大幅衰減 14kHz 超高頻訊號（> 20 dB）", () => {
+    const highFreq = synthSine(14000, 48000, 0.5, 0.8);
+    const downsampled = resampleMono(highFreq, 48000, 16000);
+    // Discard initial transient (first 10%)
+    const start = Math.floor(downsampled.length * 0.1);
+    let sumSq = 0;
+    for (let i = start; i < downsampled.length; i++) {
+      sumSq += downsampled[i] * downsampled[i];
+    }
+    const rmsOut = Math.sqrt(sumSq / (downsampled.length - start));
+    const rmsIn = 0.8 / Math.SQRT2;
+    const attenuationDb = 20 * Math.log10(Math.max(rmsOut, 1e-6) / rmsIn);
+    assert.ok(attenuationDb < -20, `預期 14kHz 衰減 < -20 dB，實際 ${attenuationDb.toFixed(1)} dB`);
+  });
+
+  it("applyAutoTune 處理無聲學週期的白噪音時不會爆音、產生 NaN 或失控放大", () => {
+    const sr = 16000;
+    const noise = new Float32Array(sr);
+    let seed = 42;
+    for (let i = 0; i < noise.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      noise[i] = ((seed / 0xffffffff) * 2 - 1) * 0.25;
+    }
+    const tuned = applyAutoTune(noise, sr, "robot", "C-major");
+    let peak = 0;
+    for (let i = 0; i < tuned.samples.length; i++) {
+      const s = tuned.samples[i];
+      assert.ok(Number.isFinite(s), `第 ${i} 個樣本非有限值`);
+      const abs = Math.abs(s);
+      if (abs > peak) peak = abs;
+    }
+    assert.ok(peak <= 0.99, `預期無爆音，實際峰值 ${peak.toFixed(3)}`);
   });
 });

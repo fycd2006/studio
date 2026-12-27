@@ -3,13 +3,21 @@
 import React, { useSyncExternalStore } from 'react';
 import {
   addNativeAlarmStateListener,
+  addNativePreviewEndedListener,
   isCapacitorNative,
   playNativeAlarm,
+  playNativePreviewWav,
   requestNativeNotificationPermission,
   showNativeNotification,
   stopNativeAlarm,
+  stopNativePreviewWav,
 } from '@/lib/capacitor-bridge';
-import { loopAlarmWavToDuration, parseWavPcm, stitchAlarmWav } from '@/lib/alarm-wav';
+import {
+  loopAlarmWavToDuration,
+  parseWavPcm,
+  stitchAlarmWav,
+  uint8ArrayToBase64,
+} from '@/lib/alarm-wav';
 import {
   buildAlarmSchedule,
   normalizeAlarmDuration,
@@ -144,47 +152,92 @@ export function setCustomReminderWav(wavBytes: Uint8Array | null, versionKey: st
   }
 }
 
+let nextPreviewId = 1;
+const previewEndCallbacks = new Map<number, () => void>();
+
 /**
  * 供設定視窗內即時試聽錄音／調音後的 WAV，回傳停止與釋放資源的函式。
+ * Android App 內會優先走原生的 `USAGE_ALARM`（鬧鐘音量），與實際響鈴音量一致；
+ * 網頁版或舊版 APK 則退回瀏覽器 `<audio>`（媒體音量）。
  */
 export function playPreviewWavBytes(wavBytes: Uint8Array, onEnded?: () => void): () => void {
-  if (typeof window === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-    onEnded?.();
-    return () => {};
-  }
-  const copy = new Uint8Array(wavBytes.byteLength);
-  copy.set(wavBytes);
-  const url = URL.createObjectURL(new Blob([copy], { type: 'audio/wav' }));
-  const audio = new Audio(url);
-  audio.volume = 1.0;
-
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    audio.removeEventListener('ended', handleEnded);
-    audio.removeEventListener('error', handleEnded);
-    try {
-      audio.pause();
-      audio.currentTime = 0;
-    } catch {
-      /* ignore */
+  const playViaWebAudio = (): (() => void) => {
+    if (typeof window === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      onEnded?.();
+      return () => {};
     }
-    URL.revokeObjectURL(url);
+    const copy = new Uint8Array(wavBytes.byteLength);
+    copy.set(wavBytes);
+    const url = URL.createObjectURL(new Blob([copy], { type: 'audio/wav' }));
+    const audio = new Audio(url);
+    audio.volume = 1.0;
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleEnded);
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        /* ignore */
+      }
+      URL.revokeObjectURL(url);
+    };
+
+    const handleEnded = () => {
+      cleanup();
+      onEnded?.();
+    };
+
+    audio.addEventListener('ended', handleEnded, { once: true });
+    audio.addEventListener('error', handleEnded, { once: true });
+    audio.play().catch(() => {
+      handleEnded();
+    });
+
+    return cleanup;
   };
 
-  const handleEnded = () => {
-    cleanup();
-    onEnded?.();
-  };
+  if (!isCapacitorNative()) {
+    return playViaWebAudio();
+  }
 
-  audio.addEventListener('ended', handleEnded, { once: true });
-  audio.addEventListener('error', handleEnded, { once: true });
-  audio.play().catch(() => {
-    handleEnded();
+  const previewId = nextPreviewId++;
+  let stopped = false;
+  let webCleanup: (() => void) | null = null;
+  previewEndCallbacks.set(previewId, () => {
+    if (!stopped) {
+      stopped = true;
+      onEnded?.();
+    }
   });
 
-  return cleanup;
+  const audioBase64 = uint8ArrayToBase64(wavBytes);
+  void playNativePreviewWav(audioBase64, previewId).then((played) => {
+    if (stopped) {
+      if (played) stopNativePreviewWav(previewId);
+      return;
+    }
+    if (!played) {
+      previewEndCallbacks.delete(previewId);
+      webCleanup = playViaWebAudio();
+    }
+  });
+
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    previewEndCallbacks.delete(previewId);
+    if (webCleanup) {
+      webCleanup();
+      webCleanup = null;
+      return;
+    }
+    stopNativePreviewWav(previewId);
+  };
 }
 
 let sharedContext: AudioContext | null = null;
@@ -797,9 +850,14 @@ export function useAlarmAudio(): AlarmAudio {
     try {
       if (!shortEl || !longEl) return false;
       const primeEndAlarm = prime(longEl);
-      shortEl.currentTime = 0;
-      shortEl.volume = 1;
-      const testSound = shortEl.play();
+      let testSound: Promise<void>;
+      if (isCapacitorNative()) {
+        testSound = prime(shortEl);
+      } else {
+        shortEl.currentTime = 0;
+        shortEl.volume = 1;
+        testSound = shortEl.play();
+      }
       const ctx = ensureContext();
       if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
       void preloadRawWav('timeup');
@@ -861,8 +919,17 @@ export function AlarmAudioElements(): React.JSX.Element {
       }
     });
 
+    const removePreviewListener = addNativePreviewEndedListener((previewId) => {
+      const cb = previewEndCallbacks.get(previewId);
+      if (cb) {
+        previewEndCallbacks.delete(previewId);
+        cb();
+      }
+    });
+
     return () => {
       removeNativeListener();
+      removePreviewListener();
     };
   }, []);
 

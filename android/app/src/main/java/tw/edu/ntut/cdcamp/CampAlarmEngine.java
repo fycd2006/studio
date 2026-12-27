@@ -58,6 +58,7 @@ public final class CampAlarmEngine {
     private static final String KEY_CUSTOM_TIMEUP_VERSION = "custom_timeup_version";
     private static final String CUSTOM_TIMEUP_PREFIX = "custom_timeup_";
     private static final int MAX_CUSTOM_TIMEUP_TRACKS = 8;
+    private static final int MAX_PREVIEW_WAV_BYTES = 3_000_000;
     private static final int LOOP_FADE_OUT_MS = 250;
 
     private static final int[] REMINDER_OFFSETS_MS = new int[]{0, 300, 1000, 1300};
@@ -79,6 +80,7 @@ public final class CampAlarmEngine {
     private volatile boolean ringingNow = false;
     private volatile long ringingUntilMs = 0L;
     private volatile String activePattern = null;
+    private volatile int activePreviewId = -1;
     private volatile int sequenceId = 0;
     private volatile boolean cancelled = false;
     private volatile AlarmStateListener stateListener;
@@ -420,6 +422,7 @@ public final class CampAlarmEngine {
         synchronized (playbackLock) {
             stopLocked(appContext, false);
             cancelled = false;
+            activePreviewId = -1;
             runId = ++sequenceId;
         }
 
@@ -622,12 +625,176 @@ public final class CampAlarmEngine {
             ringingNow = false;
             ringingUntilMs = 0L;
             activePattern = null;
+            activePreviewId = -1;
         }
         releaseWakeLocks();
         if (appContext != null) {
             CampNotificationHelper.cancelAlarmNotifications(appContext);
         }
         notifyState(false, 0L, prevPattern);
+    }
+
+    /**
+     * Plays a raw 16-bit PCM WAV clip once on {@link AudioAttributes#USAGE_ALARM}
+     * without vibration, screen wake lock, or alarmStateChanged notifications so
+     * in-dialog previews match actual alarm loudness without raising the dismiss banner.
+     */
+    public boolean playPreviewWav(Context context, byte[] wavBytes, int previewId, Runnable onFinished) {
+        if (context == null || wavBytes == null || wavBytes.length < 44 || wavBytes.length > MAX_PREVIEW_WAV_BYTES) {
+            return false;
+        }
+        final ParsedPcm clip;
+        try {
+            clip = parseWavPcm(wavBytes);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+
+        final byte[] pcmBytes = new byte[clip.samples.length * 2];
+        for (int i = 0; i < clip.samples.length; i++) {
+            short v = clip.samples[i];
+            pcmBytes[i * 2] = (byte) (v & 0xFF);
+            pcmBytes[i * 2 + 1] = (byte) ((v >> 8) & 0xFF);
+        }
+
+        final Context appContext = context.getApplicationContext();
+        final boolean wasRinging;
+        final String prevPattern;
+        final int runId;
+        synchronized (playbackLock) {
+            wasRinging = ringingNow;
+            prevPattern = activePattern;
+            stopLocked(appContext, true);
+            cancelled = false;
+            runId = ++sequenceId;
+            ringingNow = false;
+            ringingUntilMs = 0L;
+            activePattern = "preview";
+            activePreviewId = previewId;
+        }
+        if (wasRinging) {
+            notifyState(false, 0L, prevPattern);
+        }
+
+        Thread thread = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
+            AudioTrack track = null;
+            try {
+                requestAlarmAudioFocus(appContext);
+
+                int channelConfig = clip.numChannels == 1
+                        ? AudioFormat.CHANNEL_OUT_MONO
+                        : AudioFormat.CHANNEL_OUT_STEREO;
+                int minBuf = AudioTrack.getMinBufferSize(
+                        clip.sampleRate,
+                        channelConfig,
+                        AudioFormat.ENCODING_PCM_16BIT
+                );
+                if (minBuf <= 0) {
+                    minBuf = WRITE_CHUNK_BYTES * 2;
+                }
+                int bufferSize = Math.max(minBuf, WRITE_CHUNK_BYTES * 2);
+
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                AudioFormat format = new AudioFormat.Builder()
+                        .setSampleRate(clip.sampleRate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(channelConfig)
+                        .build();
+
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(format)
+                        .setBufferSizeInBytes(bufferSize)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build();
+
+                synchronized (playbackLock) {
+                    if (cancelled || runId != sequenceId) {
+                        track.release();
+                        return;
+                    }
+                    activeTrack = track;
+                }
+
+                track.play();
+
+                int offset = 0;
+                while (offset < pcmBytes.length && !cancelled && runId == sequenceId) {
+                    int toWrite = Math.min(WRITE_CHUNK_BYTES, pcmBytes.length - offset);
+                    int written = track.write(pcmBytes, offset, toWrite);
+                    if (written < 0) {
+                        break;
+                    }
+                    offset += written;
+                }
+
+                if (!cancelled && runId == sequenceId) {
+                    long waitUntil = System.currentTimeMillis() + 300L;
+                    while (!cancelled && runId == sequenceId && System.currentTimeMillis() < waitUntil) {
+                        try {
+                            Thread.sleep(25L);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // Best effort playback cleanup below
+            } finally {
+                synchronized (playbackLock) {
+                    if (activeTrack == track) {
+                        activeTrack = null;
+                    }
+                }
+                if (track != null) {
+                    try {
+                        track.pause();
+                        track.flush();
+                        track.stop();
+                    } catch (RuntimeException ignored) {}
+                    try {
+                        track.release();
+                    } catch (RuntimeException ignored) {}
+                }
+
+                boolean isCurrentRun;
+                synchronized (playbackLock) {
+                    isCurrentRun = runId == sequenceId;
+                    if (isCurrentRun) {
+                        playbackThread = null;
+                        activePattern = null;
+                        activePreviewId = -1;
+                    }
+                }
+                if (isCurrentRun) {
+                    abandonAlarmAudioFocus();
+                    if (onFinished != null) {
+                        mainHandler.post(onFinished);
+                    }
+                }
+            }
+        }, "cdcamp-preview-audio");
+
+        synchronized (playbackLock) {
+            playbackThread = thread;
+        }
+        thread.start();
+        return true;
+    }
+
+    public void stopPreview(Context context, int previewId) {
+        final Context appContext = context != null ? context.getApplicationContext() : null;
+        synchronized (playbackLock) {
+            if ("preview".equals(activePattern) && (previewId <= 0 || activePreviewId == previewId)) {
+                stopLocked(appContext, false);
+                activePattern = null;
+                activePreviewId = -1;
+            }
+        }
     }
 
     private void stopLocked(Context appContext, boolean cancelVib) {

@@ -44,6 +44,8 @@ interface SystemChromePluginInterface {
     remainingMs?: number;
   }>;
   stopAlarm(): Promise<void>;
+  playPreviewWav(options: { audioBase64: string; previewId: number }): Promise<{ played?: boolean }>;
+  stopPreviewWav(options?: { previewId?: number }): Promise<void>;
   getNotificationPermissionStatus(): Promise<Partial<NativeNotificationPermissionStatus>>;
   requestNotificationPermission(): Promise<Partial<NativeNotificationPermissionStatus>>;
   setCustomReminderSound(options: {
@@ -55,6 +57,8 @@ interface SystemChromePluginInterface {
     versionKey?: string;
   }): Promise<{ saved?: boolean; cleared?: boolean; count?: number }>;
   requestMicrophonePermission(): Promise<{ granted?: boolean }>;
+  startNativeRecording(): Promise<{ started?: boolean; denied?: boolean; sampleRate?: number }>;
+  stopNativeRecording(): Promise<{ audioBase64?: string; sampleRate?: number; durationMs?: number }>;
   showNotification(options: {
     title: string;
     body: string;
@@ -104,6 +108,18 @@ interface SystemChromePluginInterface {
   addListener(
     eventName: "fcmTokenRefreshed",
     listenerFunc: (event: { token?: string }) => void,
+  ): Promise<PluginListenerHandleLike>;
+  addListener(
+    eventName: "recordingLevel",
+    listenerFunc: (event: { level?: number; elapsedMs?: number }) => void,
+  ): Promise<PluginListenerHandleLike>;
+  addListener(
+    eventName: "recordingStopped",
+    listenerFunc: () => void,
+  ): Promise<PluginListenerHandleLike>;
+  addListener(
+    eventName: "previewEnded",
+    listenerFunc: (event: { previewId?: number }) => void,
   ): Promise<PluginListenerHandleLike>;
 }
 
@@ -187,6 +203,56 @@ export async function playNativeAlarm(
 export function stopNativeAlarm(): void {
   if (!isCapacitorNative()) return;
   void SystemChrome.stopAlarm().catch(() => {});
+}
+
+/** Plays a raw WAV preview on Android's USAGE_ALARM stream (returns false on web or older APKs). */
+export async function playNativePreviewWav(
+  audioBase64: string,
+  previewId: number,
+): Promise<boolean> {
+  if (!isCapacitorNative()) return false;
+  try {
+    const res = await SystemChrome.playPreviewWav({ audioBase64, previewId });
+    return Boolean(res?.played);
+  } catch {
+    return false;
+  }
+}
+
+/** Stops the active native preview if it matches previewId (or any preview when omitted). */
+export function stopNativePreviewWav(previewId?: number): void {
+  if (!isCapacitorNative()) return;
+  void SystemChrome.stopPreviewWav(previewId === undefined ? undefined : { previewId }).catch(() => {});
+}
+
+/** Subscribes to native preview playback completion events. */
+export function addNativePreviewEndedListener(
+  listener: (previewId: number) => void,
+): () => void {
+  if (!isCapacitorNative()) return () => {};
+  let disposed = false;
+  let removeFn: (() => Promise<void>) | null = null;
+  try {
+    void SystemChrome.addListener("previewEnded", (event) => {
+      if (!disposed) {
+        listener(Number(event?.previewId ?? 0));
+      }
+    })
+      .then((handle) => {
+        if (disposed) {
+          void handle.remove();
+        } else {
+          removeFn = () => handle.remove();
+        }
+      })
+      .catch(() => {});
+  } catch {
+    return () => {};
+  }
+  return () => {
+    disposed = true;
+    if (removeFn) void removeFn();
+  };
 }
 
 function normalizePermissionStatus(
@@ -457,7 +523,7 @@ export async function setNativeCustomTimeupSounds(options: {
   }
 }
 
-/** Requests Android RECORD_AUDIO runtime permission before starting MediaRecorder. */
+/** Requests Android RECORD_AUDIO runtime permission before starting capture. */
 export async function requestNativeMicrophonePermission(): Promise<boolean> {
   if (!isCapacitorNative()) return true;
   try {
@@ -467,6 +533,85 @@ export async function requestNativeMicrophonePermission(): Promise<boolean> {
     // Older APK shell without method: fall through to browser getUserMedia prompt
     return true;
   }
+}
+
+/** Starts native Android 16kHz mono PCM recording (bypasses OEM WebView MediaRecorder bugs). */
+export async function startNativeRecording(): Promise<{
+  started: boolean;
+  denied?: boolean;
+  unavailable?: boolean;
+  sampleRate?: number;
+}> {
+  if (!isCapacitorNative()) return { started: false, unavailable: true };
+  try {
+    const res = await SystemChrome.startNativeRecording();
+    if (res?.denied) return { started: false, denied: true };
+    if (res?.started) return { started: true, sampleRate: res.sampleRate ?? 16000 };
+    return { started: false };
+  } catch {
+    // Older APK shell (< 2.15.1) without startNativeRecording
+    return { started: false, unavailable: true };
+  }
+}
+
+/** Stops native Android PCM recording and returns the encoded 16kHz mono WAV in base64. */
+export async function stopNativeRecording(): Promise<{
+  audioBase64: string;
+  sampleRate: number;
+  durationMs: number;
+} | null> {
+  if (!isCapacitorNative()) return null;
+  try {
+    const res = await SystemChrome.stopNativeRecording();
+    if (!res || typeof res.audioBase64 !== "string" || !res.audioBase64) return null;
+    return {
+      audioBase64: res.audioBase64,
+      sampleRate: Number(res.sampleRate ?? 16000),
+      durationMs: Number(res.durationMs ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Subscribes to native Android microphone level & elapsed timer events. */
+export function addNativeRecordingListener(
+  onLevel: (event: { level: number; elapsedMs: number }) => void,
+  onAutoStop: () => void,
+): () => void {
+  if (!isCapacitorNative()) return () => {};
+  let disposed = false;
+  let removeLevel: (() => Promise<void>) | null = null;
+  let removeStop: (() => Promise<void>) | null = null;
+  try {
+    void SystemChrome.addListener("recordingLevel", (ev) => {
+      onLevel({
+        level: Math.max(0, Math.min(1, Number(ev?.level ?? 0))),
+        elapsedMs: Math.max(0, Number(ev?.elapsedMs ?? 0)),
+      });
+    })
+      .then((h) => {
+        if (disposed) void h.remove();
+        else removeLevel = () => h.remove();
+      })
+      .catch(() => {});
+
+    void SystemChrome.addListener("recordingStopped", () => {
+      onAutoStop();
+    })
+      .then((h) => {
+        if (disposed) void h.remove();
+        else removeStop = () => h.remove();
+      })
+      .catch(() => {});
+  } catch {
+    return () => {};
+  }
+  return () => {
+    disposed = true;
+    if (removeLevel) void removeLevel();
+    if (removeStop) void removeStop();
+  };
 }
 
 /** Fires native Android tactile impact via @capacitor/haptics when inside the app shell. */
