@@ -8,6 +8,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { formatMinutes } from "@/lib/schedule-time";
 import { parseClipboardTable, parseTimeInput, type ScheduleColumn } from "@/lib/schedule-edit";
 import { cn } from "@/lib/utils";
@@ -16,8 +17,14 @@ const CELL_BASE =
   "rounded-lg text-foreground placeholder:text-muted-foreground hover:bg-surface-container focus:bg-background focus:outline-none focus:ring-2 focus:ring-tonal-primary";
 
 /** 注音等輸入法選字時的 Enter 是在確認選字，不能當成換列。 */
-function isPickingCharacter(e: KeyboardEvent): boolean {
+export function isPickingCharacter(e: KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
+}
+
+export interface CellSuggestion {
+  key: string;
+  label: string;
+  hint?: string;
 }
 
 export function focusScheduleCell(row: number, column: ScheduleColumn): boolean {
@@ -74,6 +81,8 @@ export function TextCell({
   label,
   placeholder,
   className,
+  getSuggestions,
+  onSelectSuggestion,
   ...position
 }: CellPosition & {
   value: string;
@@ -82,8 +91,17 @@ export function TextCell({
   label: string;
   placeholder?: string;
   className?: string;
+  getSuggestions?: () => CellSuggestion[];
+  onSelectSuggestion?: (key: string) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [typed, setTyped] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
+
+  const suggestions = typed && getSuggestions ? getSuggestions() : [];
+  const menuOpen = typed && suggestions.length > 0;
+  const safeActiveIndex = activeIndex >= suggestions.length ? -1 : activeIndex;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -103,49 +121,167 @@ export function TextCell({
     return () => observer.disconnect();
   }, [value]);
 
+  useLayoutEffect(() => {
+    if (!menuOpen || !ref.current) {
+      setMenuPos(null);
+      return;
+    }
+    const updatePos = () => {
+      const rect = ref.current?.getBoundingClientRect();
+      if (!rect) return;
+      setMenuPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: Math.max(rect.width, 180),
+      });
+    };
+    updatePos();
+    window.addEventListener("scroll", updatePos, true);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      window.removeEventListener("scroll", updatePos, true);
+      window.removeEventListener("resize", updatePos);
+    };
+  }, [menuOpen, value]);
+
+  const acceptSuggestion = (key: string) => {
+    setTyped(false);
+    setActiveIndex(-1);
+    onSelectSuggestion?.(key);
+  };
+
   return (
-    <textarea
-      ref={ref}
-      rows={1}
-      value={value}
-      aria-label={label}
-      placeholder={placeholder}
-      data-schedule-cell={`${position.row}:${position.column}`}
-      data-schedule-title-row={position.column === "title" ? position.row : undefined}
-      onChange={(e) => onChange(e.target.value)}
-      onPaste={(e) => handleTablePaste(e, position, onChange)}
-      onKeyDown={(e) => {
-        if (isPickingCharacter(e)) return;
-        if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
-          e.preventDefault();
-          onEnter();
-          return;
-        }
-        if (e.key === "Enter" && e.altKey) {
-          // Excel 的習慣：Alt+Enter 在格內換行
-          e.preventDefault();
-          e.currentTarget.setRangeText(
-            "\n",
-            e.currentTarget.selectionStart,
-            e.currentTarget.selectionEnd,
-            "end",
-          );
-          onChange(e.currentTarget.value);
-          return;
-        }
-        const oneLine = e.currentTarget.scrollHeight < 48;
-        if (oneLine && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-          if (focusScheduleCell(position.row + (e.key === "ArrowUp" ? -1 : 1), position.column)) {
-            e.preventDefault();
+    <>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={value}
+        aria-label={label}
+        placeholder={placeholder}
+        aria-autocomplete={getSuggestions ? "list" : undefined}
+        aria-expanded={getSuggestions ? menuOpen : undefined}
+        data-schedule-cell={`${position.row}:${position.column}`}
+        data-schedule-title-row={position.column === "title" ? position.row : undefined}
+        onChange={(e) => {
+          setTyped(true);
+          setActiveIndex(-1);
+          onChange(e.target.value);
+        }}
+        onBlur={() => {
+          setTyped(false);
+          setActiveIndex(-1);
+        }}
+        onPaste={(e) => {
+          setTyped(false);
+          setActiveIndex(-1);
+          handleTablePaste(e, position, onChange);
+        }}
+        onKeyDown={(e) => {
+          if (isPickingCharacter(e)) return;
+
+          if (menuOpen) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActiveIndex((prev) =>
+                prev < 0 ? 0 : (prev + 1) % suggestions.length,
+              );
+              return;
+            }
+            if (e.key === "ArrowUp" && safeActiveIndex >= 0) {
+              e.preventDefault();
+              setActiveIndex((prev) => (prev <= 0 ? -1 : prev - 1));
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setTyped(false);
+              setActiveIndex(-1);
+              return;
+            }
+            if (e.key === "Enter" && !e.shiftKey && !e.altKey && safeActiveIndex >= 0) {
+              e.preventDefault();
+              acceptSuggestion(suggestions[safeActiveIndex].key);
+              return;
+            }
           }
-        }
-      }}
-      className={cn(
-        CELL_BASE,
-        "block w-full resize-none overflow-hidden bg-transparent px-2 py-1.5 text-sm leading-5",
-        className,
-      )}
-    />
+
+          if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+            e.preventDefault();
+            setTyped(false);
+            setActiveIndex(-1);
+            onEnter();
+            return;
+          }
+          if (e.key === "Enter" && e.altKey) {
+            // Excel 的習慣：Alt+Enter 在格內換行
+            e.preventDefault();
+            e.currentTarget.setRangeText(
+              "\n",
+              e.currentTarget.selectionStart,
+              e.currentTarget.selectionEnd,
+              "end",
+            );
+            onChange(e.currentTarget.value);
+            return;
+          }
+          const oneLine = e.currentTarget.scrollHeight < 48;
+          if (oneLine && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+            if (focusScheduleCell(position.row + (e.key === "ArrowUp" ? -1 : 1), position.column)) {
+              e.preventDefault();
+            }
+          }
+        }}
+        className={cn(
+          CELL_BASE,
+          "block w-full resize-none overflow-hidden bg-transparent px-2 py-1.5 text-sm leading-5",
+          className,
+        )}
+      />
+      {menuOpen && menuPos && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              role="listbox"
+              aria-label={label}
+              data-testid="schedule-cell-suggest"
+              style={{
+                top: `${menuPos.top}px`,
+                left: `${menuPos.left}px`,
+                minWidth: `${menuPos.width}px`,
+                maxWidth: "320px",
+              }}
+              className="fixed z-50 rounded-2xl bg-white p-1 shadow-xl dark:bg-surface-container-high"
+            >
+              {suggestions.map((item, idx) => {
+                const selected = idx === safeActiveIndex;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => acceptSuggestion(item.key)}
+                    className={cn(
+                      "flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors",
+                      selected
+                        ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                        : "text-foreground hover:bg-surface-container",
+                    )}
+                  >
+                    <span className="truncate font-medium">{item.label}</span>
+                    {item.hint && (
+                      <span className="shrink-0 truncate text-xs text-muted-foreground">
+                        {item.hint}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 

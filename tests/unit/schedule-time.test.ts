@@ -4,6 +4,7 @@ import type { CampSchedule, ScheduleDay, ScheduleSlot } from "../../src/types/sc
 import {
   currentMinutesOfDay,
   formatMinutes,
+  formatMinutesUntil,
   formatSlotTimeRange,
   getLiveSlotStatus,
   parseTimeRange,
@@ -51,6 +52,19 @@ describe("schedule-time", () => {
       assert.equal(formatSlotTimeRange({ startMinutes: 540, durationMinutes: 10 }), "09:00–09:10");
       assert.equal(formatSlotTimeRange({ startMinutes: 1410, durationMinutes: 60 }), "23:30–00:30");
       assert.equal(formatSlotTimeRange({ startMinutes: 1290, durationMinutes: null }), "21:30–");
+    });
+
+    it("formats minutes until next slot in zh and en", () => {
+      assert.equal(formatMinutesUntil(45, false), "45 分後");
+      assert.equal(formatMinutesUntil(45, true), "in 45m");
+      assert.equal(formatMinutesUntil(60, false), "1 小時後");
+      assert.equal(formatMinutesUntil(60, true), "in 1h");
+      assert.equal(formatMinutesUntil(120, false), "2 小時後");
+      assert.equal(formatMinutesUntil(120, true), "in 2h");
+      assert.equal(formatMinutesUntil(123, false), "2 小時 3 分後");
+      assert.equal(formatMinutesUntil(123, true), "in 2h 3m");
+      assert.equal(formatMinutesUntil(-5, false), "0 分後");
+      assert.equal(formatMinutesUntil(-5, true), "in 0m");
     });
   });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
-import { AlertTriangle, FileUp, Link2, Loader2 } from "lucide-react";
+import { AlertTriangle, Copy, FileUp, Link2, Loader2 } from "lucide-react";
 import type { ScheduleDay } from "@/types/schedule";
 import {
   parseScheduleDocx,
@@ -9,7 +9,7 @@ import {
   parseScheduleXlsx,
   type ScheduleImportResult,
 } from "@/lib/schedule-import";
-import { formatPhaseLabel } from "./schedule-ui-helpers";
+import { dayDescription, dayShortName, formatDayDate } from "@/lib/schedule-days";
 import {
   ResponsiveSheetDialog,
   TonalPillButton,
@@ -27,6 +27,7 @@ interface ScheduleImportDialogProps {
     dayMode: "overwrite" | "merge";
     notesMode: "keep" | "append" | "overwrite";
   }) => Promise<void>;
+  onCopyFromCamp?: () => void;
 }
 
 export function ScheduleImportDialog({
@@ -35,6 +36,7 @@ export function ScheduleImportDialog({
   isEn,
   referenceDate,
   onApplyImport,
+  onCopyFromCamp,
 }: ScheduleImportDialogProps) {
   const [sourceMode, setSourceMode] = useState<"file" | "google">("file");
   const [googleUrl, setGoogleUrl] = useState("");
@@ -172,6 +174,22 @@ export function ScheduleImportDialog({
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4 pb-2" data-testid="schedule-import-dialog">
+        {onCopyFromCamp && !parsed && (
+          <TonalPillButton
+            variant="tonal"
+            size="md"
+            data-testid="schedule-import-copy-camp"
+            onClick={() => {
+              resetState();
+              onCopyFromCamp();
+            }}
+            className="min-h-11 w-full sm:hidden"
+          >
+            <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{isEn ? "Copy from another camp" : "從其他營隊複製"}</span>
+          </TonalPillButton>
+        )}
+
         {/* Source mode tabs */}
         <div className="inline-flex w-full rounded-full bg-surface-container p-1">
           <button
@@ -312,29 +330,43 @@ export function ScheduleImportDialog({
               <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                 {parsed.days.map((day) => {
                   const checked = selectedDayIds.has(day.id);
+                  const short = dayShortName(day, parsed.days, isEn);
+                  const dateText = formatDayDate(day.date, isEn);
+                  const desc = dayDescription(day);
                   return (
                     <label
                       key={day.id}
                       className={cn(
-                        "flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm transition-colors",
+                        "flex min-h-11 cursor-pointer items-start justify-between gap-2 rounded-xl px-3 py-2 text-sm transition-colors",
                         checked
                           ? "bg-tonal-primary-soft/60 text-foreground"
                           : "bg-surface-container/60 text-fg-secondary hover:bg-surface-container",
                       )}
                     >
-                      <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex min-w-0 flex-1 items-start gap-2.5">
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleDay(day.id)}
-                          className="h-4 w-4 accent-[hsl(var(--tonal-primary))]"
+                          className="mt-1 h-4 w-4 shrink-0 accent-[hsl(var(--tonal-primary))]"
                         />
-                        <span className="truncate font-semibold">{day.label}</span>
-                        <span className="shrink-0 rounded-full bg-background/70 px-2 py-0.5 text-xs text-muted-foreground">
-                          {formatPhaseLabel(day.phase, isEn)}
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-semibold">{short}</span>
+                            {dateText && (
+                              <span className="text-xs tabular-nums text-muted-foreground">
+                                {dateText}
+                              </span>
+                            )}
+                          </span>
+                          {desc && desc !== short && (
+                            <span className="block break-words text-xs text-muted-foreground">
+                              {desc}
+                            </span>
+                          )}
                         </span>
                       </span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">
                         {isEn ? `${day.slots.length} slots` : `${day.slots.length} 筆`}
                       </span>
                     </label>

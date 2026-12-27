@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import Link from "next/link";
 import {
   DragDropContext,
@@ -20,11 +20,12 @@ import {
   Pencil,
   Plus,
   Settings2,
+  SlidersHorizontal,
   StickyNote,
   Trash2,
   Waves,
 } from "lucide-react";
-import type { RotationTableData } from "@/types/plan";
+import type { Camp, RotationTableData } from "@/types/plan";
 import type {
   ScheduleDay,
   ScheduleHighlightColor,
@@ -42,6 +43,7 @@ import {
   alignToPrevious,
   applySlotEdit,
   durationUntil,
+  insertByTime,
   insertNewSlot,
   insertSlotAt,
   keepAcrossMidnight,
@@ -49,21 +51,52 @@ import {
   reorderSlots,
   type ScheduleColumn,
 } from "@/lib/schedule-edit";
+import { sameValue } from "@/lib/plan-sync";
+import { mergeSlotEdit } from "@/lib/schedule-merge";
+import {
+  applyTitleSuggestion,
+  buildSlotsFromLines,
+  describeSlotImpact,
+  suggestTitles,
+  suggestValues,
+} from "@/lib/schedule-suggest";
+import {
+  findDoubleBooked,
+  shortenFlexibleForCollision,
+  type DoubleBookedConflict,
+} from "@/lib/schedule-day-check";
 import {
   detectRotationSlot,
   matchRotationTable,
 } from "@/lib/schedule-rotation-bridge";
 import { CAMP_DAYS } from "@/lib/camp-day";
 import {
+  applyDayDate,
+  dateChoices,
+  dayShortName,
+  formatDayChipDate,
+  formatDayDate,
+  inferDayFromDate,
+} from "@/lib/schedule-days";
+import {
   createBlankSlot,
   createScheduleId,
   describeConflict,
+  formatPhaseLabel,
   SCHEDULE_COLOR_MAP,
   SCHEDULE_COLOR_OPTIONS,
   SCHEDULE_PHASE_OPTIONS,
 } from "./schedule-ui-helpers";
-import { DurationCell, focusScheduleCell, TextCell, TimeCell } from "./schedule-cells";
-import { ScheduleSlotSheet } from "./ScheduleSlotSheet";
+import {
+  DurationCell,
+  focusScheduleCell,
+  isPickingCharacter,
+  TextCell,
+  TimeCell,
+  type CellSuggestion,
+} from "./schedule-cells";
+import { ScheduleSlotSheet, type ResumedSlotDraft } from "./ScheduleSlotSheet";
+import { ToastAction } from "@/components/ui/toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -90,6 +123,8 @@ const COL = {
 interface ScheduleAdminEditorProps {
   day: ScheduleDay;
   allDays: ScheduleDay[];
+  camp?: Camp | null;
+  openSettingsSignal?: number;
   campNotes: string;
   tables: RotationTableData[];
   isToday: boolean;
@@ -101,10 +136,14 @@ interface ScheduleAdminEditorProps {
     updater: (day: ScheduleDay) => ScheduleDay,
     historyKey?: string,
   ) => void;
+  onUpdateDays: (updater: (days: ScheduleDay[]) => ScheduleDay[]) => void;
   onDeleteDay: (dayId: string) => void;
+  onSelectDay: (dayId: string) => void;
+  onUndo: () => void;
   onUpdateCampNotes: (notes: string) => void;
   onMoveSlotToDay: (
-    slot: ScheduleSlot,
+    edited: ScheduleSlot,
+    opened: ScheduleSlot,
     fromDayId: string,
     toDayId: string,
     linkedTableToSync: RotationTableData | null,
@@ -152,10 +191,12 @@ function ConflictNote({
   conflict,
   isEn,
   onAlign,
+  onShortenFlexible,
 }: {
   conflict: ScheduleConflict;
   isEn: boolean;
   onAlign?: () => void;
+  onShortenFlexible?: () => void;
 }) {
   const isGap = conflict.kind === "gap";
   return (
@@ -185,13 +226,65 @@ function ConflictNote({
           {isGap ? (isEn ? "Close gap" : "往前接上") : isEn ? "Push later" : "往後順延"}
         </button>
       )}
+      {onShortenFlexible && conflict.kind === "pinned_collision" && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onShortenFlexible();
+          }}
+          className="ml-1 inline-flex min-h-11 cursor-pointer items-center rounded-full px-2 font-semibold text-tonal-primary hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-7"
+        >
+          {isEn ? "Shorten flexible" : "縮短彈性時段"}
+        </button>
+      )}
     </div>
+  );
+}
+
+function DoubleBookedNote({
+  item,
+  isEn,
+  onOpenOther,
+}: {
+  item: DoubleBookedConflict;
+  isEn: boolean;
+  onOpenOther?: () => void;
+}) {
+  const titleText = item.otherTitle.trim() || (isEn ? "Untitled" : "未命名時段");
+  const label = isEn
+    ? `${item.assignee} is also in "${titleText}"`
+    : `${item.assignee}同時排在「${titleText}」`;
+
+  if (!onOpenOther) {
+    return (
+      <div className="text-xs leading-5 text-tonal-on-alert-soft dark:text-rose-300">
+        <AlertTriangle className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpenOther();
+      }}
+      className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg px-1 text-left text-xs leading-5 text-tonal-on-alert-soft hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-7 dark:text-rose-300"
+    >
+      <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </button>
   );
 }
 
 export function ScheduleAdminEditor({
   day,
   allDays,
+  camp,
+  openSettingsSignal,
   campNotes,
   tables,
   isToday,
@@ -199,7 +292,10 @@ export function ScheduleAdminEditor({
   isLocked,
   isEn,
   onUpdateDay,
+  onUpdateDays,
   onDeleteDay,
+  onSelectDay,
+  onUndo,
   onUpdateCampNotes,
   onMoveSlotToDay,
   onUnlinkTable,
@@ -208,12 +304,92 @@ export function ScheduleAdminEditor({
   const [notesToggle, setNotesToggle] = useState<boolean | null>(null);
   const notesOpen = notesToggle ?? (isLocked && Boolean(campNotes.trim()));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dayMoreOpen, setDayMoreOpen] = useState(false);
+  const [customDateOpen, setCustomDateOpen] = useState(false);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const selectedDateChipRef = useRef<HTMLButtonElement>(null);
   const { toast } = useToast();
 
   useEffect(() => {
     setNotesToggle(null);
     setSettingsOpen(false);
   }, [isLocked]);
+
+  useEffect(() => {
+    if (openSettingsSignal && openSettingsSignal > 0 && !isLocked) {
+      setSettingsOpen(true);
+    }
+  }, [openSettingsSignal, isLocked]);
+
+  useEffect(() => {
+    setDayMoreOpen(false);
+    setCustomDateOpen(false);
+  }, [day.id, settingsOpen]);
+
+  const dayDateChoices = useMemo(
+    () => dateChoices(camp, allDays, day),
+    [camp, allDays, day],
+  );
+  const choicesHaveMultiplePhases = useMemo(
+    () => new Set(dayDateChoices.map((c) => c.phase)).size > 1,
+    [dayDateChoices],
+  );
+  const isCustomDate =
+    Boolean(day.date) && !dayDateChoices.some((c) => c.date === day.date);
+  const duplicateDateDay = useMemo(
+    () =>
+      day.date
+        ? allDays.find((d) => d.id !== day.id && d.date === day.date) ?? null
+        : null,
+    [allDays, day.date, day.id],
+  );
+  const inferredForDay = useMemo(
+    () => (day.date ? inferDayFromDate(camp, day.date) : null),
+    [camp, day.date],
+  );
+  const moreDiffSummary = useMemo(() => {
+    if (!inferredForDay) return "";
+    const parts: string[] = [];
+    if (day.phase !== inferredForDay.phase) {
+      parts.push(formatPhaseLabel(day.phase, isEn));
+    }
+    if ((day.campDayKey || undefined) !== (inferredForDay.campDayKey || undefined)) {
+      parts.push(day.campDayKey || (isEn ? "Not linked" : "不連結闖關表"));
+    }
+    return parts.join(" · ");
+  }, [inferredForDay, day.phase, day.campDayKey, isEn]);
+
+  useEffect(() => {
+    if (!settingsOpen || !day.date) return;
+    const chip = selectedDateChipRef.current;
+    if (!chip) return;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    chip.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
+  }, [settingsOpen, day.date]);
+
+  const openNativeDatePicker = () => {
+    const input = dateInputRef.current;
+    if (!input) {
+      setCustomDateOpen(true);
+      return;
+    }
+    if (typeof input.showPicker === "function") {
+      try {
+        input.showPicker();
+        return;
+      } catch {
+        // 瀏覽器不允許程式呼叫 showPicker 時改顯示輸入框並聚焦
+      }
+    }
+    setCustomDateOpen(true);
+    requestAnimationFrame(() => dateInputRef.current?.focus());
+  };
 
   // 追蹤 lg 斷點以修正展開細項列的 colSpan（md–lg 隱藏分鐘欄）
   const [isLg, setIsLg] = useState(true);
@@ -233,15 +409,33 @@ export function ScheduleAdminEditor({
 
   const [expandedSlotIds, setExpandedSlotIds] = useState<Set<string>>(() => new Set());
   const [editingSlot, setEditingSlot] = useState<ScheduleSlot | null>(null);
+  const [resumedDraft, setResumedDraft] = useState<ResumedSlotDraft | null>(null);
   /** 手機新增：按下儲存才真的插入，取消就不會留下空白時段 */
   const [insertAt, setInsertAt] = useState<number | null>(null);
   const [deleteSlotTarget, setDeleteSlotTarget] = useState<ScheduleSlot | null>(null);
   const [moveRequest, setMoveRequest] = useState<{
     slot: ScheduleSlot;
+    opened: ScheduleSlot;
     targetDayId: string;
     linkedTable: RotationTableData;
   } | null>(null);
   const [confirmDeleteDay, setConfirmDeleteDay] = useState(false);
+
+  const allDaysRef = useRef(allDays);
+  allDaysRef.current = allDays;
+
+  const [desktopQuickText, setDesktopQuickText] = useState("");
+  const [mobileQuickText, setMobileQuickText] = useState("");
+  const [highlightedSlotId, setHighlightedSlotId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const desktopQuickInputRef = useRef<HTMLInputElement>(null);
+  const mobileQuickInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
 
   const conflicts = useMemo(() => detectDayConflicts(day.slots), [day.slots]);
   const clashCount = conflicts.filter((conflict) => conflict.kind !== "gap").length;
@@ -254,6 +448,35 @@ export function ScheduleAdminEditor({
     }
     return map;
   }, [conflicts]);
+
+  const doubleBooked = useMemo(() => findDoubleBooked(day.slots), [day.slots]);
+  const doubleBookedPairCount = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of doubleBooked) {
+      const pair = [item.slotId, item.otherSlotId].sort().join("|");
+      keys.add(`${pair}|${item.assignee.toLowerCase()}`);
+    }
+    return keys.size;
+  }, [doubleBooked]);
+  const doubleBookedBySlot = useMemo(() => {
+    const map = new Map<string, DoubleBookedConflict[]>();
+    for (const item of doubleBooked) {
+      const list = map.get(item.slotId) ?? [];
+      list.push(item);
+      map.set(item.slotId, list);
+    }
+    return map;
+  }, [doubleBooked]);
+
+  const desktopQuickPreview = useMemo(() => {
+    if (!desktopQuickText.trim()) return null;
+    return buildSlotsFromLines([desktopQuickText], day.slots, allDays).added[0] ?? null;
+  }, [desktopQuickText, day.slots, allDays]);
+
+  const mobileQuickPreview = useMemo(() => {
+    if (!mobileQuickText.trim()) return null;
+    return buildSlotsFromLines([mobileQuickText], day.slots, allDays).added[0] ?? null;
+  }, [mobileQuickText, day.slots, allDays]);
 
   const timeHint = isEn ? "Try 930 or 9:30" : "看不懂這個時間，試試 930 或 9:30";
   const live = isToday ? getLiveSlotStatus(day, nowMinutes) : null;
@@ -299,29 +522,48 @@ export function ScheduleAdminEditor({
     const blank = createBlankSlot();
     const preview = insertSlotAt(baseSlots, at, blank, { fitGap: true });
     const placed = preview.find((slot) => slot.id === blank.id) ?? blank;
+    setResumedDraft(null);
     setInsertAt(at);
     setEditingSlot(placed);
   };
 
-  const handleSaveSlot = (updated: ScheduleSlot) => {
+  const handleSaveSlot = (edited: ScheduleSlot, opened: ScheduleSlot) => {
     if (insertAt !== null) {
-      updateSlots((slots) => insertNewSlot(slots, updated));
+      updateSlots((slots) => insertNewSlot(slots, edited));
       setInsertAt(null);
       return;
     }
-    const current = day.slots.find((slot) => slot.id === updated.id);
-    if (JSON.stringify(current) === JSON.stringify(updated)) return;
-    commitSlotUpdate(updated.id, () => updated);
+    if (sameValue(opened, edited)) return;
+
+    onUpdateDays((prevDays) => {
+      const ownerDay = prevDays.find((d) =>
+        d.slots.some((slot) => slot.id === edited.id),
+      );
+      if (ownerDay) {
+        return prevDays.map((d) => {
+          if (d.id !== ownerDay.id) return d;
+          const current = d.slots.find((slot) => slot.id === edited.id)!;
+          const merged = mergeSlotEdit(opened, edited, current);
+          return { ...d, slots: applySlotEdit(d.slots, merged) };
+        });
+      }
+      // 編輯期間被別人刪除但使用者有改動：按開始時間插回原本這一天，不默默丟失輸入
+      return prevDays.map((d) =>
+        d.id === day.id ? { ...d, slots: insertByTime(d.slots, edited) } : d,
+      );
+    });
   };
 
-  const handleDuplicateSlot = (target: ScheduleSlot) => {
+  const handleDuplicateSlot = (edited: ScheduleSlot, opened: ScheduleSlot) => {
     updateSlots((slots) => {
-      const index = slots.findIndex((slot) => slot.id === target.id);
+      const index = slots.findIndex((slot) => slot.id === edited.id);
+      const current = index >= 0 ? slots[index] : null;
+      const base = current ? mergeSlotEdit(opened, edited, current) : edited;
       return insertSlotAt(slots, index >= 0 ? index + 1 : slots.length, {
-        ...target,
+        ...base,
         id: createScheduleId("slot"),
-        subItems: target.subItems?.map((sub) => ({ ...sub, id: createScheduleId("sub") })),
-        rotation: target.rotation ? { ...target.rotation, linkedTableId: null } : undefined,
+        subItems: base.subItems?.map((sub) => ({ ...sub, id: createScheduleId("sub") })),
+        rotation: base.rotation ? { ...base.rotation, linkedTableId: null } : undefined,
       });
     });
   };
@@ -341,6 +583,129 @@ export function ScheduleAdminEditor({
       alignToPrevious(slots, slots.findIndex((slot) => slot.id === slotId)),
     );
 
+  const handleShortenFlexible = (conflict: ScheduleConflict) =>
+    updateSlots((slots) => shortenFlexibleForCollision(slots, conflict) ?? slots);
+
+  const flashAndScrollToSlot = (slotId: string, isMobileTarget: boolean) => {
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    setHighlightedSlotId(slotId);
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedSlotId(null);
+      highlightTimerRef.current = null;
+    }, 1500);
+    requestAnimationFrame(() => {
+      const selector = isMobileTarget
+        ? `[data-testid="schedule-card-${slotId}"]`
+        : `[data-testid="schedule-row-${slotId}"]`;
+      document.querySelector(selector)?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    });
+  };
+
+  const commitQuickLines = (
+    rawLines: string[],
+    isMobileTarget: boolean,
+    showBatchToast: boolean,
+  ): boolean => {
+    const preview = buildSlotsFromLines(rawLines, day.slots, allDays);
+    if (preview.added.length === 0) return false;
+    const ids = preview.added.map(() => createScheduleId("slot"));
+    updateSlots(
+      (slots) =>
+        buildSlotsFromLines(rawLines, slots, allDays, (idx) => ids[idx] ?? createScheduleId("slot"))
+          .slots,
+    );
+    const lastId = ids[ids.length - 1];
+    if (lastId) flashAndScrollToSlot(lastId, isMobileTarget);
+    if (showBatchToast) {
+      toast({
+        title: isEn
+          ? `Added ${ids.length} slot${ids.length === 1 ? "" : "s"}`
+          : `已加入 ${ids.length} 段`,
+      });
+    }
+    return true;
+  };
+
+  const handleQuickAddSubmit = (isMobileTarget: boolean) => {
+    const text = isMobileTarget ? mobileQuickText : desktopQuickText;
+    if (!text.trim()) {
+      if (isMobileTarget) openInsertSheet(day.slots.length);
+      else handleInsertSlot(day.slots.length);
+      return;
+    }
+    if (commitQuickLines([text], isMobileTarget, false)) {
+      if (isMobileTarget) {
+        setMobileQuickText("");
+        mobileQuickInputRef.current?.focus();
+      } else {
+        setDesktopQuickText("");
+        desktopQuickInputRef.current?.focus();
+      }
+    }
+  };
+
+  const handleQuickAddPaste = (
+    e: ClipboardEvent<HTMLInputElement>,
+    isMobileTarget: boolean,
+  ) => {
+    const text = e.clipboardData.getData("text/plain");
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length <= 1) return;
+    e.preventDefault();
+    if (commitQuickLines(lines, isMobileTarget, true)) {
+      if (isMobileTarget) setMobileQuickText("");
+      else setDesktopQuickText("");
+    }
+  };
+
+  const handleExtendLiveSlot = (slot: ScheduleSlot) => {
+    if (slot.durationMinutes === null) return;
+    const extended: ScheduleSlot = {
+      ...slot,
+      durationMinutes: slot.durationMinutes + 5,
+    };
+    const impact = describeSlotImpact(day.slots, slot, extended, false);
+    updateSlots((slots) => {
+      const cur = slots.find((item) => item.id === slot.id);
+      if (!cur || cur.durationMinutes === null) return slots;
+      return applySlotEdit(slots, { ...cur, durationMinutes: cur.durationMinutes + 5 });
+    });
+    toast({
+      title:
+        impact && impact.count > 0
+          ? isEn
+            ? `Extended 5 min, ${impact.count} later slot${impact.count === 1 ? "" : "s"} moved`
+            : `已延長 5 分，後面 ${impact.count} 段順延`
+          : isEn
+            ? "Extended 5 min"
+            : "已延長 5 分",
+      action: (
+        <ToastAction altText={isEn ? "Undo" : "復原"} onClick={() => onUndo()}>
+          {isEn ? "Undo" : "復原"}
+        </ToastAction>
+      ),
+    });
+  };
+
+  const openSlotById = (slotId: string) => {
+    const target = day.slots.find((item) => item.id === slotId);
+    if (!target || isLocked) return;
+    setResumedDraft(null);
+    setInsertAt(null);
+    setEditingSlot(target);
+  };
+
+  const formatQuickPreview = (slot: ScheduleSlot) => {
+    const extras = [slot.location, slot.assignee].filter(Boolean).join(" · ");
+    return `${formatSlotTimeRange(slot)} ${slot.title}${extras ? ` · ${extras}` : ""}`;
+  };
+
   const handleDeleteSlotConfirmed = (slot: ScheduleSlot) => {
     const matched = detectRotationSlot(slot) ? matchRotationTable(slot, day, tables) : null;
     if (matched) {
@@ -350,13 +715,19 @@ export function ScheduleAdminEditor({
     setDeleteSlotTarget(null);
   };
 
-  const handleRequestMoveDay = (slot: ScheduleSlot, targetDayId: string) => {
-    const matched = detectRotationSlot(slot) ? matchRotationTable(slot, day, tables) : null;
+  const handleRequestMoveDay = (
+    edited: ScheduleSlot,
+    targetDayId: string,
+    opened: ScheduleSlot,
+  ) => {
+    const current = day.slots.find((item) => item.id === edited.id);
+    const merged = current ? mergeSlotEdit(opened, edited, current) : edited;
+    const matched = detectRotationSlot(merged) ? matchRotationTable(merged, day, tables) : null;
     if (matched) {
-      setMoveRequest({ slot, targetDayId, linkedTable: matched });
+      setMoveRequest({ slot: edited, opened, targetDayId, linkedTable: matched });
       return;
     }
-    onMoveSlotToDay(slot, day.id, targetDayId, null);
+    onMoveSlotToDay(edited, opened, day.id, targetDayId, null);
   };
 
   const handleDragEnd = (result: DropResult) => {
@@ -429,9 +800,14 @@ export function ScheduleAdminEditor({
 
   return (
     <div className="space-y-4" data-testid="schedule-admin-editor">
-      {/* 備忘與這一天的設定：收成一列，點開才展開 */}
+      {/* 備忘與這一天的設定：收成一列，大字體或窄螢幕放不下時自動改為上下堆疊 */}
       <TonalCard className="overflow-hidden">
-        <div className={cn("grid", !isLocked && "grid-cols-2")}>
+        <div
+          className={cn(
+            "grid",
+            !isLocked && "grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))]",
+          )}
+        >
           <button
             type="button"
             onClick={() => setNotesToggle(!notesOpen)}
@@ -465,7 +841,7 @@ export function ScheduleAdminEditor({
                 {isEn ? "Day setup" : "當天設定"}
               </span>
               <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
-                {[day.date?.slice(5).replace("-", "/"), day.venue].filter(Boolean).join(" · ")}
+                {[formatDayDate(day.date, isEn), day.venue].filter(Boolean).join(" · ")}
               </span>
               {settingsOpen ? (
                 <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -500,67 +876,149 @@ export function ScheduleAdminEditor({
         )}
 
         {!isLocked && settingsOpen && (
-          <div className="px-4 pb-4 pt-1">
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
-            <input
-              type="text"
-              data-testid="schedule-day-label-input"
-              value={day.label}
-              onChange={(e) =>
-                onUpdateDay(day.id, (cur) => ({ ...cur, label: e.target.value }), "day:label")
-              }
-              placeholder={isEn ? "Day label" : "日期標題"}
-              aria-label={isEn ? "Day label" : "日期標題"}
-              className="h-11 rounded-xl bg-surface-container px-3 text-base font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm col-span-2"
-            />
-            <select
-              value={day.phase}
-              aria-label={isEn ? "Phase" : "階段"}
-              onChange={(e) =>
-                onUpdateDay(day.id, (cur) => ({
-                  ...cur,
-                  phase: e.target.value as SchedulePhase,
-                }))
-              }
-              className="h-11 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
-            >
-              {SCHEDULE_PHASE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {isEn ? opt.labelEn : opt.labelZh}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={day.date ?? ""}
-              aria-label={isEn ? "Date" : "日期"}
-              onChange={(e) =>
-                onUpdateDay(day.id, (cur) => ({
-                  ...cur,
-                  date: e.target.value || undefined,
-                }))
-              }
-              className="h-11 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
-            />
-            <select
-              value={day.campDayKey ?? ""}
-              aria-label={isEn ? "Camp day key" : "對應營期天"}
-              onChange={(e) =>
-                onUpdateDay(day.id, (cur) => ({
-                  ...cur,
-                  campDayKey: e.target.value || undefined,
-                }))
-              }
-              className="h-11 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
-            >
-              <option value="">{isEn ? "No Day key" : "不對應 Day"}</option>
-              {CAMP_DAYS.map((key) => (
-                <option key={key} value={key}>
-                  {key}
-                </option>
-              ))}
-            </select>
-            <div className="col-span-2 flex items-center gap-1.5 sm:col-span-1">
+          <div className="space-y-3 px-4 pb-4 pt-1">
+            {/* 1. 日期：營隊有設定日期時以自動換行格線呈現，點一下就套用階段與對應天 */}
+            <div className="space-y-2">
+              {dayDateChoices.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-7">
+                    {dayDateChoices.map((choice) => {
+                      const selected = day.date === choice.date;
+                      const usedByDay = choice.usedByLabel
+                        ? allDays.find(
+                            (d) => d.id !== day.id && d.date === choice.date,
+                          )
+                        : undefined;
+                      const usedByText = usedByDay
+                        ? dayShortName(usedByDay, allDays, isEn)
+                        : choice.usedByLabel;
+                      const subText =
+                        usedByText ||
+                        (choicesHaveMultiplePhases
+                          ? formatPhaseLabel(choice.phase, isEn)
+                          : null);
+
+                      return (
+                        <button
+                          key={choice.date}
+                          ref={selected ? selectedDateChipRef : undefined}
+                          type="button"
+                          data-testid={`schedule-date-chip-${choice.date}`}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            onUpdateDay(day.id, (cur) =>
+                              applyDayDate(cur, choice.date, camp),
+                            )
+                          }
+                          className={cn(
+                            "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                            selected
+                              ? "bg-tonal-primary text-tonal-on-primary shadow-sm"
+                              : usedByText
+                                ? "bg-surface-container/60 text-muted-foreground hover:bg-surface-container-high"
+                                : "bg-surface-container text-foreground hover:bg-surface-container-high",
+                          )}
+                        >
+                          <span className="whitespace-nowrap text-xs font-semibold leading-tight tabular-nums">
+                            {formatDayChipDate(choice.date, isEn)}
+                          </span>
+                          {subText && (
+                            <span
+                              className={cn(
+                                "max-w-full truncate text-xs leading-tight",
+                                selected
+                                  ? "text-tonal-on-primary/80"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              {subText}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      data-testid="schedule-date-other"
+                      aria-pressed={isCustomDate}
+                      onClick={openNativeDatePicker}
+                      className={cn(
+                        "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                        isCustomDate
+                          ? "bg-tonal-primary text-tonal-on-primary shadow-sm"
+                          : "bg-surface-container-high text-fg-secondary hover:bg-surface-container-hover",
+                      )}
+                    >
+                      <span className="whitespace-nowrap text-xs font-semibold leading-tight">
+                        {isEn ? "Other date" : "其他日期"}
+                      </span>
+                      {isCustomDate && day.date && (
+                        <span className="whitespace-nowrap text-xs leading-tight tabular-nums text-tonal-on-primary/80">
+                          {formatDayChipDate(day.date, isEn)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  <input
+                    ref={dateInputRef}
+                    type="date"
+                    value={day.date ?? ""}
+                    aria-label={isEn ? "Date" : "日期"}
+                    onChange={(e) =>
+                      onUpdateDay(day.id, (cur) =>
+                        applyDayDate(cur, e.target.value || undefined, camp),
+                      )
+                    }
+                    className={
+                      customDateOpen || isCustomDate
+                        ? "h-11 w-full rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary sm:max-w-[220px] md:h-10 md:text-sm"
+                        : "sr-only"
+                    }
+                  />
+                </>
+              ) : (
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  value={day.date ?? ""}
+                  aria-label={isEn ? "Date" : "日期"}
+                  onChange={(e) =>
+                    onUpdateDay(day.id, (cur) =>
+                      applyDayDate(cur, e.target.value || undefined, camp),
+                    )
+                  }
+                  className="h-11 w-full rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary sm:max-w-[220px] md:h-10 md:text-sm"
+                />
+              )}
+
+              {duplicateDateDay && (
+                <p className="text-xs text-muted-foreground">
+                  {isEn
+                    ? `Same date as "${dayShortName(duplicateDateDay, allDays, true)}"`
+                    : `和「${dayShortName(duplicateDateDay, allDays, false)}」同一天`}
+                </p>
+              )}
+            </div>
+
+            {/* 2. 原始標題與主場地 */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                type="text"
+                data-testid="schedule-day-label-input"
+                value={day.label}
+                onChange={(e) =>
+                  onUpdateDay(
+                    day.id,
+                    (cur) => ({ ...cur, label: e.target.value }),
+                    "day:label",
+                  )
+                }
+                placeholder={isEn ? "Day label" : "日期標題"}
+                aria-label={isEn ? "Day label" : "日期標題"}
+                className="h-11 w-full rounded-xl bg-surface-container px-3 text-base font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
+              />
               <input
                 type="text"
                 value={day.venue ?? ""}
@@ -573,36 +1031,123 @@ export function ScheduleAdminEditor({
                 }
                 placeholder={isEn ? "Venue" : "主場地"}
                 aria-label={isEn ? "Venue" : "主場地"}
-                className="h-11 min-w-0 flex-1 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
+                className="h-11 w-full rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm"
               />
-              {allDays.length > 1 && (
+            </div>
+
+            {/* 3. 更多（階段、連結闖關表天數、刪除這一天） */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setConfirmDeleteDay(true)}
-                  aria-label={isEn ? "Delete day" : "刪除這一天"}
-                  title={isEn ? "Delete day" : "刪除這一天"}
-                  className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-rose-600 transition-colors hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:w-10 dark:text-rose-400"
+                  data-testid="schedule-day-more"
+                  aria-expanded={dayMoreOpen}
+                  onClick={() => setDayMoreOpen((prev) => !prev)}
+                  className={cn(
+                    "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9",
+                    dayMoreOpen
+                      ? "bg-surface-container-high text-foreground"
+                      : "bg-surface-container text-fg-secondary hover:bg-surface-container-high",
+                  )}
                 >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isEn ? "More" : "更多"}</span>
+                  {dayMoreOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
                 </button>
+                {moreDiffSummary && (
+                  <span className="text-xs text-muted-foreground">
+                    {moreDiffSummary}
+                  </span>
+                )}
+              </div>
+
+              {dayMoreOpen && (
+                <div className="grid grid-cols-1 gap-2 rounded-2xl bg-surface-container/60 p-3 sm:grid-cols-3">
+                  <select
+                    value={day.phase}
+                    aria-label={isEn ? "Phase" : "階段"}
+                    onChange={(e) =>
+                      onUpdateDay(day.id, (cur) => ({
+                        ...cur,
+                        phase: e.target.value as SchedulePhase,
+                      }))
+                    }
+                    className="h-11 rounded-xl bg-background/80 px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm dark:bg-surface-container"
+                  >
+                    {SCHEDULE_PHASE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {isEn ? opt.labelEn : opt.labelZh}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={day.campDayKey ?? ""}
+                    aria-label={
+                      isEn ? "Link to rotation table day" : "連結闖關表的天數"
+                    }
+                    onChange={(e) =>
+                      onUpdateDay(day.id, (cur) => ({
+                        ...cur,
+                        campDayKey: e.target.value || undefined,
+                      }))
+                    }
+                    className="h-11 rounded-xl bg-background/80 px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:h-10 md:text-sm dark:bg-surface-container"
+                  >
+                    <option value="">
+                      {isEn ? "Not linked to rotation table" : "不連結闖關表"}
+                    </option>
+                    {CAMP_DAYS.map((key) => (
+                      <option key={key} value={key}>
+                        {isEn ? `Rotation table · ${key}` : `闖關表 ${key}`}
+                      </option>
+                    ))}
+                  </select>
+                  {allDays.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDay(true)}
+                      aria-label={isEn ? "Delete day" : "刪除這一天"}
+                      className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-rose-500/10 px-3 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 dark:text-rose-300"
+                    >
+                      <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{isEn ? "Delete this day" : "刪除這一天"}</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
-          </div>
           </div>
         )}
       </TonalCard>
 
       {/* Conflict Summary Banner */}
-      {clashCount > 0 && (
+      {(clashCount > 0 || doubleBookedPairCount > 0) && (
         <div
           data-testid="schedule-conflict-summary"
           className="flex flex-wrap items-center gap-2 rounded-2xl bg-tonal-alert-soft px-4 py-2.5 text-xs font-medium text-tonal-on-alert-soft"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
-            {isEn
-              ? `${clashCount} time conflict(s) on this day.`
-              : `這一天有 ${clashCount} 筆時間衝突。`}
+            {!isEn && "這一天有 "}
+            {[
+              clashCount > 0
+                ? isEn
+                  ? `${clashCount} time conflict(s)`
+                  : `${clashCount} 筆時間衝突`
+                : null,
+              doubleBookedPairCount > 0
+                ? isEn
+                  ? `${doubleBookedPairCount} double-booked assignee(s)`
+                  : `${doubleBookedPairCount} 筆人員重複排班`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(isEn ? " · " : "、")}
+            {isEn ? " on this day." : "。"}
           </span>
         </div>
       )}
@@ -641,6 +1186,8 @@ export function ScheduleAdminEditor({
                       const slotConflicts = (conflictsBySlot.get(slot.id) ?? []).filter(
                         (conflict) => !isLocked || conflict.kind !== "gap",
                       );
+                      const slotDoubleBooked = doubleBookedBySlot.get(slot.id) ?? [];
+                      const isHighlighted = highlightedSlotId === slot.id;
                       const colorMeta =
                         SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
                       const hasSubs = (slot.subItems?.length ?? 0) > 0;
@@ -661,11 +1208,13 @@ export function ScheduleAdminEditor({
                                 className={cn(
                                   "group transition-colors duration-150",
                                   snapshot.isDragging && "table table-fixed bg-surface-container shadow-xl",
-                                  isActive
-                                    ? "bg-tonal-primary-soft/55"
-                                    : slotConflicts.some((c) => c.kind === "pinned_collision")
-                                      ? "bg-tonal-alert-soft/45"
-                                      : "hover:bg-surface-container/45",
+                                  isHighlighted
+                                    ? "bg-tonal-primary-soft/65"
+                                    : isActive
+                                      ? "bg-tonal-primary-soft/55"
+                                      : slotConflicts.some((c) => c.kind === "pinned_collision")
+                                        ? "bg-tonal-alert-soft/45"
+                                        : "hover:bg-surface-container/45",
                                   slot.color !== "none" && colorMeta.rowAccentClass,
                                 )}
                               >
@@ -915,6 +1464,43 @@ export function ScheduleAdminEditor({
                                         label={isEn ? "Title" : "項目名稱"}
                                         placeholder={isEn ? "Title" : "輸入項目名稱"}
                                         className="min-w-0 flex-1 font-medium"
+                                        getSuggestions={() =>
+                                          suggestTitles(allDays, {
+                                            query: slot.title,
+                                            day,
+                                            slot,
+                                            limit: 4,
+                                          }).map<CellSuggestion>((s) => {
+                                            const parts: string[] = [];
+                                            if (!slot.location.trim() && s.location) {
+                                              parts.push(s.location);
+                                            }
+                                            if (!slot.assignee.trim() && s.assignee) {
+                                              parts.push(s.assignee);
+                                            }
+                                            return {
+                                              key: s.title,
+                                              label: s.title,
+                                              hint: parts.join(" · ") || undefined,
+                                            };
+                                          })
+                                        }
+                                        onSelectSuggestion={(titleKey) => {
+                                          const match = suggestTitles(allDays, {
+                                            query: slot.title,
+                                            day,
+                                            slot,
+                                            limit: 4,
+                                          }).find((s) => s.title === titleKey);
+                                          if (!match) return;
+                                          commitSlotUpdate(slot.id, (cur) =>
+                                            applyTitleSuggestion(
+                                              cur,
+                                              match,
+                                              new Set(["durationMinutes"]),
+                                            ),
+                                          );
+                                        }}
                                         onChange={(value) =>
                                           commitSlotUpdate(
                                             slot.id,
@@ -945,8 +1531,21 @@ export function ScheduleAdminEditor({
                                     )}
                                   </div>
 
-                                  {(isRotation || slotConflicts.length > 0) && (
+                                  {(isRotation ||
+                                    slotConflicts.length > 0 ||
+                                    slotDoubleBooked.length > 0 ||
+                                    (!isLocked && isActive && slot.durationMinutes !== null)) && (
                                     <div className="flex flex-col items-start gap-0.5 px-2">
+                                      {!isLocked && isActive && slot.durationMinutes !== null && (
+                                        <button
+                                          type="button"
+                                          data-testid="schedule-extend-live"
+                                          onClick={() => handleExtendLiveSlot(slot)}
+                                          className="mt-1 inline-flex min-h-8 cursor-pointer items-center rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                                        >
+                                          {isEn ? "+5 min" : "延長 5 分"}
+                                        </button>
+                                      )}
                                       {matchedTable ? (
                                         <Link
                                           href="/admin?tab=tables"
@@ -967,15 +1566,36 @@ export function ScheduleAdminEditor({
                                           <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
                                         </Link>
                                       ) : null}
-                                      {slotConflicts.map((conflict) => (
-                                        <ConflictNote
-                                          key={conflict.kind}
-                                          conflict={conflict}
+                                      {slotConflicts.map((conflict) => {
+                                        const canShorten =
+                                          !isLocked &&
+                                          conflict.kind === "pinned_collision" &&
+                                          shortenFlexibleForCollision(day.slots, conflict) !== null;
+                                        return (
+                                          <ConflictNote
+                                            key={conflict.kind}
+                                            conflict={conflict}
+                                            isEn={isEn}
+                                            onAlign={
+                                              isLocked || slot.isPinned
+                                                ? undefined
+                                                : () => handleAlign(slot.id)
+                                            }
+                                            onShortenFlexible={
+                                              canShorten
+                                                ? () => handleShortenFlexible(conflict)
+                                                : undefined
+                                            }
+                                          />
+                                        );
+                                      })}
+                                      {slotDoubleBooked.map((item) => (
+                                        <DoubleBookedNote
+                                          key={`${item.otherSlotId}:${item.assignee}`}
+                                          item={item}
                                           isEn={isEn}
-                                          onAlign={
-                                            isLocked || slot.isPinned
-                                              ? undefined
-                                              : () => handleAlign(slot.id)
+                                          onOpenOther={
+                                            isLocked ? undefined : () => openSlotById(item.otherSlotId)
                                           }
                                         />
                                       ))}
@@ -995,6 +1615,24 @@ export function ScheduleAdminEditor({
                                       value={slot.assignee}
                                       label={isEn ? "Assignee" : "負責人"}
                                       placeholder="—"
+                                      getSuggestions={() =>
+                                        suggestValues(allDays, "assignee", {
+                                          query: slot.assignee,
+                                          title: slot.title,
+                                          dayId: day.id,
+                                          slotId: slot.id,
+                                          limit: 4,
+                                        }).map<CellSuggestion>((val) => ({
+                                          key: val,
+                                          label: val,
+                                        }))
+                                      }
+                                      onSelectSuggestion={(val) =>
+                                        commitSlotUpdate(slot.id, (cur) => ({
+                                          ...cur,
+                                          assignee: val,
+                                        }))
+                                      }
                                       onChange={(value) =>
                                         commitSlotUpdate(
                                           slot.id,
@@ -1020,6 +1658,24 @@ export function ScheduleAdminEditor({
                                       value={slot.location}
                                       label={isEn ? "Location" : "地點"}
                                       placeholder="—"
+                                      getSuggestions={() =>
+                                        suggestValues(allDays, "location", {
+                                          query: slot.location,
+                                          title: slot.title,
+                                          dayId: day.id,
+                                          slotId: slot.id,
+                                          limit: 4,
+                                        }).map<CellSuggestion>((val) => ({
+                                          key: val,
+                                          label: val,
+                                        }))
+                                      }
+                                      onSelectSuggestion={(val) =>
+                                        commitSlotUpdate(slot.id, (cur) => ({
+                                          ...cur,
+                                          location: val,
+                                        }))
+                                      }
                                       onChange={(value) =>
                                         commitSlotUpdate(
                                           slot.id,
@@ -1074,6 +1730,7 @@ export function ScheduleAdminEditor({
                                       <button
                                         type="button"
                                         onClick={() => {
+                                          setResumedDraft(null);
                                           setInsertAt(null);
                                           setEditingSlot(slot);
                                         }}
@@ -1200,15 +1857,49 @@ export function ScheduleAdminEditor({
 
         {!isLocked && (
           <div className="border-t border-foreground/[0.06] px-4 py-3">
-            <TonalPillButton
-              variant="tonal"
-              size="sm"
-              data-testid="schedule-add-slot-btn"
-              onClick={() => handleInsertSlot(day.slots.length)}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{isEn ? "Add Slot" : "新增時段"}</span>
-            </TonalPillButton>
+            <div className="flex items-center gap-2 rounded-2xl bg-surface-container/70 px-3 py-1 dark:bg-surface-container-high/70">
+              <input
+                ref={desktopQuickInputRef}
+                type="text"
+                data-testid="schedule-quick-add-input"
+                value={desktopQuickText}
+                onChange={(e) => setDesktopQuickText(e.target.value)}
+                onPaste={(e) => handleQuickAddPaste(e, false)}
+                onKeyDown={(e) => {
+                  if (isPickingCharacter(e)) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleQuickAddSubmit(false);
+                  }
+                }}
+                aria-label={isEn ? "Quick add slot" : "單行新增時段"}
+                placeholder={
+                  isEn
+                    ? "Type a slot, e.g. 1030 Icebreaker 60min @Field"
+                    : "寫一段，例如：1030 破冰活動 60分 @操場"
+                }
+                className="h-10 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+              />
+              <TonalPillButton
+                variant="tonal"
+                size="icon"
+                data-testid="schedule-add-slot-btn"
+                aria-label={isEn ? "Add Slot" : "新增時段"}
+                title={isEn ? "Add Slot" : "新增時段"}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleQuickAddSubmit(false)}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </TonalPillButton>
+            </div>
+            {desktopQuickPreview && (
+              <p
+                data-testid="schedule-quick-add-preview"
+                className="mt-1.5 px-2 text-xs tabular-nums text-muted-foreground"
+              >
+                {formatQuickPreview(desktopQuickPreview)}
+              </p>
+            )}
           </div>
         )}
       </TonalCard>
@@ -1226,9 +1917,12 @@ export function ScheduleAdminEditor({
                   const slotConflicts = (conflictsBySlot.get(slot.id) ?? []).filter(
                     (conflict) => !isLocked || conflict.kind !== "gap",
                   );
+                  const slotDoubleBooked = doubleBookedBySlot.get(slot.id) ?? [];
+                  const isHighlighted = highlightedSlotId === slot.id;
                   const colorMeta =
                     SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
                   const openEditor = () => {
+                    setResumedDraft(null);
                     setInsertAt(null);
                     setEditingSlot(slot);
                   };
@@ -1249,8 +1943,10 @@ export function ScheduleAdminEditor({
                         >
                           <div
                             className={cn(
-                              "flex rounded-2xl bg-white dark:bg-surface-container",
-                              isActive && "bg-tonal-primary-soft dark:bg-tonal-primary-soft",
+                              "flex rounded-2xl bg-white transition-colors duration-150 dark:bg-surface-container",
+                              isHighlighted
+                                ? "bg-tonal-primary-soft/80 dark:bg-tonal-primary-soft"
+                                : isActive && "bg-tonal-primary-soft dark:bg-tonal-primary-soft",
                               slot.color !== "none" && !isActive && colorMeta.rowAccentClass,
                               snapshot.isDragging && "shadow-xl",
                             )}
@@ -1340,8 +2036,24 @@ export function ScheduleAdminEditor({
                                 )}
                               </div>
 
-                              {(isRotation || slotConflicts.length > 0) && (
+                              {(isRotation ||
+                                slotConflicts.length > 0 ||
+                                slotDoubleBooked.length > 0 ||
+                                (!isLocked && isActive && slot.durationMinutes !== null)) && (
                                 <div className="flex flex-col items-start gap-1 px-4 pb-3">
+                                  {!isLocked && isActive && slot.durationMinutes !== null && (
+                                    <button
+                                      type="button"
+                                      data-testid="schedule-extend-live"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleExtendLiveSlot(slot);
+                                      }}
+                                      className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                                    >
+                                      {isEn ? "+5 min" : "延長 5 分"}
+                                    </button>
+                                  )}
                                   {matchedTable ? (
                                     <Link
                                       href="/admin?tab=tables"
@@ -1359,15 +2071,36 @@ export function ScheduleAdminEditor({
                                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                                     </Link>
                                   ) : null}
-                                  {slotConflicts.map((conflict) => (
-                                    <ConflictNote
-                                      key={conflict.kind}
-                                      conflict={conflict}
+                                  {slotConflicts.map((conflict) => {
+                                    const canShorten =
+                                      !isLocked &&
+                                      conflict.kind === "pinned_collision" &&
+                                      shortenFlexibleForCollision(day.slots, conflict) !== null;
+                                    return (
+                                      <ConflictNote
+                                        key={conflict.kind}
+                                        conflict={conflict}
+                                        isEn={isEn}
+                                        onAlign={
+                                          isLocked || slot.isPinned
+                                            ? undefined
+                                            : () => handleAlign(slot.id)
+                                        }
+                                        onShortenFlexible={
+                                          canShorten
+                                            ? () => handleShortenFlexible(conflict)
+                                            : undefined
+                                        }
+                                      />
+                                    );
+                                  })}
+                                  {slotDoubleBooked.map((item) => (
+                                    <DoubleBookedNote
+                                      key={`${item.otherSlotId}:${item.assignee}`}
+                                      item={item}
                                       isEn={isEn}
-                                      onAlign={
-                                        isLocked || slot.isPinned
-                                          ? undefined
-                                          : () => handleAlign(slot.id)
+                                      onOpenOther={
+                                        isLocked ? undefined : () => openSlotById(item.otherSlotId)
                                       }
                                     />
                                   ))}
@@ -1398,16 +2131,54 @@ export function ScheduleAdminEditor({
         </DragDropContext>
 
         {!isLocked && (
-          <TonalPillButton
-            variant="tonal"
-            size="md"
-            data-testid="schedule-mobile-add-slot"
-            onClick={() => openInsertSheet(day.slots.length)}
-            className="min-h-11 w-full"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>{isEn ? "Add Slot" : "新增時段"}</span>
-          </TonalPillButton>
+          <div className="mt-1">
+            <div className="flex items-center gap-1.5 rounded-2xl bg-white px-3 py-1 dark:bg-surface-container">
+              <input
+                ref={mobileQuickInputRef}
+                type="text"
+                data-testid="schedule-quick-add-input-mobile"
+                value={mobileQuickText}
+                onFocus={(e) =>
+                  e.currentTarget.scrollIntoView({ behavior: "smooth", block: "center" })
+                }
+                onChange={(e) => setMobileQuickText(e.target.value)}
+                onPaste={(e) => handleQuickAddPaste(e, true)}
+                onKeyDown={(e) => {
+                  if (isPickingCharacter(e)) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleQuickAddSubmit(true);
+                  }
+                }}
+                aria-label={isEn ? "Quick add slot" : "單行新增時段"}
+                placeholder={
+                  isEn
+                    ? "Type a slot, e.g. 1030 Icebreaker 60min @Field"
+                    : "寫一段，例如：1030 破冰活動 60分 @操場"
+                }
+                className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
+              />
+              <button
+                type="button"
+                data-testid="schedule-mobile-add-slot"
+                aria-label={isEn ? "Add Slot" : "新增時段"}
+                title={isEn ? "Add Slot" : "新增時段"}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleQuickAddSubmit(true)}
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground hover:bg-surface-container-hover active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            {mobileQuickPreview && (
+              <p
+                data-testid="schedule-quick-add-preview"
+                className="mt-1.5 px-2 text-xs tabular-nums text-muted-foreground"
+              >
+                {formatQuickPreview(mobileQuickPreview)}
+              </p>
+            )}
+          </div>
         )}
       </div>
 
@@ -1418,9 +2189,11 @@ export function ScheduleAdminEditor({
           if (!open) {
             setEditingSlot(null);
             setInsertAt(null);
+            setResumedDraft(null);
           }
         }}
         slot={editingSlot}
+        initialDraft={resumedDraft}
         day={day}
         allDays={allDays}
         linkedTable={
@@ -1431,14 +2204,53 @@ export function ScheduleAdminEditor({
         isEn={isEn}
         isNew={insertAt !== null}
         onSave={handleSaveSlot}
-        onInsertAfter={(slot) => {
-          const nextSlots = applySlotEdit(day.slots, slot);
-          const idx = nextSlots.findIndex((item) => item.id === slot.id);
+        onSaveAndNext={(created) => {
+          const nextSlots = insertNewSlot(day.slots, created);
+          updateSlots((slots) => insertNewSlot(slots, created));
+          const idx = nextSlots.findIndex((item) => item.id === created.id);
+          openInsertSheet(idx >= 0 ? idx + 1 : nextSlots.length, nextSlots);
+        }}
+        onInsertAfter={(edited, opened) => {
+          const current = day.slots.find((item) => item.id === edited.id);
+          const movedElsewhere =
+            !current &&
+            allDays.some(
+              (d) => d.id !== day.id && d.slots.some((item) => item.id === edited.id),
+            );
+          const nextSlots = current
+            ? applySlotEdit(day.slots, mergeSlotEdit(opened, edited, current))
+            : movedElsewhere || sameValue(opened, edited)
+              ? day.slots
+              : insertByTime(day.slots, edited);
+          const idx = nextSlots.findIndex((item) => item.id === edited.id);
           openInsertSheet(idx >= 0 ? idx + 1 : nextSlots.length, nextSlots);
         }}
         onDuplicate={handleDuplicateSlot}
         onRequestDelete={(slot) => setDeleteSlotTarget(slot)}
         onRequestMoveDay={handleRequestMoveDay}
+        onDismissUnsaved={({ draft: unsavedDraft, opened, timeInput, isNew: wasNew }) => {
+          const savedInsertAt = wasNew ? insertAt : null;
+          const originalDayId = day.id;
+          toast({
+            title: isEn ? "Not saved" : "還沒儲存",
+            action: (
+              <ToastAction
+                altText={isEn ? "Keep editing" : "繼續編輯"}
+                data-testid="schedule-sheet-resume"
+                onClick={() => {
+                  // 若使用者已切到別天，先切回原本那一天；原日期已被刪則不做任何動作
+                  if (!allDaysRef.current.some((d) => d.id === originalDayId)) return;
+                  onSelectDay(originalDayId);
+                  setInsertAt(savedInsertAt);
+                  setEditingSlot(opened);
+                  setResumedDraft({ draft: unsavedDraft, timeInput });
+                }}
+              >
+                {isEn ? "Keep editing" : "繼續編輯"}
+              </ToastAction>
+            ),
+          });
+        }}
       />
 
       {/* Delete Slot Confirmation (never deletes RotationTableData!) */}
@@ -1508,7 +2320,13 @@ export function ScheduleAdminEditor({
               size="md"
               onClick={() => {
                 if (!moveRequest) return;
-                onMoveSlotToDay(moveRequest.slot, day.id, moveRequest.targetDayId, null);
+                onMoveSlotToDay(
+                  moveRequest.slot,
+                  moveRequest.opened,
+                  day.id,
+                  moveRequest.targetDayId,
+                  null,
+                );
                 setMoveRequest(null);
               }}
             >
@@ -1519,6 +2337,7 @@ export function ScheduleAdminEditor({
                 if (!moveRequest) return;
                 onMoveSlotToDay(
                   moveRequest.slot,
+                  moveRequest.opened,
                   day.id,
                   moveRequest.targetDayId,
                   moveRequest.linkedTable,

@@ -14,7 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { RotationTableData } from "@/types/plan";
-import type { CampSchedule, ScheduleDay, SchedulePhase, ScheduleSlot } from "@/types/schedule";
+import type { CampSchedule, ScheduleDay, ScheduleSlot } from "@/types/schedule";
 import { useAuth } from "@/lib/auth-context";
 import { accessibleCamps } from "@/lib/camp-access";
 import { localDate } from "@/lib/camp-day";
@@ -29,20 +29,25 @@ import {
   resolveDefaultScheduleDay,
 } from "@/lib/schedule-time";
 import { insertByTime } from "@/lib/schedule-edit";
-import { formatScheduleSyncError } from "@/lib/schedule-sync";
+import { mergeSlotEdit } from "@/lib/schedule-merge";
+import {
+  formatDayDate,
+  insertDayInOrder,
+  suggestNextDay,
+} from "@/lib/schedule-days";
+import { formatScheduleLoadError } from "@/lib/schedule-sync";
 import { downloadScheduleDocx, downloadScheduleXlsx } from "@/lib/schedule-export";
 import {
-  createBlankDay,
   createScheduleId,
-  formatPhaseLabel,
-  SCHEDULE_PHASE_MAP,
   scheduleDayStorageKey,
   writePickedScheduleDay,
 } from "./schedule-ui-helpers";
+import { ScheduleDayStrip } from "./ScheduleDayStrip";
 import { ScheduleCrewView } from "./ScheduleCrewView";
 import { ScheduleAdminEditor } from "./ScheduleAdminEditor";
 import { ScheduleImportDialog } from "./ScheduleImportDialog";
 import { ScheduleCopyDialog } from "./ScheduleCopyDialog";
+import { ToastAction } from "@/components/ui/toast";
 import { LogoLoader } from "@/components/LogoLoader";
 import {
   PageHeader,
@@ -88,6 +93,7 @@ export function SchedulePageClient() {
     error: scheduleError,
     saveStatus,
     saveError,
+    canRetry,
     retrySave,
     saveSchedule,
     updateDays,
@@ -105,6 +111,7 @@ export function SchedulePageClient() {
   const [nowMinutes, setNowMinutes] = useState(() => currentMinutesOfDay());
   const [importOpen, setImportOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [openDaySetupSeq, setOpenDaySetupSeq] = useState(0);
 
   const setLockControl = useAdminLockStore((s) => s.setLockControl);
   const resetLockControl = useAdminLockStore((s) => s.reset);
@@ -220,12 +227,47 @@ export function SchedulePageClient() {
     }
   };
 
-  const handleAddDay = (phase: SchedulePhase = "camp") => {
-    const samePhaseCount = days.filter((d) => d.phase === phase).length;
-    const newDay = createBlankDay(phase, samePhaseCount + 1);
-    void updateDays((prev) => [...prev, newDay], { immediate: true }).then((ok) => {
-      if (ok) handleSelectDay(newDay.id);
+  const handleAddDay = async () => {
+    const suggested = suggestNextDay(days, activeCamp);
+    const newDay: ScheduleDay = {
+      id: createScheduleId("day"),
+      phase: suggested.phase,
+      label: suggested.label,
+      ...(suggested.date ? { date: suggested.date } : {}),
+      ...(suggested.campDayKey ? { campDayKey: suggested.campDayKey } : {}),
+      slots: [],
+    };
+    const ok = await updateDays((prev) => insertDayInOrder(prev, newDay), {
+      immediate: true,
     });
+    if (ok) {
+      handleSelectDay(newDay.id);
+      const dateText = formatDayDate(newDay.date, isEn);
+      if (dateText) {
+        toast({
+          title: isEn ? `Added ${dateText}` : `已新增 ${dateText}`,
+          action: (
+            <ToastAction
+              altText={isEn ? "Change date" : "改日期"}
+              onClick={() => {
+                handleSelectDay(newDay.id);
+                setOpenDaySetupSeq((n) => n + 1);
+              }}
+            >
+              {isEn ? "Change date" : "改日期"}
+            </ToastAction>
+          ),
+        });
+      }
+    } else {
+      toast({
+        title: isEn ? "Failed to add day" : "新增失敗",
+        description: isEn
+          ? "Please check your connection and try again."
+          : "請確認網路連線後再試一次。",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleUpdateDay = useCallback(
@@ -237,45 +279,85 @@ export function SchedulePageClient() {
     [updateDays],
   );
 
-  const handleDeleteDay = useCallback(
-    (dayId: string) => {
-      void updateDays((prev) => prev.filter((d) => d.id !== dayId), { immediate: true });
+  const handleUpdateDays = useCallback(
+    (updater: (days: ScheduleDay[]) => ScheduleDay[]) => {
+      void updateDays(updater);
     },
     [updateDays],
   );
 
+  const handleDeleteDay = useCallback(
+    async (dayId: string) => {
+      const ok = await updateDays((prev) => prev.filter((d) => d.id !== dayId), {
+        immediate: true,
+      });
+      if (!ok) {
+        toast({
+          title: isEn ? "Failed to delete day" : "刪除失敗",
+          description: isEn
+            ? "Please check your connection and try again."
+            : "請確認網路連線後再試一次。",
+          variant: "destructive",
+        });
+      }
+    },
+    [updateDays, toast, isEn],
+  );
+
   const handleMoveSlotToDay = useCallback(
-    (
-      slot: ScheduleSlot,
+    async (
+      edited: ScheduleSlot,
+      opened: ScheduleSlot,
       fromDayId: string,
       toDayId: string,
       linkedTableToSync: RotationTableData | null,
     ) => {
       const targetDay = days.find((d) => d.id === toDayId);
-      if (linkedTableToSync && targetDay?.campDayKey) {
-        updateTable(linkedTableToSync.id, { day: targetDay.campDayKey });
-      }
-      void updateDays(
-        (prev) =>
-          prev.map((day) => {
-            if (day.id === fromDayId) {
-              return { ...day, slots: day.slots.filter((s) => s.id !== slot.id) };
+      const ok = await updateDays(
+        (prev) => {
+          let current: ScheduleSlot | undefined;
+          for (const d of prev) {
+            const found = d.slots.find((s) => s.id === edited.id);
+            if (found) {
+              current = found;
+              break;
             }
+          }
+          const mergedSlot = current ? mergeSlotEdit(opened, edited, current) : edited;
+          return prev.map((day) => {
             if (day.id === toDayId) {
-              return { ...day, slots: insertByTime(day.slots, slot) };
+              const withoutDup = day.slots.filter((s) => s.id !== mergedSlot.id);
+              return { ...day, slots: insertByTime(withoutDup, mergedSlot) };
+            }
+            if (day.id === fromDayId || day.slots.some((s) => s.id === mergedSlot.id)) {
+              return { ...day, slots: day.slots.filter((s) => s.id !== mergedSlot.id) };
             }
             return day;
-          }),
+          });
+        },
         { immediate: true },
       );
-      toast({
-        title: isEn ? "Slot moved" : "已移動時段",
-        description: linkedTableToSync && targetDay?.campDayKey
-          ? isEn
-            ? `Rotation table "${linkedTableToSync.title}" synced to ${targetDay.campDayKey}.`
-            : `已同步更新闖關表「${linkedTableToSync.title}」為 ${targetDay.campDayKey}。`
-          : undefined,
-      });
+      if (ok) {
+        if (linkedTableToSync && targetDay?.campDayKey) {
+          updateTable(linkedTableToSync.id, { day: targetDay.campDayKey });
+        }
+        toast({
+          title: isEn ? "Slot moved" : "已移動時段",
+          description:
+            linkedTableToSync && targetDay?.campDayKey
+              ? isEn
+                ? `Rotation table "${linkedTableToSync.title}" synced to ${targetDay.campDayKey}.`
+                : `已同步更新闖關表「${linkedTableToSync.title}」為 ${targetDay.campDayKey}。`
+              : undefined,
+        });
+      } else {
+        toast({
+          title: isEn
+            ? "Move failed; the slot is still on its original day"
+            : "搬移失敗，時段還在原本那一天",
+          variant: "destructive",
+        });
+      }
     },
     [days, updateDays, updateTable, toast, isEn],
   );
@@ -376,15 +458,18 @@ export function SchedulePageClient() {
     }
   };
 
+  const effectiveCrewMode = !isAdmin || previewCrew;
+
   const handleExport = async (format: "docx" | "xlsx") => {
     if (!schedule || schedule.days.length === 0) return;
     try {
       const campName = activeCamp?.name || "camp";
+      const exportOptions = effectiveCrewMode ? { crew: true } : undefined;
       if (format === "docx") {
-        await downloadScheduleDocx(schedule, campName);
+        await downloadScheduleDocx(schedule, campName, exportOptions);
         toast({ title: isEn ? "Exported Word" : "已匯出 Word 流程表" });
       } else {
-        downloadScheduleXlsx(schedule, campName);
+        downloadScheduleXlsx(schedule, campName, exportOptions);
         toast({ title: isEn ? "Exported Excel" : "已匯出 Excel 流程表" });
       }
     } catch {
@@ -414,10 +499,8 @@ export function SchedulePageClient() {
             : "同步失敗"
           : null;
 
-  const effectiveCrewMode = !isAdmin || previewCrew;
-
   const syncErrorMessage =
-    saveError || (scheduleError ? formatScheduleSyncError(scheduleError, isEn) : null);
+    saveError || (scheduleError ? formatScheduleLoadError(scheduleError, isEn) : null);
 
   return (
     <div className="min-h-[100dvh] bg-background font-sans text-foreground">
@@ -427,11 +510,12 @@ export function SchedulePageClient() {
           data-testid="schedule-page-header"
           title={t("SCHEDULE_TITLE")}
           subtitle={activeCamp?.name}
+          className="flex-wrap gap-y-2"
           extra={
-            saveStatusLabel && isAdmin ? (
+            saveStatusLabel && isAdmin && !syncErrorMessage ? (
               <span
                 className={cn(
-                  "inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium",
+                  "inline-flex shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium",
                   saveStatus === "error"
                     ? "bg-tonal-alert-soft text-tonal-on-alert-soft"
                     : "bg-surface-container text-muted-foreground",
@@ -442,7 +526,7 @@ export function SchedulePageClient() {
             ) : undefined
           }
           actions={
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {canEdit && (
                 <>
                   <TonalPillButton
@@ -510,11 +594,13 @@ export function SchedulePageClient() {
                     variant="tonal"
                     size="sm"
                     data-testid="schedule-copy-btn"
+                    aria-label={t("SCHEDULE_COPY_CAMP")}
+                    title={t("SCHEDULE_COPY_CAMP")}
                     onClick={() => setCopyOpen(true)}
                     className="hidden sm:inline-flex"
                   >
                     <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{t("SCHEDULE_COPY_CAMP")}</span>
+                    <span className="hidden lg:inline">{t("SCHEDULE_COPY_CAMP")}</span>
                   </TonalPillButton>
                 </>
               )}
@@ -554,15 +640,6 @@ export function SchedulePageClient() {
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     <span>Excel (.xlsx)</span>
                   </DropdownMenuItem>
-                  {isAdmin && (
-                    <DropdownMenuItem
-                      onSelect={() => setCopyOpen(true)}
-                      className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] hover:bg-surface-container-high sm:hidden"
-                    >
-                      <Copy className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                      <span>{t("SCHEDULE_COPY_CAMP")}</span>
-                    </DropdownMenuItem>
-                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -580,7 +657,7 @@ export function SchedulePageClient() {
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="leading-relaxed">{syncErrorMessage}</span>
             </div>
-            {isAdmin && saveStatus === "error" && (
+            {isAdmin && canRetry && (
               <TonalPillButton
                 variant="tonal"
                 size="sm"
@@ -588,80 +665,23 @@ export function SchedulePageClient() {
                 onClick={() => void retrySave()}
                 className="min-h-11 shrink-0 sm:min-h-9"
               >
-                <span>{isEn ? "Retry sync" : "重試同步"}</span>
+                <span>{isEn ? "Retry" : "重試"}</span>
               </TonalPillButton>
             )}
           </div>
         )}
 
-        {/* Day Pills */}
-        {days.length > 0 && (
-          <div
-            role="tablist"
-            aria-label={isEn ? "Schedule days" : "選擇流程日期"}
-            className="no-scrollbar mt-4 flex items-center gap-2 overflow-x-auto pb-2"
-          >
-            {days.map((day) => {
-              const selected = activeDay?.id === day.id;
-              const isTodayPill = day.id === todayDayId;
-              const phaseMeta = SCHEDULE_PHASE_MAP.get(day.phase);
-
-              return (
-                <button
-                  key={day.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  data-testid={`schedule-day-pill-${day.id}`}
-                  onClick={() => handleSelectDay(day.id)}
-                  className={cn(
-                    "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:min-h-10",
-                    selected
-                      ? "bg-tonal-primary font-semibold text-tonal-on-primary shadow-sm"
-                      : "bg-surface-container text-foreground hover:bg-surface-container-high",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 py-0.5 text-xs font-medium",
-                      selected
-                        ? "bg-white/20 text-tonal-on-primary"
-                        : phaseMeta?.badgeClass || "bg-surface-container-high text-fg-secondary",
-                    )}
-                  >
-                    {formatPhaseLabel(day.phase, isEn)}
-                  </span>
-                  <span className="tabular-nums">{day.label}</span>
-                  {isTodayPill && (
-                    <span
-                      data-testid="schedule-today-badge"
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-xs font-semibold",
-                        selected
-                          ? "bg-white text-tonal-primary"
-                          : "bg-tonal-primary-soft text-tonal-on-primary-soft",
-                      )}
-                    >
-                      {isEn ? "Today" : "今天"}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            {isAdmin && !isLocked && (
-              <button
-                type="button"
-                data-testid="schedule-add-day-btn"
-                onClick={() => handleAddDay("camp")}
-                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-surface-container-high px-3.5 text-xs font-semibold text-foreground hover:bg-surface-container-hover sm:min-h-10"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>{isEn ? "Add Day" : "新增一天"}</span>
-              </button>
-            )}
-          </div>
-        )}
+        {/* Day Strip */}
+        <ScheduleDayStrip
+          days={days}
+          activeDayId={activeDay?.id ?? null}
+          todayDayId={todayDayId}
+          canAddDay={isAdmin && !isLocked && !effectiveCrewMode}
+          compact={effectiveCrewMode}
+          isEn={isEn}
+          onSelectDay={handleSelectDay}
+          onAddDay={() => void handleAddDay()}
+        />
 
         {/* Main Content */}
         <div className="mt-4">
@@ -707,7 +727,7 @@ export function SchedulePageClient() {
                     data-testid="schedule-empty-create-btn"
                     onClick={() => {
                       setIsLocked(false);
-                      handleAddDay("camp");
+                      void handleAddDay();
                     }}
                     className="min-h-11"
                   >
@@ -729,6 +749,8 @@ export function SchedulePageClient() {
             <ScheduleAdminEditor
               day={activeDay}
               allDays={days}
+              camp={activeCamp}
+              openSettingsSignal={openDaySetupSeq}
               campNotes={schedule?.campNotes ?? ""}
               tables={campTables}
               isToday={activeDay.id === todayDayId}
@@ -736,7 +758,10 @@ export function SchedulePageClient() {
               isLocked={isLocked}
               isEn={isEn}
               onUpdateDay={handleUpdateDay}
+              onUpdateDays={handleUpdateDays}
               onDeleteDay={handleDeleteDay}
+              onSelectDay={handleSelectDay}
+              onUndo={() => void undo()}
               onUpdateCampNotes={(notes) => void updateCampNotes(notes, { historyKey: "camp-notes" })}
               onMoveSlotToDay={handleMoveSlotToDay}
               onUnlinkTable={handleUnlinkTable}
@@ -758,6 +783,10 @@ export function SchedulePageClient() {
               activeCamp?.siteStartDate
             }
             onApplyImport={handleApplyImport}
+            onCopyFromCamp={() => {
+              setImportOpen(false);
+              setCopyOpen(true);
+            }}
           />
           <ScheduleCopyDialog
             open={copyOpen}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Clock, Flag } from "lucide-react";
 import type { RotationTableData } from "@/types/plan";
 import type { ScheduleDay } from "@/types/schedule";
-import { formatSlotTimeRange, getLiveSlotStatus } from "@/lib/schedule-time";
+import { formatMinutesUntil, formatSlotTimeRange, getLiveSlotStatus } from "@/lib/schedule-time";
 import { detectRotationSlot, matchRotationTable } from "@/lib/schedule-rotation-bridge";
 import { SCHEDULE_COLOR_MAP } from "./schedule-ui-helpers";
 import { TonalCard } from "@/components/ui/studio-primitives";
@@ -59,8 +59,8 @@ export function ScheduleCrewView({
           {live.nextSlot && typeof live.minutesToNext === "number" ? (
             <span className={cn("tabular-nums", live.activeSlot && "text-xs opacity-85")}>
               {isEn
-                ? `Next in ${live.minutesToNext} min: ${live.nextSlot.title || "Untitled"}`
-                : `接下來（${live.minutesToNext} 分後）：${live.nextSlot.title || "未命名時段"}`}
+                ? `Next ${formatMinutesUntil(live.minutesToNext, true)}: ${live.nextSlot.title || "Untitled"}`
+                : `接下來（${formatMinutesUntil(live.minutesToNext, false)}）：${live.nextSlot.title || "未命名時段"}`}
             </span>
           ) : null}
         </div>
@@ -75,6 +75,7 @@ export function ScheduleCrewView({
             const matchedTable = isRotation ? matchRotationTable(slot, day, tables) : null;
             const showRotationJump = Boolean(matchedTable || slot.rotation?.linkedTableId);
             const colorMeta = SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
+            const hasAccent = slot.color !== "none" && !isActive;
 
             return (
               <li
@@ -82,11 +83,13 @@ export function ScheduleCrewView({
                 data-testid={`schedule-crew-slot-${slot.id}`}
                 data-live-state={isActive ? "active" : isNext ? "next" : "idle"}
                 className={cn(
-                  "flex min-h-14 items-center gap-3 rounded-2xl px-3 py-3 transition-colors duration-150 motion-reduce:transition-none sm:gap-5 sm:px-4",
+                  "flex min-h-14 items-center gap-3 rounded-2xl py-3 pr-3 transition-colors duration-150 motion-reduce:transition-none sm:gap-5 sm:pr-4",
+                  // 無色標列補上與 3px 左色條等寬的左內距，讓每列時間與文字垂直對齊
+                  hasAccent ? "pl-3 sm:pl-4" : "pl-[15px] sm:pl-[19px]",
                   isActive
                     ? "bg-tonal-primary-soft/80 text-tonal-on-primary-soft"
                     : "hover:bg-surface-container/60",
-                  slot.color !== "none" && !isActive && colorMeta.rowAccentClass,
+                  hasAccent && colorMeta.rowAccentClass,
                 )}
               >
                 <div className="w-[104px] shrink-0 sm:w-[120px]">
@@ -105,7 +108,7 @@ export function ScheduleCrewView({
                   )}
                   {isNext && typeof live?.minutesToNext === "number" && (
                     <span className="mt-0.5 inline-flex items-center rounded-full bg-surface-container-high px-2 py-0.5 text-xs font-medium tabular-nums text-fg-secondary">
-                      {isEn ? `In ${live.minutesToNext}m` : `${live.minutesToNext} 分後`}
+                      {formatMinutesUntil(live.minutesToNext, isEn)}
                     </span>
                   )}
                 </div>

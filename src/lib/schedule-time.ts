@@ -55,6 +55,20 @@ export function formatSlotTimeRange(
   return `${start}–${formatMinutes(slot.startMinutes + slot.durationMinutes)}`;
 }
 
+/** 將距離下一場的分鐘數格式化為易讀文字（未滿 60 分顯示分鐘，否則顯示小時與分鐘）。 */
+export function formatMinutesUntil(minutes: number, isEn: boolean): string {
+  const safe = Math.max(0, Math.round(minutes));
+  if (safe < 60) {
+    return isEn ? `in ${safe}m` : `${safe} 分後`;
+  }
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  if (mins === 0) {
+    return isEn ? `in ${hours}h` : `${hours} 小時後`;
+  }
+  return isEn ? `in ${hours}h ${mins}m` : `${hours} 小時 ${mins} 分後`;
+}
+
 /**
  * 解析多種常見時段字串：
  * - 09:00-09:10(10)

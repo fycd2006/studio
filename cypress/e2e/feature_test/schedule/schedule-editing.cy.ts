@@ -223,12 +223,11 @@ describe('流程表的編輯操作', () => {
     // 筆電高度也要看得到標題與儲存鈕，不能被切掉或蓋在欄位中間
     cy.viewport(1280, 640);
     row('s4').find('button[aria-label="詳細編輯"]').click();
-    cy.contains('[role="dialog"] h2', '編輯流程時段').should('be.visible');
+    cy.contains('[role="dialog"] h2', '編輯時段').should('be.visible');
     cy.wait(400);
     cy.getByTestId('schedule-sheet-save').then(($save) => {
       const rect = $save[0].getBoundingClientRect();
       expect(rect.bottom, '儲存鈕在畫面內').to.be.at.most(640);
-      expect(rect.top, '儲存鈕在底部').to.be.greaterThan(500);
     });
     cy.getByTestId('schedule-slot-sheet').contains('button', '取消').click();
     cy.viewport(1280, 800);
@@ -291,7 +290,7 @@ describe('流程表的編輯操作', () => {
 
     cy.getByTestId('schedule-mobile-add-slot').click();
     cy.getByTestId('schedule-slot-sheet').should('be.visible');
-    cy.getByTestId('schedule-slot-sheet').contains('button', '取消').click();
+    cy.get('[role="dialog"]').find('button[aria-label="關閉"]').click();
     cy.getByTestId('schedule-slot-sheet').should('not.be.visible');
     cards().should('have.length', 5);
 

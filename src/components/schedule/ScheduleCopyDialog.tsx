@@ -7,7 +7,7 @@ import type { CampSchedule } from "@/types/schedule";
 import { useFirestore } from "@/firebase";
 import { loadCampScheduleOnce } from "@/hooks/use-schedule";
 import { shiftScheduleDatesForCamp } from "@/lib/schedule-time";
-import { formatPhaseLabel } from "./schedule-ui-helpers";
+import { dayDescription, dayShortName, formatDayDate } from "@/lib/schedule-days";
 import {
   ResponsiveSheetDialog,
   TonalPillButton,
@@ -166,22 +166,34 @@ export function ScheduleCopyDialog({
               {isEn ? "Preview shifted dates:" : "日期平移預覽："}
             </p>
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-              {preview.days.map((day) => (
-                <div
-                  key={day.id}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-surface-container/70 px-3 py-2 text-sm"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-semibold text-foreground">{day.label}</span>
-                    <span className="shrink-0 rounded-full bg-background/70 px-2 py-0.5 text-xs text-muted-foreground">
-                      {formatPhaseLabel(day.phase, isEn)}
+              {preview.days.map((day) => {
+                const short = dayShortName(day, preview.days, isEn);
+                const dateText = formatDayDate(day.date, isEn);
+                const desc = dayDescription(day);
+                return (
+                  <div
+                    key={day.id}
+                    className="flex items-start justify-between gap-2 rounded-xl bg-surface-container/70 px-3 py-2 text-sm"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-semibold text-foreground">{short}</span>
+                        {dateText && (
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {dateText}
+                          </span>
+                        )}
+                      </div>
+                      {desc && desc !== short && (
+                        <p className="break-words text-xs text-muted-foreground">{desc}</p>
+                      )}
+                    </div>
+                    <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">
+                      {day.slots.length} {isEn ? "slots" : "筆"}
                     </span>
-                  </span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {day.date || "—"} · {day.slots.length} {isEn ? "slots" : "筆"}
-                  </span>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
