@@ -19,6 +19,30 @@ type ReleaseChanges = Record<(typeof RELEASE_SECTIONS)[number][0], string[]>;
 
 export const VERSION_HISTORY: VersionHistoryEntry[] = [
   {
+    "id": "release-2.15.0",
+    "version": "2.15.0",
+    "label": "更新項目",
+    "date": "2026-12-27",
+    "title": "計時器新增剩 3 分鐘錄音自動調音與時間到多首輪播歌單",
+    "summary": "管理員可直接錄音或上傳短音效作為全體同步的剩 3 分鐘提示音，內建廣播人聲美化與可選 Auto-Tune 修音；時間到鬧鐘支援多首輪播歌單存於私有雲端資料庫，公開儲存庫與 APK 零第三方音檔，並同步快取至 Android 原生 App。",
+    "changes": {
+      "added": [
+        "「剩 3 分鐘自訂音效工作室」支援麥克風錄音（最長 10 秒）或上傳音檔，內建廣播人聲美化（去直流、100Hz 高通降噪、EQ、軟壓縮、正規化與裁靜音）與可選 Auto-Tune 音高修正（關閉／自然修音／電音感，C 大調／半音階），附波形預覽與 A/B 試聽",
+        "「時間到輪播歌單」支援上傳最多 8 首音效片段至私有 Firestore timerSounds 集合（不進公開 Git 與 APK），長音檔提供擷取起點滑桿，每開新回合自動依序切換下一首",
+        "Android 原生新增 RECORD_AUDIO 權限與 setCustomReminderSound／setCustomTimeupSounds 快取機制（寫入 filesDir 供關 App／鎖屏離線播放）"
+      ],
+      "improved": [
+        "計時頁顯示目前時間到輪播首數與本輪曲名，「試聽」按鈕支援循環預聽整份歌單；歌單清空時自動退回內建 alarm-urgent.wav",
+        "FCM 推播與 AlarmManager 排程同步帶入 trackIndex，確保網頁、PWA 與 Android 原生端在每一輪響同一首歌",
+        "將 Android App 殼層版本更新為 v2.15.0，舊版 App 使用者於新版 APK 上架後將收到更新提醒"
+      ],
+      "fixed": [
+        "修正啟動計時後未滿 1 秒立刻暫停再續跑會誤跳下一首的問題（新增 timeupMidRoundPaused 區分暫停與重設／新回合）",
+        "修正首次建立時間到輪播歌單時提前寫入 timeupTrackIndex: 0，導致第一輪啟動直接跳到第 2 首的問題"
+      ]
+    }
+  },
+  {
     "id": "release-2.14.0",
     "version": "2.14.0",
     "label": "更新項目",
