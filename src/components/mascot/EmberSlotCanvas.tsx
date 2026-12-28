@@ -33,6 +33,7 @@ export interface EmberSlotCanvasProps {
   disabled?: boolean;
   transparent?: boolean;
   onRequestWinner: () => DrawItem | null;
+  onDrawStart?: () => void;
   onDrawSettled: (winner: DrawItem) => void;
   onPhaseChange?: (label: string, busy: boolean) => void;
 }
@@ -298,6 +299,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       disabled = false,
       transparent = false,
       onRequestWinner,
+      onDrawStart,
       onDrawSettled,
       onPhaseChange,
     },
@@ -319,6 +321,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       transparent,
       reduced,
       onRequestWinner,
+      onDrawStart,
       onDrawSettled,
       onPhaseChange,
     });
@@ -333,6 +336,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       transparent,
       reduced,
       onRequestWinner,
+      onDrawStart,
       onDrawSettled,
       onPhaseChange,
     };
@@ -382,6 +386,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
 
       let displaySeq = makeDisplaySequence(propsRef.current.items);
       let reelCacheKey = "";
+      let paperDirty = false;
 
       let simTime = 0;
       let lastFrame = 0;
@@ -396,7 +401,6 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       let rootScale = 1;
       let rootScaleVel = 0;
       let reachWeight = 0;
-      let gripWeight = 0;
       let mechanicalPull = 0;
       let leverVel = 0;
       let releaseState: ReleaseState | null = null;
@@ -411,6 +415,8 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       let dragRequest = 0;
       let dragV = 0;
       let pointerId: number | null = null;
+      let pointerDownAt = 0;
+      let pointerDownPos = V();
       let pendingWinner: DrawItem | null = null;
       let angle = 0;
       let omega = 0;
@@ -512,6 +518,14 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
             seed: i * 1.8,
           }));
           sfx("win");
+        }
+        if ((next === "idle" || next === "done") && paperDirty) {
+          paperDirty = false;
+          buildPaper();
+          if (propsRef.current.winner) {
+            const idx = displaySeq.findIndex((i) => i.id === propsRef.current.winner?.id);
+            if (idx >= 0) angle = idx * STEP;
+          }
         }
         notifyPhase();
       };
@@ -886,6 +900,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           manualFinish = true;
           manualStartP = mechanicalPull;
           manualTime = 0;
+          propsRef.current.onDrawStart?.();
           setPhase("pull");
         } else {
           beginReturn();
@@ -899,11 +914,11 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         const prev = mechanicalPull;
 
         if (phase === "anticipate") {
-          reachWeight = gripWeight = mechanicalPull = 0;
+          reachWeight = mechanicalPull = 0;
           if (t >= 0.09 - 1e-8) setPhase("reach");
         } else if (phase === "reach") {
           reachWeight = smoother(t / 0.18);
-          gripWeight = mechanicalPull = 0;
+          mechanicalPull = 0;
           if (t >= 0.18 - 1e-8) {
             reachWeight = 1;
             setPhase("contact");
@@ -911,9 +926,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         } else if (phase === "contact") {
           reachWeight = 1;
           mechanicalPull = 0;
-          gripWeight = smooth(t / 0.06);
           if (t >= 0.06 - 1e-8) {
-            gripWeight = 1;
             if (manual) {
               setPhase("drag");
               if (dragEnded) finishManual();
@@ -922,7 +935,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
             }
           }
         } else if (phase === "pull") {
-          reachWeight = gripWeight = 1;
+          reachWeight = 1;
           if (manualFinish) {
             manualTime += DT;
             const T = Math.max(0.1, 0.51 * (1 - manualStartP));
@@ -939,19 +952,18 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
             }
           }
         } else if (phase === "drag") {
-          reachWeight = gripWeight = 1;
+          reachWeight = 1;
           dragV += (460 * (dragRequest - mechanicalPull) - 40 * dragV) * DT;
           dragV = clamp(dragV, -2.7, 2.7);
           mechanicalPull = clamp(mechanicalPull + dragV * DT);
           if (dragEnded) finishManual();
         } else if (phase === "latch") {
-          mechanicalPull = reachWeight = gripWeight = 1;
+          mechanicalPull = reachWeight = 1;
           if (t >= 0.11 - 1e-8 && pendingWinner) startSpin();
         } else if (phase === "release" || phase === "spin") {
           releaseElapsed += DT;
           reelTime += DT;
           reachWeight = 1 - smooth(releaseElapsed / 0.32);
-          gripWeight = 1 - smooth(releaseElapsed / 0.035);
           mechanicalPull = releaseP * (1 - smoother((releaseElapsed - 0.035) / 0.225));
           let travel = 0;
           let v = 0;
@@ -1011,10 +1023,9 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           if (t >= 0.93 - 1e-8) setPhase("done");
         } else if (phase === "return") {
           mechanicalPull = releaseP * (1 - smoother(t / 0.26));
-          gripWeight = 1 - smooth(t / 0.07);
           reachWeight = 1 - smooth(t / 0.32);
           if (t >= 0.34 - 1e-8) {
-            mechanicalPull = gripWeight = reachWeight = 0;
+            mechanicalPull = reachWeight = 0;
             setPhase("idle");
           }
         }
@@ -1483,6 +1494,8 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         if (dist(pos, ballAt(mechanicalPull)) > 36) return;
         e.preventDefault();
         pointerId = e.pointerId;
+        pointerDownAt = performance.now();
+        pointerDownPos = pos;
         canvas.setPointerCapture?.(e.pointerId);
         manual = true;
         manualFinish = false;
@@ -1506,6 +1519,23 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         }
         pointerId = null;
         if (manual) {
+          const isQuickTap =
+            dist(toWorld(e), pointerDownPos) < 10 &&
+            performance.now() - pointerDownAt < 280 &&
+            mechanicalPull < 0.25;
+          if (isQuickTap) {
+            const nextWinner = propsRef.current.onRequestWinner();
+            if (nextWinner) {
+              manual = false;
+              manualFinish = false;
+              dragEnded = false;
+              dragCommit = false;
+              pendingWinner = nextWinner;
+              propsRef.current.onDrawStart?.();
+              if (phase === "drag") setPhase("pull");
+              return;
+            }
+          }
           dragEnded = true;
           dragCommit = Math.max(mechanicalPull, dragRequest) >= THRESHOLD;
           if (phase === "drag") finishManual();
@@ -1522,9 +1552,14 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
 
       controllerRef.current = {
         rebuildPaper: () => {
+          if (isBusy()) {
+            paperDirty = true;
+            return;
+          }
+          paperDirty = false;
           buildPaper();
           reelCacheKey = "";
-          if (!isBusy() && propsRef.current.winner) {
+          if (propsRef.current.winner) {
             const idx = displaySeq.findIndex((i) => i.id === propsRef.current.winner?.id);
             if (idx >= 0) angle = idx * STEP;
           }
@@ -1535,6 +1570,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           pendingWinner = w;
           manual = false;
           manualFinish = false;
+          propsRef.current.onDrawStart?.();
           setPhase("anticipate");
           return true;
         },
@@ -1542,7 +1578,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           pointerId = null;
           manual = manualFinish = dragEnded = dragCommit = false;
           dragRequest = dragV = manualStartP = manualTime = 0;
-          mechanicalPull = reachWeight = gripWeight = leverVel = 0;
+          mechanicalPull = reachWeight = leverVel = 0;
           releaseP = 0;
           releaseState = null;
           releaseElapsed = Infinity;

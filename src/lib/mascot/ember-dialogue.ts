@@ -1,4 +1,5 @@
 import type { Camp } from "@/types/plan";
+import zh from "@/locales/zh";
 
 export type EmberExpression =
   | "normal"
@@ -22,8 +23,6 @@ export type EmberInteractionKind =
   | "stroke"
   | "wake"
   | "lateNight"
-  | "saveVersion"
-  | "exportDone"
   | "drawSettled";
 
 interface ReactionPool {
@@ -34,52 +33,42 @@ interface ReactionPool {
 
 const REACTION_POOLS: Record<EmberInteractionKind, ReactionPool> = {
   poke: {
-    lines: ["欸", "別戳", "會凹下去"],
+    lines: ["欸", "別戳", "會凹下去", "癢欸", "幹嘛戳我", "我不是麻糬", "彈回去了", "再戳要生氣囉"],
     expression: "squint",
     durationMs: 2200,
   },
   pokePanic: {
-    lines: ["好啦投降", "要熄火了", "頭好暈"],
+    lines: ["好啦投降", "要熄火了", "頭好暈", "不要再戳了", "火苗要歪了", "暈到看不清教案"],
     expression: "panic",
     durationMs: 2600,
   },
   lift: {
-    lines: ["太高了", "放我下來"],
+    lines: ["太高了", "放我下來", "腳搆不到地", "圍巾要飛走了", "輕點抓啦"],
     expression: "panic",
     durationMs: 2000,
   },
   land: {
-    lines: ["站穩了"],
+    lines: ["站穩了", "安全降落", "嚇我一跳", "還好火沒滅", "呼，著陸"],
     expression: "normal",
     durationMs: 1500,
   },
   stroke: {
-    lines: ["暖暖的", "火旺了"],
+    lines: ["暖暖的", "火旺了", "舒服", "燙燙的喔", "火變亮了"],
     expression: "happy",
     durationMs: 2000,
   },
   wake: {
-    lines: ["嗯？要開會了？", "剛睡著欸"],
+    lines: ["嗯？要開會了？", "剛睡著欸", "換我報告了嗎？", "再五分鐘…", "還沒到我吧？"],
     expression: "sleepy",
     durationMs: 2200,
   },
   lateNight: {
-    lines: ["還沒睡？", "明天沒早八嗎"],
+    lines: ["還沒睡？", "明天沒早八嗎", "凌晨還在拼喔", "這頁寫完就睡", "咖啡喝幾杯了"],
     expression: "sleepy",
     durationMs: 2600,
   },
-  saveVersion: {
-    lines: ["這版留好了"],
-    expression: "happy",
-    durationMs: 2400,
-  },
-  exportDone: {
-    lines: ["檔案好了"],
-    expression: "happy",
-    durationMs: 2400,
-  },
   drawSettled: {
-    lines: ["就這組", "輪到你們了"],
+    lines: ["就這組", "輪到你們了", "中籤！", "請上台", "手氣不錯"],
     expression: "happy",
     durationMs: 2400,
   },
@@ -93,12 +82,18 @@ export function isDeepNightHour(hour: number): boolean {
 export function pickEmberReaction(
   kind: EmberInteractionKind,
   rng: () => number = Math.random,
+  exclude?: string,
 ): EmberReaction {
   const pool = REACTION_POOLS[kind];
+  const candidates =
+    exclude && pool.lines.length > 1
+      ? pool.lines.filter((line) => line !== exclude)
+      : pool.lines;
+  const list = candidates.length > 0 ? candidates : pool.lines;
   const raw = Math.max(0, Math.min(0.999999, rng()));
-  const index = Math.floor(raw * pool.lines.length);
+  const index = Math.floor(raw * list.length);
   return {
-    text: pool.lines[index],
+    text: list[index],
     expression: pool.expression,
     durationMs: pool.durationMs,
   };
@@ -148,9 +143,9 @@ export function buildCampCountdownReaction(
   ).getTime();
 
   const milestones: Array<{ label: string; start?: string; end?: string }> = [
-    { label: "一籌", start: camp.meeting1StartDate, end: camp.meeting1EndDate },
-    { label: "二籌", start: camp.meeting2StartDate, end: camp.meeting2EndDate },
-    { label: "三籌", start: camp.meeting3StartDate, end: camp.meeting3EndDate },
+    { label: zh.MEETING_1, start: camp.meeting1StartDate, end: camp.meeting1EndDate },
+    { label: zh.MEETING_2, start: camp.meeting2StartDate, end: camp.meeting2EndDate },
+    { label: zh.MEETING_3, start: camp.meeting3StartDate, end: camp.meeting3EndDate },
     { label: "集訓", start: camp.trainingStartDate, end: camp.trainingEndDate },
     { label: "駐站", start: camp.siteStartDate, end: camp.siteEndDate },
     { label: "營期", start: camp.campStartDate, end: camp.campEndDate },
@@ -167,7 +162,15 @@ export function buildCampCountdownReaction(
 
     if (milestone.label === "營期" && daysToStart <= 0) {
       return {
-        text: daysToStart === 0 ? "今天出隊" : `營期第 ${Math.abs(daysToStart) + 1} 天`,
+        text: `營期第 ${Math.abs(daysToStart) + 1} 天`,
+        expression: "happy",
+        durationMs: 2600,
+      };
+    }
+
+    if (milestone.label === "集訓" && daysToStart < 0) {
+      return {
+        text: `集訓第 ${Math.abs(daysToStart) + 1} 天`,
         expression: "happy",
         durationMs: 2600,
       };
@@ -183,7 +186,7 @@ export function buildCampCountdownReaction(
 
     if (daysToStart <= 3) {
       return {
-        text: `剩 ${daysToStart} 天${milestone.label === "營期" ? "出隊" : milestone.label}`,
+        text: `剩 ${daysToStart} 天${milestone.label}`,
         expression: "panic",
         durationMs: 2600,
       };

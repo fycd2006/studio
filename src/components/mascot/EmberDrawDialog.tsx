@@ -70,6 +70,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [drawSpeech, setDrawSpeech] = useState<string | null>(null);
   const drawSpeechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastDrawSpeechRef = useRef<string | undefined>(undefined);
 
   const clearDrawSpeech = () => {
     if (drawSpeechTimerRef.current) {
@@ -147,6 +148,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     if (isBusy) return;
     const next = handleRequestWinner();
     if (!next) return;
+    setWinner(null);
     clearDrawSpeech();
     slotRef.current?.triggerDraw(next);
   };
@@ -157,7 +159,8 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     setHistory((prev) => (prev.some((h) => h.id === item.id) ? prev : [...prev, item]));
     setAccentHex(item.colorHex);
     triggerCelebrate();
-    const reaction = pickEmberReaction("drawSettled");
+    const reaction = pickEmberReaction("drawSettled", Math.random, lastDrawSpeechRef.current);
+    lastDrawSpeechRef.current = reaction.text;
     setDrawSpeech(reaction.text);
     if (drawSpeechTimerRef.current) clearTimeout(drawSpeechTimerRef.current);
     drawSpeechTimerRef.current = setTimeout(() => {
@@ -262,7 +265,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
           >
             {/* Top floating status / winner pill */}
             <div className="pointer-events-auto flex max-w-full items-center justify-center">
-              {winner && !isBusy ? (
+              {winner ? (
                 <div
                   role="status"
                   aria-live="polite"
@@ -317,7 +320,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.94 }}
                     transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18 }}
-                    className="pointer-events-none absolute right-[8%] top-[10%] z-10 whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-semibold text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]"
+                    className="pointer-events-none absolute right-[8%] top-[17%] z-10 whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-semibold text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]"
                   >
                     {drawSpeech}
                   </m.div>
@@ -326,7 +329,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
               <EmberSlotCanvas
                 ref={slotRef}
                 transparent
-                items={remainingItems.length > 0 ? remainingItems : pool}
+                items={pool}
                 winner={winner}
                 theme={themeMode}
                 accentHex={accentHex}
@@ -334,6 +337,10 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                 slowMo={slowMo}
                 disabled={remainingItems.length === 0}
                 onRequestWinner={handleRequestWinner}
+                onDrawStart={() => {
+                  setWinner(null);
+                  clearDrawSpeech();
+                }}
                 onDrawSettled={handleDrawSettled}
                 onPhaseChange={(label, busy) => {
                   setPhaseLabel(label);

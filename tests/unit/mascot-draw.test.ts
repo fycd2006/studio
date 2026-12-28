@@ -14,6 +14,11 @@ import {
   pickEmberReaction,
   type EmberInteractionKind,
 } from "../../src/lib/mascot/ember-dialogue";
+import {
+  computeSafeFloorY,
+  pickSafeWanderTarget,
+  type RectBox,
+} from "../../src/lib/mascot/ember-layout";
 import { resolveAvailableMascotId } from "../../src/lib/mascot/mascot-registry";
 import type { Group, LessonPlan } from "../../src/types/plan";
 
@@ -138,13 +143,11 @@ describe("小炭火拉霸抽籤與寵物邏輯", () => {
       stroke: "happy",
       wake: "sleepy",
       lateNight: "sleepy",
-      saveVersion: "happy",
-      exportDone: "happy",
       drawSettled: "happy",
     };
 
     for (const [kind, expr] of Object.entries(expected) as Array<[EmberInteractionKind, string]>) {
-      for (const roll of [0, 0.49, 0.99]) {
+      for (const roll of [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 0.99]) {
         const res = pickEmberReaction(kind, () => roll);
         assert.ok(res.text.trim().length > 0, `${kind} 不應為空`);
         assert.equal(res.expression, expr, `${kind} 表情應為 ${expr}`);
@@ -153,6 +156,9 @@ describe("小炭火拉霸抽籤與寵物邏輯", () => {
         }
       }
     }
+
+    assert.notEqual(pickEmberReaction("poke", () => 0, "欸").text, "欸");
+    assert.notEqual(pickEmberReaction("drawSettled", () => 0, "就這組").text, "就這組");
   });
 
   it("isDeepNightHour 正確判斷 00:00–05:00 深夜區間", () => {
@@ -174,23 +180,67 @@ describe("小炭火拉霸抽籤與寵物邏輯", () => {
     );
     assert.deepEqual(
       buildCampCountdownReaction({ meeting2StartDate: "2026-07-15" }, today),
-      { text: "離二籌剩 5 天", expression: "curious", durationMs: 2600 },
+      { text: "離二收剩 5 天", expression: "curious", durationMs: 2600 },
     );
     assert.deepEqual(
       buildCampCountdownReaction({ meeting2StartDate: "2026-07-13" }, today),
-      { text: "剩 3 天二籌", expression: "panic", durationMs: 2600 },
+      { text: "剩 3 天二收", expression: "panic", durationMs: 2600 },
+    );
+    assert.deepEqual(
+      buildCampCountdownReaction({ trainingStartDate: "2026-07-09", trainingEndDate: "2026-07-12" }, today),
+      { text: "集訓第 2 天", expression: "happy", durationMs: 2600 },
     );
     assert.deepEqual(
       buildCampCountdownReaction({ campStartDate: "2026-07-12", campEndDate: "2026-07-15" }, today),
-      { text: "剩 2 天出隊", expression: "panic", durationMs: 2600 },
+      { text: "剩 2 天營期", expression: "panic", durationMs: 2600 },
     );
     assert.deepEqual(
       buildCampCountdownReaction({ campStartDate: "2026-07-10", campEndDate: "2026-07-13" }, today),
-      { text: "今天出隊", expression: "happy", durationMs: 2600 },
+      { text: "營期第 1 天", expression: "happy", durationMs: 2600 },
     );
     assert.deepEqual(
       buildCampCountdownReaction({ campStartDate: "2026-07-09", campEndDate: "2026-07-13" }, today),
       { text: "營期第 2 天", expression: "happy", durationMs: 2600 },
     );
+  });
+
+  it("computeSafeFloorY 與 pickSafeWanderTarget 避開底部導覽列、工具列與懸浮按鈕", () => {
+    const centeredDock: RectBox = {
+      left: 360,
+      top: 640,
+      right: 920,
+      bottom: 700,
+      width: 560,
+      height: 60,
+    };
+    const mobileBar: RectBox = {
+      left: 0,
+      top: 780,
+      right: 390,
+      bottom: 844,
+      width: 390,
+      height: 64,
+    };
+    const editFab: RectBox = {
+      left: 318,
+      top: 750,
+      right: 374,
+      bottom: 806,
+      width: 56,
+      height: 56,
+    };
+
+    assert.equal(computeSafeFloorY(120, 1280, 720, [centeredDock]), 702);
+    assert.equal(computeSafeFloorY(500, 1280, 720, [centeredDock]), 640);
+    assert.equal(computeSafeFloorY(350, 390, 844, [mobileBar, editFab]), 750);
+    assert.equal(computeSafeFloorY(100, 390, 844, [mobileBar, editFab]), 780);
+
+    const floorTarget = pickSafeWanderTarget(390, 844, 104, [mobileBar, editFab], null, () => 0.8);
+    assert.ok(floorTarget.y <= 780, `預期在工具列上方，實際 y=${floorTarget.y}`);
+    assert.equal(floorTarget.perchFrac, null);
+
+    const dockTarget = pickSafeWanderTarget(1280, 720, 140, [centeredDock], centeredDock, () => 0.2);
+    assert.equal(dockTarget.y, 640);
+    assert.ok(dockTarget.perchFrac !== null && dockTarget.perchFrac >= 0.15 && dockTarget.perchFrac <= 0.85);
   });
 });

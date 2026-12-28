@@ -63,6 +63,11 @@ import {
   type EmberExpression,
   type EmberReaction,
 } from "@/lib/mascot/ember-dialogue";
+import {
+  computeSafeFloorY,
+  pickSafeWanderTarget,
+  type RectBox,
+} from "@/lib/mascot/ember-layout";
 import { usePlanNavigation } from "@/hooks/use-plans";
 import { useActionBarStore } from "@/store/action-bar-store";
 import { useMascotStore } from "@/store/mascot-store";
@@ -89,7 +94,6 @@ const sub = (a: Pt, b: Pt): Pt => V(a.x - b.x, a.y - b.y);
 const mul = (a: Pt, s: number): Pt => V(a.x * s, a.y * s);
 const lerpPt = (a: Pt, b: Pt, t: number): Pt => V(mix(a.x, b.x, t), mix(a.y, b.y, t));
 const len = (a: Pt) => Math.hypot(a.x, a.y);
-const dist = (a: Pt, b: Pt) => len(sub(a, b));
 const unit = (a: Pt): Pt => mul(a, 1 / Math.max(0.000001, len(a)));
 const rot = (a: Pt, r: number): Pt =>
   V(a.x * Math.cos(r) - a.y * Math.sin(r), a.x * Math.sin(r) + a.y * Math.cos(r));
@@ -199,14 +203,90 @@ function readAdminTabFromLocation(): string {
   return "timer";
 }
 
-function getDockRect(): DOMRect | null {
+function toRectBox(rect: DOMRect): RectBox {
+  return {
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
+function getDockRect(): RectBox | null {
   if (typeof document === "undefined") return null;
   const els = document.querySelectorAll<HTMLElement>('[data-ember-perch="dock"]');
   for (const el of els) {
     const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) return rect;
+    if (rect.width > 0 && rect.height > 0) return toRectBox(rect);
   }
   return null;
+}
+
+function getBottomObstacles(): RectBox[] {
+  if (typeof document === "undefined" || typeof window === "undefined") return [];
+  const vh = window.innerHeight;
+  const out: RectBox[] = [];
+  const selectors = [
+    '[data-ember-perch="dock"]',
+    '[data-testid="mobile-format-bar"]',
+    '[data-testid="mobile-edit-fab"]',
+  ];
+  for (const sel of selectors) {
+    const els = document.querySelectorAll<HTMLElement>(sel);
+    for (const el of els) {
+      if (el.getAttribute("aria-hidden") === "true") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.top >= vh - 4) continue;
+      const style = window.getComputedStyle(el);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        Number.parseFloat(style.opacity || "1") <= 0.1 ||
+        style.pointerEvents === "none"
+      ) {
+        continue;
+      }
+      const box = toRectBox(rect);
+      if (sel === '[data-testid="mobile-format-bar"]') {
+        box.top = Math.max(0, box.top - 2);
+      }
+      out.push(box);
+    }
+  }
+  return out;
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+    return true;
+  }
+  if (target instanceof HTMLInputElement) {
+    const nonText = new Set([
+      "checkbox",
+      "radio",
+      "button",
+      "submit",
+      "reset",
+      "range",
+      "color",
+      "file",
+      "hidden",
+    ]);
+    return !nonText.has((target.type || "text").toLowerCase());
+  }
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"], .ProseMirror'));
+}
+
+function getKeyboardHeight(): number {
+  if (typeof window === "undefined" || !window.visualViewport) return 0;
+  return Math.max(
+    0,
+    window.innerHeight - (window.visualViewport.height + window.visualViewport.offsetTop),
+  );
 }
 
 function isPerchObstructed(x: number, y: number): boolean {
@@ -247,10 +327,15 @@ export function EmberCompanionLayer() {
   const [isMobile, setIsMobile] = useState<boolean>(false);
   const [showActions, setShowActions] = useState<boolean>(false);
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
+  const [isTypingHidden, setIsTypingHidden] = useState<boolean>(false);
+  const [nearTop, setNearTop] = useState<boolean>(false);
   const [speech, setSpeech] = useState<{ text: string; shiftX: number } | null>(null);
   const hideActionsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingHiddenRef = useRef(false);
   const speechActiveRef = useRef(false);
+  const lastSpeechTextRef = useRef<string | undefined>(undefined);
   const shownHomeCountdownRef = useRef(false);
   const shownLateNightRef = useRef(false);
   const lastReactionIdRef = useRef(0);
@@ -320,6 +405,7 @@ export function EmberCompanionLayer() {
   };
 
   const showReaction = useCallback((reaction: EmberReaction) => {
+    if (typingHiddenRef.current) return;
     const durationMs = reaction.durationMs ?? 2200;
     const rect = rootRef.current?.getBoundingClientRect();
     let shiftX = 0;
@@ -334,6 +420,7 @@ export function EmberCompanionLayer() {
       }
     }
     speechActiveRef.current = true;
+    lastSpeechTextRef.current = reaction.text;
     setSpeech({ text: reaction.text, shiftX });
     exprTriggerRef.current?.(reaction.expression, durationMs);
     if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
@@ -343,7 +430,17 @@ export function EmberCompanionLayer() {
     }, durationMs);
   }, []);
 
+  const clearSpeech = useCallback(() => {
+    if (speechTimerRef.current) {
+      clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
+    speechActiveRef.current = false;
+    setSpeech(null);
+  }, []);
+
   const revealActionsTemporarily = useCallback(() => {
+    if (typingHiddenRef.current) return;
     setShowActions(true);
     if (hideActionsTimerRef.current) clearTimeout(hideActionsTimerRef.current);
     hideActionsTimerRef.current = setTimeout(() => setShowActions(false), 3800);
@@ -353,8 +450,103 @@ export function EmberCompanionLayer() {
     return () => {
       if (hideActionsTimerRef.current) clearTimeout(hideActionsTimerRef.current);
       if (speechTimerRef.current) clearTimeout(speechTimerRef.current);
+      if (typingRevealTimerRef.current) clearTimeout(typingRevealTimerRef.current);
     };
   }, []);
+
+  // Auto-hide while typing in any editable field or when mobile virtual keyboard opens
+  useEffect(() => {
+    if (!visible) {
+      typingHiddenRef.current = false;
+      setIsTypingHidden(false);
+      return;
+    }
+
+    const setHidden = (hidden: boolean) => {
+      if (hidden) {
+        if (typingRevealTimerRef.current) {
+          clearTimeout(typingRevealTimerRef.current);
+          typingRevealTimerRef.current = null;
+        }
+        if (!typingHiddenRef.current) {
+          typingHiddenRef.current = true;
+          setIsTypingHidden(true);
+          setShowActions(false);
+          clearSpeech();
+        }
+        return;
+      }
+      if (typingRevealTimerRef.current) clearTimeout(typingRevealTimerRef.current);
+      typingRevealTimerRef.current = setTimeout(() => {
+        if (isEditableElement(document.activeElement) || getKeyboardHeight() > 100) return;
+        typingHiddenRef.current = false;
+        setIsTypingHidden(false);
+      }, 600);
+    };
+
+    const syncState = (target?: EventTarget | null) => {
+      const kbOpen = getKeyboardHeight() > 100;
+      const editable = isEditableElement(target ?? document.activeElement);
+      setHidden(kbOpen || editable);
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      if (isEditableElement(e.target)) setHidden(true);
+    };
+    const onFocusOut = () => {
+      queueMicrotask(() => syncState(document.activeElement));
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        e.key === "Shift" ||
+        e.key === "Control" ||
+        e.key === "Alt" ||
+        e.key === "Meta" ||
+        e.key === "Escape"
+      ) {
+        return;
+      }
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) {
+        setHidden(true);
+      }
+    };
+    const onInput = (e: Event) => {
+      if (isEditableElement(e.target)) setHidden(true);
+    };
+    const onViewportResize = () => syncState(document.activeElement);
+
+    syncState(document.activeElement);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("focusout", onFocusOut, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("input", onInput, true);
+    window.visualViewport?.addEventListener("resize", onViewportResize);
+
+    return () => {
+      if (typingRevealTimerRef.current) {
+        clearTimeout(typingRevealTimerRef.current);
+        typingRevealTimerRef.current = null;
+      }
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("focusout", onFocusOut, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("input", onInput, true);
+      window.visualViewport?.removeEventListener("resize", onViewportResize);
+    };
+  }, [visible, clearSpeech]);
+
+  // Dismiss action icons when clicking/tapping outside Ember
+  useEffect(() => {
+    if (!showActions) return;
+    const onOutsideDown = (e: PointerEvent) => {
+      if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
+        setShowActions(false);
+      }
+    };
+    document.addEventListener("pointerdown", onOutsideDown);
+    return () => document.removeEventListener("pointerdown", onOutsideDown);
+  }, [showActions]);
 
   useEffect(() => {
     if (celebrateTick > 0) {
@@ -397,36 +589,30 @@ export function EmberCompanionLayer() {
 
     const getSize = () => {
       const cfg = configRef.current;
-      if (cfg.isPlanEditor) return cfg.isMobile ? 104 : 122;
+      if (cfg.isPlanEditor) return cfg.isMobile ? 104 : 118;
       return cfg.isMobile ? 116 : 140;
-    };
-
-    const getKeyboardOffset = () => {
-      if (!configRef.current.isMobile || !window.visualViewport) return 0;
-      const offset =
-        window.innerHeight - (window.visualViewport.height + window.visualViewport.offsetTop);
-      return Math.max(0, offset);
     };
 
     const getInitialSpot = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const cfg = configRef.current;
+      const obstacles = getBottomObstacles();
       if (cfg.isPlanEditor) {
-        if (cfg.isMobile) {
-          const kb = getKeyboardOffset();
-          return V(62, vh - (kb > 10 ? kb + 72 : 16));
-        }
-        return V(vw - 80, vh - 20);
+        const startX = cfg.isMobile ? 62 : vw - 86;
+        return V(startX, computeSafeFloorY(startX, vw, vh, obstacles));
       }
       const dock = getDockRect();
       if (dock) {
-        return V(
-          clamp(dock.left + dock.width * (cfg.isMobile ? 0.78 : 0.8), 64, vw - 64),
-          dock.top,
+        const startX = clamp(
+          dock.left + dock.width * (cfg.isMobile ? 0.78 : 0.8),
+          64,
+          vw - 64,
         );
+        return V(startX, Math.min(dock.top, computeSafeFloorY(startX, vw, vh, obstacles)));
       }
-      return V(vw - 86, vh - 26);
+      const startX = vw - 86;
+      return V(startX, computeSafeFloorY(startX, vw, vh, obstacles));
     };
 
     const init = getInitialSpot();
@@ -436,17 +622,20 @@ export function EmberCompanionLayer() {
     let velY = 0;
     let targetX = posX;
     let targetY = posY;
+    let perchFrac = configRef.current.isMobile ? 0.78 : 0.8;
+    let userPlaced = false;
+    let lastNearTop = posY < 170;
     let facing = 1;
-    let mode: "idle" | "walk" | "perch" | "lifted" | "air" = configRef.current.isPlanEditor
-      ? "perch"
-      : "idle";
-    let pose: PetPose = configRef.current.isPlanEditor ? "sleep" : "idle";
+    let mode: "idle" | "walk" | "perch" | "lifted" | "air" = "idle";
+    let pose: PetPose = "idle";
     let poseUntil = 0;
     let simTime = 0;
     let lastFrame = 0;
     let acc = 0;
     let lastAction = 0;
-    let nextWander = configRef.current.reduced ? Infinity : 2.6;
+    let sleepStartedAt = 0;
+    let sleepDuration = 22 + Math.random() * 12;
+    let nextWander = configRef.current.reduced ? Infinity : 2.2;
     let strokeUntil = 0;
     let strokeSpeechCooldownUntil = 0;
     let celebrateUntil = 0;
@@ -455,7 +644,7 @@ export function EmberCompanionLayer() {
     let exprOverride: { expr: EmberExpression; until: number } | null = null;
     let pokeTimes: number[] = [];
     let pokePoint = V(bm.w * 0.6, bm.h * 0.55);
-    let sleepBlend = configRef.current.isPlanEditor ? 1 : 0;
+    let sleepBlend = 0;
     let trembleBlend = 0;
     let curiousBlend = 0;
     let grabOffset = V();
@@ -501,18 +690,39 @@ export function EmberCompanionLayer() {
       canvas.style.height = `${size}px`;
     };
 
+    const enterSleep = () => {
+      if (pose !== "sleep") {
+        pose = "sleep";
+        sleepStartedAt = simTime;
+        sleepDuration = 22 + Math.random() * 12;
+      }
+    };
+
+    const startRandomWander = (
+      vw: number,
+      vh: number,
+      size: number,
+      obstacles: RectBox[],
+      dock: RectBox | null,
+    ) => {
+      const next = pickSafeWanderTarget(vw, vh, size, obstacles, dock);
+      mode = "walk";
+      targetX = next.x;
+      targetY = next.y;
+      if (next.perchFrac !== null) perchFrac = next.perchFrac;
+      pose = "idle";
+    };
+
     const step = () => {
       simTime += DT;
       const cfg = configRef.current;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const size = getSize();
-      const floorY = vh - 18;
-      const idleSleepDelay = cfg.isPlanEditor
-        ? 2.8
-        : isLateNightHour(new Date().getHours())
-          ? 7.5
-          : 11.5;
+      const obstacles = getBottomObstacles();
+      const dock = getDockRect();
+      const floorY = computeSafeFloorY(posX, vw, vh, obstacles);
+      const idleSleepDelay = isLateNightHour(new Date().getHours()) ? 14 : 18;
 
       // Smooth blends
       const wantSleep = pose === "sleep" && mode !== "lifted" && mode !== "air" ? 1 : 0;
@@ -527,111 +737,107 @@ export function EmberCompanionLayer() {
         poseUntil = 0;
       }
 
-      if (mode !== "lifted" && mode !== "air") {
-        if (cfg.isPlanEditor) {
-          const kb = getKeyboardOffset();
-          const goalX = cfg.isMobile ? 60 : vw - 80;
-          const goalY = cfg.isMobile ? vh - (kb > 10 ? kb + 70 : 14) : vh - 18;
-          posX = mix(posX, goalX, 1 - Math.exp(-DT * 9));
-          posY = mix(posY, goalY, 1 - Math.exp(-DT * 9));
+      if (typingHiddenRef.current && mode !== "lifted") {
+        // Keep position safe above any appearing bottom bar while paused during typing
+        if (posY > floorY) posY = mix(posY, floorY, 1 - Math.exp(-DT * 30));
+        velX = 0;
+        velY = 0;
+      } else if (mode !== "lifted" && mode !== "air") {
+        const obstructed = dock ? isPerchObstructed(posX, posY) : false;
+
+        if (obstructed && (pose === "sleep" || mode === "perch")) {
+          pose = "idle";
+          mode = "walk";
+          targetX = clamp(posX > vw * 0.5 ? vw - 82 : 82, 54, vw - 54);
+          targetY = computeSafeFloorY(targetX, vw, vh, obstacles);
+          lastAction = simTime;
+        }
+
+        // Never cover an active bottom toolbar/dock/FAB — smoothly step up onto it
+        if (posY > floorY) {
+          posY = mix(posY, floorY, 1 - Math.exp(-DT * 30));
+        }
+
+        if (cfg.reduced) {
+          if (!userPlaced && dock && mode === "perch") {
+            const goalX = clamp(dock.left + dock.width * perchFrac, 56, vw - 56);
+            posX = mix(posX, goalX, 1 - Math.exp(-DT * 10));
+            posY = mix(posY, Math.min(dock.top, computeSafeFloorY(goalX, vw, vh, obstacles)), 1 - Math.exp(-DT * 10));
+          }
           velX = 0;
           velY = 0;
-          if (simTime > celebrateUntil && simTime - lastAction > idleSleepDelay) {
-            pose = "sleep";
-            mode = "perch";
+        } else if (mode === "perch") {
+          if (dock && !obstructed) {
+            const goalX = clamp(dock.left + dock.width * perchFrac, 56, vw - 56);
+            const goalY = Math.min(dock.top, computeSafeFloorY(goalX, vw, vh, obstacles));
+            posX = mix(posX, goalX, 1 - Math.exp(-DT * 10));
+            posY = mix(posY, goalY, 1 - Math.exp(-DT * 10));
+          } else if (!dock) {
+            mode = "idle";
+          }
+          velX = 0;
+          velY = 0;
+
+          if (pose === "sleep") {
+            if (simTime - sleepStartedAt > sleepDuration) {
+              pose = "idle";
+              lastAction = simTime;
+              startRandomWander(vw, vh, size, obstacles, dock);
+            }
+          } else if (simTime >= nextWander && simTime > celebrateUntil) {
+            if (Math.random() < 0.25 && simTime - lastAction > idleSleepDelay) {
+              enterSleep();
+            } else {
+              startRandomWander(vw, vh, size, obstacles, dock);
+            }
+          } else if (simTime - lastAction > idleSleepDelay && simTime > celebrateUntil) {
+            enterSleep();
+          }
+        } else if (mode === "walk") {
+          // Continuously adjust path height so crossing a centered desktop dock steps onto its rim
+          const pathSafeY = Math.min(targetY, floorY);
+          const dx = targetX - posX;
+          const dy = pathSafeY - posY;
+          const d = Math.hypot(dx, dy);
+          if (Math.abs(targetX - posX) < 5 && d < 6) {
+            posX = targetX;
+            posY = pathSafeY;
+            velX = 0;
+            velY = 0;
+            if (dock && Math.abs(targetY - dock.top) < 12 && targetX > dock.left + 8 && targetX < dock.right - 8) {
+              mode = "perch";
+              perchFrac = clamp((posX - dock.left) / Math.max(1, dock.width), 0.12, 0.88);
+            } else {
+              mode = "idle";
+            }
+            nextWander = simTime + 4.0 + Math.random() * 3.5;
+          } else {
+            const speed = cfg.isMobile ? 66 : 92;
+            velX = (dx / Math.max(0.001, d)) * speed;
+            velY = (dy / Math.max(0.001, d)) * speed;
+            posX += velX * DT;
+            posY += velY * DT;
+            if (Math.abs(velX) > 10) facing = Math.sign(velX);
           }
         } else {
-          const dock = getDockRect();
-          const obstructed = dock ? isPerchObstructed(posX, posY) : false;
-
-          if (obstructed && pose === "sleep") {
-            pose = "idle";
-            mode = "walk";
-            targetX = clamp(posX > vw * 0.5 ? vw - 82 : 82, 54, vw - 54);
-            targetY = floorY;
-            lastAction = simTime;
-          }
-
-          if (cfg.reduced) {
-            const restSpot = dock
-              ? V(clamp(dock.left + dock.width * (cfg.isMobile ? 0.78 : 0.8), 60, vw - 60), dock.top)
-              : V(vw - 84, floorY);
-            posX = mix(posX, restSpot.x, 1 - Math.exp(-DT * 10));
-            posY = mix(posY, restSpot.y, 1 - Math.exp(-DT * 10));
-            velX = 0;
-            velY = 0;
-          } else if (mode === "perch") {
-            if (dock && !obstructed) {
-              const goalX = clamp(
-                dock.left + dock.width * (cfg.isMobile ? 0.78 : 0.8),
-                56,
-                vw - 56,
-              );
-              const goalY = dock.top;
-              posX = mix(posX, goalX, 1 - Math.exp(-DT * 10));
-              posY = mix(posY, goalY, 1 - Math.exp(-DT * 10));
+          velX *= Math.exp(-DT * 12);
+          velY *= Math.exp(-DT * 12);
+          if (pose === "sleep") {
+            if (simTime - sleepStartedAt > sleepDuration) {
+              pose = "idle";
+              lastAction = simTime;
+              startRandomWander(vw, vh, size, obstacles, dock);
             }
-            velX = 0;
-            velY = 0;
-            if (simTime - lastAction > idleSleepDelay && simTime > celebrateUntil) {
-              pose = "sleep";
-            }
-          } else if (mode === "walk") {
-            const dx = targetX - posX;
-            const dy = targetY - posY;
-            const d = Math.hypot(dx, dy);
-            if (d < 4) {
-              posX = targetX;
-              posY = targetY;
-              velX = 0;
-              velY = 0;
-              if (dock && Math.abs(targetY - dock.top) < 12) {
-                mode = "perch";
-              } else {
-                mode = "idle";
-              }
-              nextWander = simTime + 4.5 + Math.random() * 3.5;
+          } else if (simTime >= nextWander && pose === "idle" && simTime > celebrateUntil) {
+            const roll = Math.random();
+            if (roll < 0.2) {
+              pose = "curious";
+              poseUntil = simTime + 2.2;
+              nextWander = simTime + 4.6;
+            } else if (simTime - lastAction > idleSleepDelay && roll < 0.45) {
+              enterSleep();
             } else {
-              const speed = cfg.isMobile ? 64 : 88;
-              velX = (dx / d) * speed;
-              velY = (dy / d) * speed;
-              posX += velX * DT;
-              posY += velY * DT;
-              if (Math.abs(velX) > 10) facing = Math.sign(velX);
-            }
-          } else {
-            velX *= Math.exp(-DT * 12);
-            velY *= Math.exp(-DT * 12);
-            if (simTime - lastAction > idleSleepDelay && simTime > celebrateUntil) {
-              if (dock && !isPerchObstructed(dock.left + dock.width * 0.8, dock.top)) {
-                mode = "walk";
-                targetX = clamp(
-                  dock.left + dock.width * (cfg.isMobile ? 0.78 : 0.8),
-                  56,
-                  vw - 56,
-                );
-                targetY = dock.top;
-                pose = "idle";
-              } else {
-                pose = "sleep";
-              }
-            } else if (simTime >= nextWander && pose === "idle" && simTime > celebrateUntil) {
-              const roll = Math.random();
-              if (roll < 0.24) {
-                pose = "curious";
-                poseUntil = simTime + 2.4;
-                nextWander = simTime + 5.2;
-              } else if (dock && roll < 0.56 && !isPerchObstructed(dock.left + dock.width * 0.8, dock.top)) {
-                mode = "walk";
-                const frac = Math.random() < 0.5 ? 0.22 : 0.8;
-                targetX = clamp(dock.left + dock.width * frac, 56, vw - 56);
-                targetY = dock.top;
-              } else {
-                mode = "walk";
-                const margin = Math.max(60, size * 0.5);
-                targetX = margin + Math.random() * Math.max(40, vw - margin * 2);
-                targetY = floorY;
-              }
+              startRandomWander(vw, vh, size, obstacles, dock);
             }
           }
         }
@@ -651,11 +857,14 @@ export function EmberCompanionLayer() {
           posY = 96;
           velY = Math.abs(velY) * 0.4;
         }
-        const dock = !cfg.isPlanEditor ? getDockRect() : null;
-        const onDockX = dock && posX > dock.left + 18 && posX < dock.right - 18;
-        const landingY = onDockX && velY >= 0 && posY <= dock.top + 18 ? dock.top : floorY;
-        if (posY >= landingY) {
-          posY = landingY;
+        const safeLandY = computeSafeFloorY(posX, vw, vh, obstacles);
+        const onDock =
+          dock &&
+          posX > dock.left + 18 &&
+          posX < dock.right - 18 &&
+          Math.abs(safeLandY - dock.top) < 6;
+        if (posY >= safeLandY) {
+          posY = safeLandY;
           const impact = Math.abs(velY);
           if (impact > 90) landing.v += Math.min(2.8, impact * 0.0024);
           velY = -impact * 0.34;
@@ -663,12 +872,17 @@ export function EmberCompanionLayer() {
           if (impact < 95 && Math.abs(velX) < 55) {
             velX = 0;
             velY = 0;
-            mode = onDockX && landingY < floorY ? "perch" : "idle";
+            if (onDock && dock) {
+              mode = "perch";
+              perchFrac = clamp((posX - dock.left) / Math.max(1, dock.width), 0.12, 0.88);
+            } else {
+              mode = "idle";
+            }
             lastAction = simTime;
-            nextWander = simTime + 4.5;
+            nextWander = simTime + 4.5 + Math.random() * 2.5;
             if (liftedSpoke) {
               liftedSpoke = false;
-              showReaction(pickEmberReaction("land"));
+              showReaction(pickEmberReaction("land", Math.random, lastSpeechTextRef.current));
             }
           }
         }
@@ -678,8 +892,15 @@ export function EmberCompanionLayer() {
       posX = clamp(posX, 42, vw - 42);
       posY = clamp(posY, 84, vh - 10);
 
+      const isNearTop = posY < 170;
+      if (isNearTop !== lastNearTop) {
+        lastNearTop = isNearTop;
+        setNearTop(isNearTop);
+      }
+
       dent.tick(0, 210, 14);
-      lean.tick(clamp(-velX * 0.0018, -0.26, 0.26) + (mode === "walk" ? facing * 0.04 : 0), 170, 18);
+      const walkLean = mode === "walk" ? clamp(velX * 0.0012, -0.14, 0.14) : clamp(-velX * 0.0016, -0.24, 0.24);
+      lean.tick(walkLean, 170, 18);
       stretch.tick(clamp(Math.abs(velY) * 0.00018, 0, 0.14), 190, 20);
       armSwing.tick(clamp(velX * 0.002, -0.85, 0.85), 140, 16);
       landing.tick(0, 240, 19);
@@ -941,7 +1162,12 @@ export function EmberCompanionLayer() {
               : curiousBlend > 0.35
                 ? "curious"
                 : "normal");
-        const look = cursorInside ? clamp((cursorLocal.x - facePt.x) / 50, -1, 1) * 2.5 : 0;
+        const look =
+          mode === "walk"
+            ? facing * 2.8
+            : cursorInside
+              ? clamp((cursorLocal.x - facePt.x) / 50, -1, 1) * 2.5
+              : 0;
         ctx.save();
         ctx.translate(facePt.x, facePt.y);
         ctx.rotate(r);
@@ -1170,16 +1396,19 @@ export function EmberCompanionLayer() {
 
     const hitBox = container.querySelector<HTMLDivElement>("[data-ember-hitbox]");
     const onPointerDown = (e: PointerEvent) => {
+      if (typingHiddenRef.current) return;
       if (e.button !== 0 && e.pointerType === "mouse") return;
       lastAction = simTime;
       const wasSleeping = pose === "sleep";
       wokeOnDown = wasSleeping;
       if (wasSleeping) {
         pose = "idle";
-        mode = configRef.current.isPlanEditor ? "perch" : "idle";
+        mode = "idle";
         const deepNight = isDeepNightHour(new Date().getHours());
         if (deepNight) shownLateNightRef.current = true;
-        showReaction(pickEmberReaction(deepNight ? "lateNight" : "wake"));
+        showReaction(
+          pickEmberReaction(deepNight ? "lateNight" : "wake", Math.random, lastSpeechTextRef.current),
+        );
       }
       pointerActive = {
         id: e.pointerId,
@@ -1192,10 +1421,10 @@ export function EmberCompanionLayer() {
       };
       hitBox?.setPointerCapture?.(e.pointerId);
       grabOffset = V(posX - e.clientX, posY - e.clientY);
-      revealActionsTemporarily();
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (typingHiddenRef.current) return;
       cursorInside = true;
       cursorLocal = toLocal(e.clientX, e.clientY);
       if (!pointerActive) {
@@ -1211,20 +1440,24 @@ export function EmberCompanionLayer() {
             Math.hypot(cursorLocal.x - CW / 2, cursorLocal.y - 90) < 55
           ) {
             strokeSpeechCooldownUntil = simTime + 6;
-            showReaction(pickEmberReaction("stroke"));
+            showReaction(pickEmberReaction("stroke", Math.random, lastSpeechTextRef.current));
           }
         }
         return;
       }
       if (pointerActive.id !== e.pointerId) return;
       const moved = Math.hypot(e.clientX - pointerActive.startX, e.clientY - pointerActive.startY);
-      if (moved > 8 && !configRef.current.isPlanEditor) {
+      if (moved > 8) {
+        if (!pointerActive.dragged) {
+          setShowActions(false);
+        }
         pointerActive.dragged = true;
+        userPlaced = true;
         mode = "lifted";
         pose = "idle";
         if (!liftedSpoke) {
           liftedSpoke = true;
-          showReaction(pickEmberReaction("lift"));
+          showReaction(pickEmberReaction("lift", Math.random, lastSpeechTextRef.current));
         }
         const now = performance.now();
         const dt = Math.max(0.008, (now - pointerActive.lastT) / 1000);
@@ -1245,37 +1478,40 @@ export function EmberCompanionLayer() {
       } catch {
         // Ignore already-released capture.
       }
-      if (pointerActive.dragged && !configRef.current.isPlanEditor) {
+      if (pointerActive.dragged) {
         mode = "air";
-      } else if (!wokeOnDown) {
-        // Gentle poke!
-        const l = toLocal(e.clientX, e.clientY);
-        pokePoint = V(
-          clamp((l.x - CW / 2) / PET_SCALE + bcx, 30, bm.w - 30),
-          clamp((l.y - (GROUND_Y - (bm.h - bcy) * PET_SCALE)) / PET_SCALE + bcy, 40, bm.h - 40),
-        );
-        dent.set(Math.max(0, dent.x), 10.5);
-        pokeTimes = pokeTimes.filter((t) => simTime - t <= 1.5);
-        pokeTimes.push(simTime);
-        if (pokeTimes.length >= 5) {
-          pose = "tremble";
-          poseUntil = simTime + 2.6;
-          pokeTimes = [];
-          showReaction(pickEmberReaction("pokePanic"));
-        } else {
-          const cfgNow = configRef.current;
-          const countdown =
-            cfgNow.pathname === "/"
-              ? buildCampCountdownReaction(cfgNow.activeCamp, Date.now())
-              : null;
-          if (countdown && (!shownHomeCountdownRef.current || Math.random() < 0.35)) {
-            shownHomeCountdownRef.current = true;
-            showReaction(countdown);
-          } else if (isDeepNightHour(new Date().getHours()) && !shownLateNightRef.current) {
-            shownLateNightRef.current = true;
-            showReaction(pickEmberReaction("lateNight"));
+      } else {
+        revealActionsTemporarily();
+        if (!wokeOnDown) {
+          // Gentle poke!
+          const l = toLocal(e.clientX, e.clientY);
+          pokePoint = V(
+            clamp((l.x - CW / 2) / PET_SCALE + bcx, 30, bm.w - 30),
+            clamp((l.y - (GROUND_Y - (bm.h - bcy) * PET_SCALE)) / PET_SCALE + bcy, 40, bm.h - 40),
+          );
+          dent.set(Math.max(0, dent.x), 10.5);
+          pokeTimes = pokeTimes.filter((t) => simTime - t <= 1.5);
+          pokeTimes.push(simTime);
+          if (pokeTimes.length >= 5) {
+            pose = "tremble";
+            poseUntil = simTime + 2.6;
+            pokeTimes = [];
+            showReaction(pickEmberReaction("pokePanic", Math.random, lastSpeechTextRef.current));
           } else {
-            showReaction(pickEmberReaction("poke"));
+            const cfgNow = configRef.current;
+            const countdown =
+              cfgNow.pathname === "/"
+                ? buildCampCountdownReaction(cfgNow.activeCamp, Date.now())
+                : null;
+            if (countdown && (!shownHomeCountdownRef.current || Math.random() < 0.35)) {
+              shownHomeCountdownRef.current = true;
+              showReaction(countdown);
+            } else if (isDeepNightHour(new Date().getHours()) && !shownLateNightRef.current) {
+              shownLateNightRef.current = true;
+              showReaction(pickEmberReaction("lateNight", Math.random, lastSpeechTextRef.current));
+            } else {
+              showReaction(pickEmberReaction("poke", Math.random, lastSpeechTextRef.current));
+            }
           }
         }
       }
@@ -1327,12 +1563,13 @@ export function EmberCompanionLayer() {
     <div
       ref={rootRef}
       data-testid="ember-companion"
+      data-typing-hidden={isTypingHidden ? "true" : undefined}
       className={cn(
-        "no-print pointer-events-none fixed left-0 top-0 z-[52] select-none transition-opacity duration-200 motion-reduce:transition-none",
-        isLoaded ? "opacity-100" : "opacity-0",
+        "no-print pointer-events-none fixed left-0 top-0 z-[51] select-none transition-opacity duration-200 motion-reduce:transition-none",
+        isLoaded && !isTypingHidden ? "opacity-100" : "opacity-0",
       )}
     >
-      {/* Short expression-matched speech bubble — shifts above action icons when open */}
+      {/* Short expression-matched speech bubble — flips below when near top edge */}
       <div
         role="status"
         aria-live="polite"
@@ -1343,8 +1580,14 @@ export function EmberCompanionLayer() {
             : undefined
         }
         className={cn(
-          "pointer-events-none absolute left-1/2 max-w-[200px] whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md transition-[opacity,transform,top] duration-200 motion-reduce:transition-none dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]",
-          showActions ? "-top-[88px]" : "-top-10",
+          "pointer-events-none absolute left-1/2 max-w-[200px] whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md transition-[opacity,transform,top,bottom] duration-200 motion-reduce:transition-none dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]",
+          nearTop
+            ? showActions
+              ? "-bottom-[84px]"
+              : "-bottom-9"
+            : showActions
+              ? "-top-[88px]"
+              : "-top-10",
           speech
             ? "-translate-x-1/2 scale-100 opacity-100"
             : "-translate-x-1/2 translate-y-1 scale-95 opacity-0",
@@ -1356,8 +1599,9 @@ export function EmberCompanionLayer() {
       {/* Floating fortune-stick cylinder (籤筒) & hide icons shown on tap / hover */}
       <div
         className={cn(
-          "pointer-events-none absolute -top-12 left-1/2 flex -translate-x-1/2 items-center gap-1.5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
-          showActions
+          "pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
+          nearTop ? "-bottom-12" : "-top-12",
+          showActions && !isTypingHidden
             ? "pointer-events-auto translate-y-0 scale-100 opacity-100"
             : "translate-y-2 scale-90 opacity-0",
         )}
@@ -1412,7 +1656,10 @@ export function EmberCompanionLayer() {
             openDraw("all", origin);
           }
         }}
-        className="pointer-events-auto absolute bottom-[8%] left-[16%] h-[68%] w-[68%] cursor-grab touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing"
+        className={cn(
+          "absolute bottom-[8%] left-[16%] h-[68%] w-[68%] cursor-grab touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing",
+          isTypingHidden ? "pointer-events-none" : "pointer-events-auto",
+        )}
       />
     </div>
   );
