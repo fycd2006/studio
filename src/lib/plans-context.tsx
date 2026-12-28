@@ -66,7 +66,9 @@ const DEFAULT_ACTIVITY_TYPES = ['劇本', '大地遊戲', '科學闖關', '科�
 export function PlansProvider({ children }: { children: ReactNode }) {
   const { user: identity, isUserLoading } = useUser();
   const db = useFirestore();
-  const { role, member } = useAuth();
+  const { role, member, nicknameIndex } = useAuth();
+  const nicknameIndexRef = useRef(nicknameIndex);
+  nicknameIndexRef.current = nicknameIndex;
   const pathname = usePathname() || '';
   const { needsAllPlans, needsTables } = getRouteDataScope(pathname);
   const user = member ? identity : null;
@@ -293,7 +295,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     const write = () => personnel ? runTransaction(db, async transaction => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists()) throw new Error('教案已移除');
-      const merged = mergePlanUpdate(snapshot.data() as LessonPlan, updates);
+      const merged = mergePlanUpdate(snapshot.data() as LessonPlan, updates, nicknameIndexRef.current);
       transaction.update(ref, {
         ...changes, members: merged.members,
         leadMember: merged.leadMember, assistantMember: merged.assistantMember,

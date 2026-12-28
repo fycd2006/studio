@@ -11,7 +11,7 @@ import { doc, runTransaction } from "firebase/firestore";
 import { useFirestore } from "@/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { usePlanLink, type PlanLinkProblem } from "@/hooks/use-plan-link";
-import { readPlanPersonnel, resolveAssigneeWithNickname } from "@/lib/plan-personnel";
+import { mergePlanUpdate, readPlanPersonnel, resolveAssigneeWithNickname } from "@/lib/plan-personnel";
 import { useMascotStore } from "@/store/mascot-store";
 import { getUnifiedGroupBadgeParams } from "@/lib/utils";
 import type { LessonPlan } from "@/types/plan";
@@ -73,7 +73,8 @@ export default function PlanEditorPage() {
    void runTransaction(db, async transaction => {
      const snapshot = await transaction.get(ref);
      if (!snapshot.exists()) return;
-     const { lead, assistant } = readPlanPersonnel(snapshot.data() as LessonPlan);
+     const current = snapshot.data() as LessonPlan;
+     const { lead, assistant } = readPlanPersonnel(current, nicknameIndex);
      const updates: Partial<LessonPlan> = {};
      for (const role of ["lead", "assistant"] as const) {
        const entries = role === "lead" ? lead : assistant;
@@ -82,7 +83,10 @@ export default function PlanEditorPage() {
        updates[role === "lead" ? "leadAssignees" : "assistantAssignees"] = matched;
        updates[role === "lead" ? "leadMember" : "assistantMember"] = matched.map(entry => entry.name).join("、");
      }
-     if (Object.keys(updates).length) transaction.update(ref, updates);
+     if (Object.keys(updates).length) {
+       const merged = mergePlanUpdate(current, updates, nicknameIndex);
+       transaction.update(ref, { ...updates, members: merged.members });
+     }
    }).catch(error => console.warn("無法配對舊教案的關主人員", error));
  }, [db, loadedPlanId, plan, memberDirectoryReady, memberNicknames, nicknameIndex]);
 
