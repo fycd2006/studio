@@ -63,7 +63,6 @@ import { useRouter } from "next/navigation";
 import { actionBarTheme } from "@/lib/actionbar-theme";
 import { useTranslation } from "@/lib/i18n-context";
 import { useMascotStore } from "@/store/mascot-store";
-import { pickEmberReaction } from "@/lib/mascot/ember-dialogue";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -617,11 +616,9 @@ function PlanEditorInner({
         const detail = result.droppedRichContent.length
           ? `伺服器匯出暫時無法使用，已改用本機產生簡化版 PDF（可能遺失：${result.droppedRichContent.join("、")}）。`
           : "伺服器匯出暫時無法使用，已改用本機產生 PDF，排版可能與預期略有差異。";
-        useMascotStore.getState().emitReaction(pickEmberReaction("exportDone"), { celebrate: true });
         toast({ title: "已下載簡化版 PDF", description: detail });
         return;
       }
-      useMascotStore.getState().emitReaction(pickEmberReaction("exportDone"), { celebrate: true });
       toast({ title: "匯出成功", description: "已下載 PDF 檔案" });
     } catch (err) {
       console.error("PDF export failed", err);
@@ -633,7 +630,6 @@ function PlanEditorInner({
       toast({ title: "匯出中", description: "正在產生 Word 檔案..." });
       const { exportToDocx } = await import("@/lib/export-utils");
       await exportToDocx(withPersonnelNames(getLiveDraft(), memberNicknames, nicknameIndex), undefined, { useSaveDialog: false });
-      useMascotStore.getState().emitReaction(pickEmberReaction("exportDone"), { celebrate: true });
       toast({ title: "匯出成功", description: "已經成功下載 Word 檔案" });
     } catch (err) {
       console.error("Word export failed", err);
@@ -1058,7 +1054,7 @@ function PlanEditorInner({
       throw new Error("Version was not saved");
     }
 
-    useMascotStore.getState().emitReaction(pickEmberReaction("saveVersion"), { celebrate: true });
+    useMascotStore.getState().triggerCelebrate();
     toast({
       title: "版本已儲存",
       description: unchanged ? "內容與最新版本相同，已為目前內容建立具名書籤。" : undefined,
