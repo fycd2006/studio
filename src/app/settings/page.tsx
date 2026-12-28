@@ -24,7 +24,10 @@ import {
   ExternalLink,
   ShieldCheck,
   Smartphone,
+  Flame,
 } from "lucide-react";
+import { MASCOT_CATALOG } from "@/lib/mascot/mascot-registry";
+import { useMascotStore } from "@/store/mascot-store";
 import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import {
   ANDROID_APK_DOWNLOAD_URL,
@@ -98,10 +101,16 @@ export default function SettingsPage() {
   const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
   const apkUpdate = useApkUpdate();
   const showApkDownload = !isNativeAndroidApp || apkUpdate !== null;
+  const mascotEnabled = useMascotStore((s) => s.enabled);
+  const selectedMascotId = useMascotStore((s) => s.selectedMascotId);
+  const setMascotEnabled = useMascotStore((s) => s.setEnabled);
+  const setSelectedMascotId = useMascotStore((s) => s.setSelectedMascotId);
+  const hydrateMascotPreferences = useMascotStore((s) => s.hydratePreferences);
 
   useEffect(() => {
     setIsNativeAndroidApp(isCapacitorNative());
-  }, []);
+    hydrateMascotPreferences();
+  }, [hydrateMascotPreferences]);
 
   const activeCamp = camps.find((c) => c.id === activeCampId);
   const isAdmin = role === "admin";
@@ -437,6 +446,130 @@ export default function SettingsPage() {
               >
                 EN
               </button>
+            </div>
+          </div>
+
+          <div className="space-y-4 px-5 py-5 sm:px-6" data-testid="settings-mascot-section">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <Flame className="h-4 w-4 shrink-0 text-tonal-primary" aria-hidden="true" />
+                  <span className="text-sm font-medium text-foreground">
+                    {language === "en" ? "Camp Companion" : "營隊夥伴"}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {language === "en"
+                    ? "Roams on screen and naps on the bottom dock. Slot draw remains available in Plans even when off."
+                    : "在畫面上陪你逛與趴在底部導覽列休息；關閉後仍可從教案總覽開拉霸抽籤。"}
+                </p>
+              </div>
+              <div
+                data-testid="settings-mascot-toggle"
+                role="group"
+                aria-label={language === "en" ? "Camp Companion visibility" : "營隊夥伴顯示開關"}
+                className="inline-flex shrink-0 rounded-full bg-surface-container-high p-1"
+              >
+                <button
+                  type="button"
+                  data-testid="settings-mascot-on"
+                  onClick={() => setMascotEnabled(true)}
+                  aria-pressed={mascotEnabled}
+                  className={cn(
+                    "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
+                    mascotEnabled
+                      ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                      : "text-fg-secondary hover:text-foreground",
+                  )}
+                >
+                  {language === "en" ? "On" : "開啟"}
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-mascot-off"
+                  onClick={() => setMascotEnabled(false)}
+                  aria-pressed={!mascotEnabled}
+                  className={cn(
+                    "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
+                    !mascotEnabled
+                      ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                      : "text-fg-secondary hover:text-foreground",
+                  )}
+                >
+                  {language === "en" ? "Off" : "關閉"}
+                </button>
+              </div>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label={language === "en" ? "Select camp companion" : "選擇營隊夥伴"}
+              className={cn(
+                "grid grid-cols-2 gap-2.5 transition-opacity duration-200 motion-reduce:transition-none sm:grid-cols-3",
+                !mascotEnabled && "pointer-events-none opacity-50",
+              )}
+            >
+              {MASCOT_CATALOG.map((mascot) => {
+                const isSelected = mascot.available && selectedMascotId === mascot.id;
+                return (
+                  <button
+                    key={mascot.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={!mascot.available || !mascotEnabled}
+                    data-testid={`settings-mascot-option-${mascot.id}`}
+                    onClick={() => {
+                      if (mascot.available) setSelectedMascotId(mascot.id);
+                    }}
+                    className={cn(
+                      "flex flex-col items-center gap-2 rounded-2xl bg-surface-container/60 p-3 text-center transition-[box-shadow,transform,background-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      mascot.available
+                        ? "cursor-pointer hover:bg-surface-container active:scale-[0.98]"
+                        : "cursor-not-allowed opacity-60",
+                      isSelected
+                        ? "ring-2 ring-tonal-primary"
+                        : "ring-1 ring-foreground/[0.08]",
+                    )}
+                  >
+                    <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-container-high/80">
+                      {mascot.previewSrc ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={mascot.previewSrc}
+                          alt={mascot.nameZh}
+                          className="h-12 w-12 object-contain"
+                        />
+                      ) : (
+                        <span
+                          className="h-5 w-5 rounded-full opacity-75"
+                          style={{ backgroundColor: mascot.accentHex }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {isSelected && (
+                        <span className="absolute -right-1 -top-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-tonal-primary text-tonal-on-primary">
+                          <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {language === "en" ? mascot.nameEn : mascot.nameZh}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {mascot.available
+                          ? language === "en"
+                            ? mascot.contraptionEn
+                            : mascot.contraptionZh
+                          : language === "en"
+                            ? "Coming soon"
+                            : "即將推出"}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

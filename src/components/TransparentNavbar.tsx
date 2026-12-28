@@ -27,8 +27,10 @@ import {
   History,
   MessageSquareWarning,
   Smartphone,
+  Flame,
   X,
 } from "lucide-react";
+import { useMascotStore } from "@/store/mascot-store";
 import { detectBrowserEnv } from "@/lib/browser-env";
 import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import { OPEN_ANDROID_INSTALL_PROMPT_EVENT } from "@/lib/apk-download";
@@ -142,6 +144,9 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   const { toast } = useToast();
   const { t, language } = useTranslation();
   const { role, member } = useAuth();
+  const mascotEnabled = useMascotStore((s) => s.enabled);
+  const setMascotEnabled = useMascotStore((s) => s.setEnabled);
+  const hydrateMascotPreferences = useMascotStore((s) => s.hydratePreferences);
   const {
     camps,
     defaultCampId,
@@ -167,6 +172,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
 
   useEffect(() => {
     setThemeMounted(true);
+    hydrateMascotPreferences();
     const detected = detectBrowserEnv();
     setShowAndroidApkAction(
       detected.isAndroid && !isCapacitorNative() && !detected.isInAppBrowser,
@@ -818,6 +824,37 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           <span>{isEn ? "Report Issue" : "回報網站問題"}</span>
         </Link>
 
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(8);
+            setMascotEnabled(!mascotEnabled);
+          }}
+          aria-pressed={mascotEnabled}
+          className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+        >
+          <span className="inline-flex items-center gap-2.5">
+            <Flame
+              className={cn(
+                "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none",
+                mascotEnabled ? "text-tonal-primary" : "text-muted-foreground",
+              )}
+              aria-hidden="true"
+            />
+            <span>{isEn ? "Camp Companion" : "營隊夥伴"}</span>
+          </span>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
+              mascotEnabled
+                ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
+                : "bg-surface-container-high text-muted-foreground",
+            )}
+          >
+            {mascotEnabled ? (isEn ? "On" : "開啟") : (isEn ? "Off" : "關閉")}
+          </span>
+        </button>
+
         {showAndroidApkAction && (
           <button
             type="button"
@@ -1105,7 +1142,10 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             )}
           </AnimatePresence>
 
-          <nav className="glass-pill flex items-center gap-1 rounded-full border border-hairline-light p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:gap-1.5">
+          <nav
+            data-ember-perch="dock"
+            className="glass-pill flex items-center gap-1 rounded-full border border-hairline-light p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)] sm:gap-1.5"
+          >
             {DESKTOP_NAV_ITEMS.map((item) => {
               const active = isItemActive(item);
               const Icon = item.icon;

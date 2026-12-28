@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  buildPlanDrawItems,
+  hexToRgb,
+  isLateNightHour,
+  parseCustomDrawItems,
+  pickNextDrawItem,
+  recolorCyanPixel,
+} from "../../src/lib/mascot/draw-logic";
+import {
+  buildCampCountdownReaction,
+  isDeepNightHour,
+  pickEmberReaction,
+  type EmberInteractionKind,
+} from "../../src/lib/mascot/ember-dialogue";
+import { resolveAvailableMascotId } from "../../src/lib/mascot/mascot-registry";
+import type { Group, LessonPlan } from "../../src/types/plan";
+
+const groups: Group[] = [
+  { id: "g-act", slug: "activity", nameZh: "活動組", nameEn: "Activity" },
+  { id: "g-tch", slug: "teaching", nameZh: "教學組", nameEn: "Teaching" },
+  { id: "g-adm", slug: "admin", nameZh: "行政組", nameEn: "Admin" },
+];
+
+function makePlan(partial: Partial<LessonPlan> & { id: string }): LessonPlan {
+  return {
+    campId: "camp-1",
+    ownerId: "owner-1",
+    category: "activity",
+    scheduledName: "",
+    activityName: "未命名",
+    members: "",
+    time: "",
+    location: "",
+    purpose: "",
+    process: "",
+    content: "",
+    divisionOfLabor: "",
+    props: [],
+    remarks: "",
+    openingClosingRemarks: "",
+    googleDocUrl: "",
+    order: 0,
+    updatedAt: 0,
+    ...partial,
+  };
+}
+
+describe("小炭火拉霸抽籤與寵物邏輯", () => {
+  it("buildPlanDrawItems 會清掉 HTML 標籤、依組別篩選並帶出對應色碼", () => {
+    const plans: LessonPlan[] = [
+      makePlan({ id: "p2", groupId: "g-tch", category: "teaching", activityName: "<p>科學<b>實驗</b></p>", order: 2 }),
+      makePlan({ id: "p1", groupId: "g-act", category: "activity", activityName: "破冰遊戲", order: 1 }),
+      makePlan({ id: "p3", groupId: "g-act", category: "activity", activityName: "   ", order: 3 }),
+    ];
+
+    const all = buildPlanDrawItems(plans, groups, "all");
+    assert.equal(all.length, 3);
+    assert.equal(all[0].label, "破冰遊戲");
+    assert.equal(all[0].colorHex, "#F97316");
+    assert.equal(all[1].label, "科學 實驗");
+    assert.equal(all[1].colorHex, "#10B981");
+    assert.equal(all[2].label, "未命名教案");
+
+    const teachingOnly = buildPlanDrawItems(plans, groups, "teaching");
+    assert.equal(teachingOnly.length, 1);
+    assert.equal(teachingOnly[0].planId, "p2");
+  });
+
+  it("parseCustomDrawItems 會略過空行、去空白並循環配對色彩", () => {
+    const items = parseCustomDrawItems("  小隊一 \n\n小隊二\r\n  \n小隊三");
+    assert.deepEqual(
+      items.map((i) => i.label),
+      ["小隊一", "小隊二", "小隊三"],
+    );
+    assert.equal(items[0].colorHex, "#F97316");
+    assert.equal(items[1].colorHex, "#10B981");
+    assert.equal(items[2].colorHex, "#3B82F6");
+  });
+
+  it("pickNextDrawItem 不重複抽出直到抽完，空清單回傳 null", () => {
+    const pool = parseCustomDrawItems("A\nB\nC");
+    const first = pickNextDrawItem(pool, [], () => 0.5);
+    assert.ok(first);
+    assert.equal(first.winner.label, "B");
+    assert.equal(first.remainingAfter, 2);
+
+    const second = pickNextDrawItem(pool, [first.winner.id], () => 0);
+    assert.ok(second);
+    assert.equal(second.winner.label, "A");
+    assert.equal(second.remainingAfter, 1);
+
+    const last = pickNextDrawItem(pool, [first.winner.id, second.winner.id], () => 0.99);
+    assert.ok(last);
+    assert.equal(last.winner.label, "C");
+    assert.equal(last.remainingAfter, 0);
+
+    assert.equal(pickNextDrawItem(pool, pool.map((i) => i.id)), null);
+    assert.equal(pickNextDrawItem([], []), null);
+  });
+
+  it("recolorCyanPixel 只會重新著色天空藍圍巾，不動暖橘身體與咖啡描邊", () => {
+    const green = hexToRgb("#10B981");
+    const [sr, sg, sb] = recolorCyanPixel(56, 189, 248, green);
+    assert.ok(sg > sr && sg > sb, `預期綠色主導，實際 rgb(${sr},${sg},${sb})`);
+
+    const outline = recolorCyanPixel(61, 43, 31, green);
+    assert.deepEqual(outline, [61, 43, 31]);
+
+    const body = recolorCyanPixel(255, 176, 103, green);
+    assert.deepEqual(body, [255, 176, 103]);
+  });
+
+  it("isLateNightHour 正確判斷深夜時段（23:00–05:00）", () => {
+    assert.equal(isLateNightHour(23), true);
+    assert.equal(isLateNightHour(0), true);
+    assert.equal(isLateNightHour(4), true);
+    assert.equal(isLateNightHour(5), false);
+    assert.equal(isLateNightHour(14), false);
+    assert.equal(isLateNightHour(22), false);
+  });
+
+  it("resolveAvailableMascotId 僅接受已開放的角色，其餘退回 ember", () => {
+    assert.equal(resolveAvailableMascotId("ember"), "ember");
+    assert.equal(resolveAvailableMascotId("capybara"), "ember");
+    assert.equal(resolveAvailableMascotId("unknown"), "ember");
+    assert.equal(resolveAvailableMascotId(null), "ember");
+  });
+
+  it("pickEmberReaction 每種互動都回傳非空短句、正確表情且不含禁用 AI 腔", () => {
+    const banned = ["辛苦了", "加油喔", "最香", "超棒", "儀式感"];
+    const expected: Record<EmberInteractionKind, string> = {
+      poke: "squint",
+      pokePanic: "panic",
+      lift: "panic",
+      land: "normal",
+      stroke: "happy",
+      wake: "sleepy",
+      lateNight: "sleepy",
+      saveVersion: "happy",
+      exportDone: "happy",
+      drawSettled: "happy",
+    };
+
+    for (const [kind, expr] of Object.entries(expected) as Array<[EmberInteractionKind, string]>) {
+      for (const roll of [0, 0.49, 0.99]) {
+        const res = pickEmberReaction(kind, () => roll);
+        assert.ok(res.text.trim().length > 0, `${kind} 不應為空`);
+        assert.equal(res.expression, expr, `${kind} 表情應為 ${expr}`);
+        for (const word of banned) {
+          assert.equal(res.text.includes(word), false, `${kind} 不應包含 ${word}`);
+        }
+      }
+    }
+  });
+
+  it("isDeepNightHour 正確判斷 00:00–05:00 深夜區間", () => {
+    assert.equal(isDeepNightHour(0), true);
+    assert.equal(isDeepNightHour(2), true);
+    assert.equal(isDeepNightHour(4), true);
+    assert.equal(isDeepNightHour(5), false);
+    assert.equal(isDeepNightHour(12), false);
+    assert.equal(isDeepNightHour(23), false);
+  });
+
+  it("buildCampCountdownReaction 依真實里程碑回傳倒數與對應表情", () => {
+    const today = new Date(2026, 6, 10, 12, 0, 0).getTime();
+
+    assert.equal(buildCampCountdownReaction(null, today), null);
+    assert.equal(
+      buildCampCountdownReaction({ campStartDate: "2026-07-01", campEndDate: "2026-07-05" }, today),
+      null,
+    );
+    assert.deepEqual(
+      buildCampCountdownReaction({ meeting2StartDate: "2026-07-15" }, today),
+      { text: "離二籌剩 5 天", expression: "curious", durationMs: 2600 },
+    );
+    assert.deepEqual(
+      buildCampCountdownReaction({ meeting2StartDate: "2026-07-13" }, today),
+      { text: "剩 3 天二籌", expression: "panic", durationMs: 2600 },
+    );
+    assert.deepEqual(
+      buildCampCountdownReaction({ campStartDate: "2026-07-12", campEndDate: "2026-07-15" }, today),
+      { text: "剩 2 天出隊", expression: "panic", durationMs: 2600 },
+    );
+    assert.deepEqual(
+      buildCampCountdownReaction({ campStartDate: "2026-07-10", campEndDate: "2026-07-13" }, today),
+      { text: "今天出隊", expression: "happy", durationMs: 2600 },
+    );
+    assert.deepEqual(
+      buildCampCountdownReaction({ campStartDate: "2026-07-09", campEndDate: "2026-07-13" }, today),
+      { text: "營期第 2 天", expression: "happy", durationMs: 2600 },
+    );
+  });
+});

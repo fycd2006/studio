@@ -12,6 +12,8 @@ import { useFirestore } from "@/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { usePlanLink, type PlanLinkProblem } from "@/hooks/use-plan-link";
 import { readPlanPersonnel, resolveAssigneeWithNickname } from "@/lib/plan-personnel";
+import { useMascotStore } from "@/store/mascot-store";
+import { getUnifiedGroupBadgeParams } from "@/lib/utils";
 import type { LessonPlan } from "@/types/plan";
 
 const PROBLEMS: Record<PlanLinkProblem, { icon: typeof Lock; title: string; description: string }> = {
@@ -47,6 +49,16 @@ export default function PlanEditorPage() {
  }, [id, setActivePlanId]);
 
  const loadedPlanId = plan?.id;
+ const setAccentHex = useMascotStore((s) => s.setAccentHex);
+ useEffect(() => {
+   if (!plan) return;
+   const matched = groups.find((g) => g.id === plan.groupId || g.slug === plan.category);
+   const color = getUnifiedGroupBadgeParams(matched?.slug || plan.category, matched?.nameZh || "").uiBg;
+   setAccentHex(color);
+   return () => {
+     setAccentHex("#F97316");
+   };
+ }, [plan, groups, setAccentHex]);
  useEffect(() => {
    if (!db || !loadedPlanId || !plan || !memberDirectoryReady) return;
    const local = readPlanPersonnel(plan);
