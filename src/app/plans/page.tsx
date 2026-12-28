@@ -42,7 +42,9 @@ import {
   Star,
   Check,
   Package2,
+  Dices,
 } from "lucide-react";
+import { useMascotStore } from "@/store/mascot-store";
 import {
   PageHeader,
   TonalCard,
@@ -327,9 +329,25 @@ export default function PlansOverview() {
   const filterGroup =
     (groupParam === null ? resolveGroup(preferences.filterGroup) : linkedGroup) ?? "all";
 
+  const openDraw = useMascotStore((s) => s.openDraw);
+  const setAccentHex = useMascotStore((s) => s.setAccentHex);
+
   useEffect(() => {
     if (linkedGroup) updatePreferences({ filterGroup: linkedGroup });
   }, [linkedGroup, updatePreferences]);
+
+  useEffect(() => {
+    if (filterGroup === "all") {
+      setAccentHex("#F97316");
+      return;
+    }
+    const matched = groups.find(
+      (group) => normalizeKey(group.slug) === normalizeKey(filterGroup),
+    );
+    if (matched) {
+      setAccentHex(getUnifiedGroupBadgeParams(matched.slug, matched.nameZh).uiBg);
+    }
+  }, [filterGroup, groups, setAccentHex]);
 
   const setFilterGroup = (group: string) => {
     updatePreferences({ filterGroup: group });
@@ -866,7 +884,7 @@ export default function PlansOverview() {
                         variant="tonal"
                         size="sm"
                         aria-label={t("SELECT_YEAR")}
-                        className="h-9 max-w-[260px] bg-surface-container px-3.5 text-[13px] hover:bg-surface-container-high"
+                        className="h-9 max-w-[144px] bg-surface-container px-3 text-[13px] hover:bg-surface-container-high lg:max-w-[260px] lg:px-3.5"
                       >
                         {activeCamp?.id === defaultCampId && (
                           <Star className="h-3.5 w-3.5 shrink-0 fill-tonal-primary text-tonal-primary" aria-hidden="true" />
@@ -935,6 +953,23 @@ export default function PlansOverview() {
             }
             actions={
               <>
+                <TonalPillButton
+                  type="button"
+                  data-testid="plans-draw-trigger"
+                  variant="soft"
+                  size="md"
+                  aria-label={language === "en" ? "Draw" : "拉霸抽籤"}
+                  title={language === "en" ? "Draw" : "拉霸抽籤"}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    openDraw(filterGroup, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+                  }}
+                  className="px-3 lg:px-4"
+                >
+                  <Dices className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="hidden lg:inline">{language === "en" ? "Draw" : "抽籤"}</span>
+                </TonalPillButton>
+
                 <Link
                   href="/admin?tab=props"
                   data-testid="plans-props-link"
@@ -1074,6 +1109,21 @@ export default function PlansOverview() {
               }
               actions={
                 <>
+                  <TonalPillButton
+                    type="button"
+                    data-testid="plans-draw-trigger-mobile"
+                    variant="soft"
+                    size="icon"
+                    onClick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      openDraw(filterGroup, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+                    }}
+                    aria-label={language === "en" ? "Slot Draw" : "拉霸抽籤"}
+                    title={language === "en" ? "Slot Draw" : "拉霸抽籤"}
+                    className="h-11 w-11"
+                  >
+                    <Dices className="h-4 w-4" aria-hidden="true" />
+                  </TonalPillButton>
                   <TonalPillButton
                     variant="tonal"
                     size="icon"

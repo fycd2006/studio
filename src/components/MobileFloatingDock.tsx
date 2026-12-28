@@ -272,6 +272,7 @@ export function MobileFloatingDock({
       >
         <div
           data-testid="mobile-dock"
+          data-ember-perch="dock"
           className={cn(
             "rounded-[30px] overflow-hidden backdrop-blur-[28px] backdrop-saturate-[1.7] border-[0.5px] transition-colors duration-300",
             "bg-[#FFFEFB]/[0.88] border-[#1F1915]/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_8px_24px_-8px_rgba(31,25,21,0.12)]",

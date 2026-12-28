@@ -1,6 +1,7 @@
 "use client"
 
 import React from "react";
+import dynamic from "next/dynamic";
 import { Toaster } from "@/components/ui/toaster";
 import { usePlanNavigation } from "@/hooks/use-plans";
 import { useAuth } from "@/lib/auth-context";
@@ -18,6 +19,14 @@ import { cn } from "@/lib/utils";
 import { accessibleCamps } from "@/lib/camp-access";
 import { dismissSplash } from "@/lib/splash";
 import { LogoLoader } from "@/components/LogoLoader";
+
+const EmberMascotHost = dynamic(
+  () =>
+    import("@/components/mascot/EmberMascotHost").then((mod) => ({
+      default: mod.EmberMascotHost,
+    })),
+  { ssr: false },
+);
 
 /** Routes that should NOT render the navbar */
 const AUTH_ROUTES = ["/login"];
@@ -301,6 +310,8 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       >
         {children}
       </main>
+
+      <EmberMascotHost />
 
     </div>
   );
