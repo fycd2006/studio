@@ -150,7 +150,7 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
                     aria-pressed={filter === value}
                     onClick={() => setFilter(value)}
                     className={cn(
-                      "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "min-h-11 md:min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       filter === value
                         ? "bg-tonal-primary text-white dark:text-[#421700]"
                         : "bg-surface-container-high text-muted-foreground hover:text-foreground",

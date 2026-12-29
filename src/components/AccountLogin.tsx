@@ -277,7 +277,7 @@ export function AccountLogin() {
         {sent ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> : <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />}
         <span>{message || notice}</span>
       </div>}
-      <Button type="submit" data-testid="login-submit" className="h-11 w-full rounded-full bg-tonal-primary font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90"
+      <Button type="submit" data-testid="login-submit" className="h-11 w-full rounded-full bg-tonal-primary font-semibold text-tonal-on-primary hover:bg-tonal-primary/90"
         disabled={busy || isLoading}>
         {pending === "form" ? <>{progress}{workingLabel}</> : <>{mode === "reset" ? "寄送重設信" : title}<ArrowRight aria-hidden size={16} /></>}
       </Button>

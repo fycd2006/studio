@@ -150,14 +150,14 @@ export function MemberPasswordSettings({ user }: { user: User }) {
             </h3>
             <div className="flex flex-wrap items-center gap-1.5">
               {google && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   <Check className="size-3" aria-hidden="true" />
                   Google 登入已連結
                 </span>
               )}
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium",
                   hasPassword
                     ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     : "border-stone-200/80 bg-stone-100/80 text-muted-foreground dark:border-white/10 dark:bg-white/5",
@@ -267,7 +267,7 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                 )}
                 disabled={!canSubmit}
               >
-                {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                {busy && <Loader2 className="size-3.5 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                 <span>{busy ? "處理中…" : hasPassword ? "儲存新密碼" : "驗證 Google 並設定密碼"}</span>
               </Button>
             </fieldset>

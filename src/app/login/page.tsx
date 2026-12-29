@@ -129,6 +129,7 @@ export default function LoginPage() {
  <button
  key={index}
  type="button"
+ tabIndex={-1}
  onClick={() => {
  setTiles((prev) => {
  const next = [...prev];
@@ -146,7 +147,7 @@ export default function LoginPage() {
  animate={{ opacity: 1 }}
  exit={prefersReducedMotion ? undefined : { opacity: 0 }}
  transition={{ duration: prefersReducedMotion ? 0 : isDesktop ? 1.1 : 0.4, ease: "easeInOut" }}
- className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105 motion-reduce:transition-none"
+ className="absolute inset-0 bg-cover bg-center transition-transform duration-700 motion-safe:group-hover:scale-105 motion-reduce:transition-none"
  style={{
  backgroundImage: `url(${src})`,
  filter: isDesktop
@@ -192,7 +193,7 @@ export default function LoginPage() {
             href="https://lihi2.cc/3yxOC"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-black/35 hover:bg-black/45 backdrop-blur-md border border-white/25 px-3 py-2 text-xs font-medium text-white transition-colors sm:min-h-9"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-black/35 hover:bg-black/45 backdrop-blur-md border border-white/25 px-3 py-2 text-xs font-medium text-white transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 sm:min-h-9"
           >
             <Facebook className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className="truncate">Facebook</span>
@@ -201,7 +202,7 @@ export default function LoginPage() {
             href="https://www.instagram.com/taipeitech_cd?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw=="
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-black/35 hover:bg-black/45 backdrop-blur-md border border-white/25 px-3 py-2 text-xs font-medium text-white transition-colors sm:min-h-9"
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-black/35 hover:bg-black/45 backdrop-blur-md border border-white/25 px-3 py-2 text-xs font-medium text-white transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 sm:min-h-9"
           >
             <Instagram className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className="truncate">Instagram</span>

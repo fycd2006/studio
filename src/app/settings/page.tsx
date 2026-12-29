@@ -370,7 +370,7 @@ export default function SettingsPage() {
                 onClick={() => setTheme("light")}
                 aria-pressed={theme !== "dark"}
                 className={cn(
-                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-[box-shadow,transform,background-color] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                   theme !== "dark"
                     ? "ring-2 ring-tonal-primary"
                     : "ring-1 ring-foreground/[0.08] hover:bg-surface-container",
@@ -412,7 +412,7 @@ export default function SettingsPage() {
                 onClick={() => setTheme("dark")}
                 aria-pressed={theme === "dark"}
                 className={cn(
-                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-[box-shadow,transform,background-color] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                   theme === "dark"
                     ? "ring-2 ring-tonal-primary"
                     : "ring-1 ring-foreground/[0.08] hover:bg-surface-container",
@@ -1012,7 +1012,7 @@ export default function SettingsPage() {
               size="md"
               disabled={deleteInput !== "delete" || isDeleting === "downloading"}
               onClick={() => void handleConfirmDeleteProject()}
-              className="min-h-11 bg-tonal-alert text-white hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100 sm:min-h-10"
+              className="min-h-11 bg-tonal-alert text-white dark:text-background hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100 sm:min-h-10"
             >
               {isDeleting === "downloading" ? "備份中..." : t("CONFIRM_PURGE")}
             </TonalPillButton>

@@ -1037,7 +1037,7 @@ export function WorkspaceSettings({
                     )}
                     <ChevronRight
                       className={cn(
-                        "size-4 text-stone-300 transition-[transform,color] group-hover:translate-x-0.5 group-hover:text-orange-500 dark:text-stone-600",
+                        "size-4 text-stone-300 transition-transform duration-150 ease-camp-enter motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none group-hover:text-orange-500 dark:text-stone-600",
                         isCurrent && "text-orange-500",
                       )}
                       aria-hidden="true"

@@ -370,7 +370,7 @@ export function MemberSettings() {
                 onChange={(e) => setRealName(e.target.value)}
                 className="border-transparent bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
               />
-              <p className="text-[11px] font-normal text-muted-foreground">
+              <p className="text-xs font-normal text-muted-foreground">
                 僅供關主搜尋配對與管理員識別，不會顯示於教案或匯出檔
               </p>
             </label>
@@ -384,7 +384,7 @@ export function MemberSettings() {
                 onChange={(e) => setNickname(e.target.value)}
                 className="border-transparent bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
               />
-              <p className="text-[11px] font-normal text-muted-foreground">
+              <p className="text-xs font-normal text-muted-foreground">
                 顯示於教案、闖關表與協作紀錄，修改後會自動同步
               </p>
             </label>
@@ -403,7 +403,7 @@ export function MemberSettings() {
             >
               {profileBusy ? (
                 <>
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  <Loader2 className="size-3.5 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <span>儲存中…</span>
                 </>
               ) : profileDirty ? (
@@ -459,7 +459,7 @@ export function MemberSettings() {
               </div>
               {groupsStatus.state === "saving" && (
                 <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  <Loader2 className="size-3.5 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   自動儲存中…
                 </span>
               )}
@@ -569,7 +569,7 @@ export function MemberSettings() {
                   aria-label="顯示幹部通行碼"
                   aria-pressed={showUpgradeCode}
                   onClick={() => setShowUpgradeCode(prev => !prev)}
-                  className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   {showUpgradeCode ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                 </button>
@@ -582,7 +582,7 @@ export function MemberSettings() {
               aria-label="提交幹部通行碼"
               disabled={upgradeBusy}
             >
-              {upgradeBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Lock className="size-4" aria-hidden="true" />}
+              {upgradeBusy ? <Loader2 className="size-4 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Lock className="size-4" aria-hidden="true" />}
               <span>{upgradeBusy ? "驗證中…" : "驗證升級"}</span>
             </Button>
           </div>
@@ -613,7 +613,7 @@ export function MemberSettings() {
             <div className="flex items-center gap-2">
               <Users className="size-4 text-orange-500" aria-hidden="true" />
               <h3 className="text-sm font-semibold text-foreground">成員管理</h3>
-              <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
+              <span className="rounded-full bg-stone-100 dark:bg-white/10 px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
                 {members.length} 位成員
               </span>
             </div>
@@ -701,7 +701,7 @@ export function MemberSettings() {
                         </strong>
                         <span
                           className={cn(
-                            "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                            "rounded-full border px-2 py-0.5 text-xs font-medium",
                             isActive
                               ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                               : "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300",
@@ -711,7 +711,7 @@ export function MemberSettings() {
                         </span>
                       </div>
                       <p className="break-all text-xs text-muted-foreground">{row.email}</p>
-                      <small className="text-[11px] text-muted-foreground">
+                      <small className="text-xs text-muted-foreground">
                         加入於 {new Date(row.createdAt).toLocaleDateString("zh-TW")}
                       </small>
                     </div>
@@ -720,9 +720,9 @@ export function MemberSettings() {
                     className="flex items-center gap-2"
                     title={isSelf ? "不可降級當前登入的管理員帳號" : undefined}
                   >
-                    {isRowBusy && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+                    {isRowBusy && <Loader2 className="size-4 motion-safe:animate-spin motion-reduce:animate-none text-muted-foreground" aria-hidden="true" />}
                     <select
-                      className="h-10 rounded-lg border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                      className="h-11 md:h-10 rounded-lg border border-input bg-background px-2.5 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                       aria-label={row.nickname + "的權限"}
                       value={row.role}
                       disabled={isRowBusy || isSelf}

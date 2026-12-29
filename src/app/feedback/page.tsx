@@ -99,7 +99,7 @@ export default function FeedbackPage() {
       <div className="mx-auto max-w-lg">
         {/* 用 <a> 而非 <Link>，保留整頁重新載入，讓網站狀態異常的使用者回到乾淨的首頁 */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/" className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+        <a href="/" className="mb-5 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary">
           <ArrowLeft aria-hidden size={16} /> {isEn ? "Back to Camp Studio" : "返回營隊網站"}
         </a>
         <TonalCard className="p-5 sm:p-7">
@@ -136,8 +136,8 @@ export default function FeedbackPage() {
                     cx="12"
                     cy="12"
                     r="10"
-                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: 1 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     transition={
                       prefersReducedMotion
                         ? { duration: 0 }
@@ -146,12 +146,12 @@ export default function FeedbackPage() {
                   />
                   <m.path
                     d="m9 12 2 2 4-4"
-                    initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: 1 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     transition={
                       prefersReducedMotion
                         ? { duration: 0 }
-                        : { duration: 0.32, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
+                        : { duration: 0.2, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
                     }
                   />
                 </svg>
@@ -221,7 +221,7 @@ export default function FeedbackPage() {
                   >
                     <SelectTrigger
                       id="feedback-category"
-                      className="h-11 w-full rounded-xl border-input bg-background/70 px-3.5 text-base text-foreground transition-colors hover:border-foreground/30 focus:ring-tonal-primary focus:ring-offset-0 dark:bg-surface-container-high/70 md:text-sm"
+                      className="h-11 w-full rounded-xl border-input bg-background/70 px-3.5 text-base text-foreground hover:border-foreground/30 focus:ring-tonal-primary focus:ring-offset-0 dark:bg-surface-container-high/70 md:text-sm"
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -242,7 +242,7 @@ export default function FeedbackPage() {
                   }} required maxLength={FEEDBACK_DESCRIPTION_LIMIT} rows={5}
                     placeholder={isEn ? "e.g. Switching between Home and Plans showed an error message" : "例如：在 LINE 切換首頁和教案時\n畫面顯示「重複發生問題」"}
                     aria-describedby="feedback-help"
-                    className="w-full rounded-xl border border-input bg-background/70 p-3.5 text-base text-foreground placeholder:text-muted-foreground/80 transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high/70 md:text-sm" />
+                    className="w-full rounded-xl border border-input bg-background/70 p-3.5 text-base text-foreground placeholder:text-muted-foreground/80 hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high/70 md:text-sm" />
                   <p id="feedback-help" className="text-xs text-muted-foreground">
                     {isEn ? "Describe the app, steps, and error message. Do not include passwords or passcodes." : "請描述開啟網站的 App、操作順序和錯誤文字。如果知道裝置與 iOS 版本，也可以一起填寫。請勿填入密碼或營隊通行碼。"}
                   </p>

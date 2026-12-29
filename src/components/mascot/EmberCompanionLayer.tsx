@@ -1798,7 +1798,7 @@ export function EmberCompanionLayer() {
             : undefined
         }
         className={cn(
-          "pointer-events-none absolute left-1/2 max-w-[200px] whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md transition-[opacity,transform,top,bottom] duration-200 motion-reduce:transition-none dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]",
+          "pointer-events-none absolute left-1/2 max-w-[200px] whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md transition-[opacity,transform] duration-200 motion-reduce:transition-none dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]",
           nearTop
             ? showActions
               ? "-bottom-[84px]"
@@ -1837,7 +1837,7 @@ export function EmberCompanionLayer() {
             setShowActions(false);
             openDraw("all", origin);
           }}
-          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-tonal-primary-soft text-tonal-on-primary-soft shadow-[0_8px_20px_-4px_rgba(194,65,12,0.35)] ring-1 ring-tonal-primary/30 transition-[transform,opacity,background-color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:w-10"
+          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-tonal-primary-soft text-tonal-on-primary-soft shadow-[0_8px_20px_-4px_rgba(194,65,12,0.35)] ring-1 ring-tonal-primary/30 transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:hover:scale-105 motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:w-10"
         >
           <FortuneCylinderIcon className="h-5 w-5" />
         </button>
@@ -1849,7 +1849,7 @@ export function EmberCompanionLayer() {
             setShowActions(false);
             setEnabled(false);
           }}
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-popover/95 text-muted-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-md transition-[background-color,color,transform] duration-150 hover:bg-surface-container-high hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          className="inline-flex h-11 w-11 md:h-8 md:w-8 cursor-pointer items-center justify-center rounded-full bg-popover/95 text-muted-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-md transition-transform duration-150 ease-camp-enter hover:bg-surface-container-high hover:text-foreground motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         >
           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

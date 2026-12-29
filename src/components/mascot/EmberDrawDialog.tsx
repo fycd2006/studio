@@ -121,7 +121,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onOpenChange(false);
+      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) onOpenChange(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
@@ -429,7 +429,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
                   transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
-                  className="pointer-events-auto max-h-40 w-full max-w-md overflow-y-auto rounded-[24px] bg-[#FFFEFB]/[0.94] p-3 shadow-xl ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#161C20]/[0.94] dark:ring-white/[0.12]"
+                  className="pointer-events-auto max-h-40 w-full max-w-md overflow-y-auto overscroll-contain rounded-[24px] bg-[#FFFEFB]/[0.94] p-3 shadow-xl ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#161C20]/[0.94] dark:ring-white/[0.12]"
                 >
                   <div className="mb-1.5 flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
                     <span>本輪已抽出</span>
@@ -453,7 +453,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                             <button
                               type="button"
                               onClick={() => handleOpenPlan(item.planId!)}
-                              className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-1 text-left text-xs transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                              className="flex min-h-11 md:min-h-9 w-full cursor-pointer items-center gap-2 rounded-xl px-2 py-1 text-left text-xs transition-opacity duration-150 active:opacity-80 motion-reduce:transition-none hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                             >
                               <span className="w-5 shrink-0 font-medium tabular-nums text-muted-foreground">
                                 {String(history.length - idx).padStart(2, "0")}
@@ -506,7 +506,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     aria-pressed={mode === "plans"}
                     onClick={() => handleSwitchMode("plans")}
                     className={cn(
-                      "min-h-10 cursor-pointer whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50 md:min-h-8",
+                      "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-3 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50 md:min-h-8",
                       mode === "plans"
                         ? "bg-white font-semibold text-foreground shadow-sm dark:bg-surface-container"
                         : "text-fg-secondary hover:text-foreground",
@@ -520,7 +520,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     aria-pressed={mode === "custom"}
                     onClick={() => handleSwitchMode("custom")}
                     className={cn(
-                      "min-h-10 cursor-pointer whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50 md:min-h-8",
+                      "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-3 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50 md:min-h-8",
                       mode === "custom"
                         ? "bg-white font-semibold text-foreground shadow-sm dark:bg-surface-container"
                         : "text-fg-secondary hover:text-foreground",
@@ -638,7 +638,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     aria-pressed={groupFilter === "all"}
                     onClick={() => handleSwitchGroup("all")}
                     className={cn(
-                      "inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50",
+                      "inline-flex min-h-11 md:min-h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50",
                       groupFilter === "all"
                         ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                         : "bg-surface-container-high text-fg-secondary hover:bg-surface-container-hover",
@@ -657,7 +657,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                         aria-pressed={selected}
                         onClick={() => handleSwitchGroup(g.slug.toLowerCase())}
                         className={cn(
-                          "inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50",
+                          "inline-flex min-h-11 md:min-h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:opacity-50",
                           selected
                             ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                             : "bg-surface-container-high text-fg-secondary hover:bg-surface-container-hover",
