@@ -1173,10 +1173,12 @@ export async function exportPlansAsZip(
                 valid = false;
               }
             }
-            if (!valid) {
+            if (valid) {
+              return plan;
+            }
+            if (!validCanvasData) {
               throw new Error(`Invalid canvas image for plan ${plan.id}`);
             }
-            return plan;
           }
           if (!validCanvasData) {
             return plan;
