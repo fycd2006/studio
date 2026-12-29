@@ -288,7 +288,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
-                className="fixed inset-0 z-[75] bg-black/25 backdrop-blur-[6px] data-[state=closed]:pointer-events-none dark:bg-black/[0.48]"
+                className="fixed inset-0 z-[75] bg-black/25 backdrop-blur-[6px] data-[state=closed]:!pointer-events-none dark:bg-black/[0.48]"
               />
             </DialogPrimitive.Overlay>
 
@@ -304,7 +304,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   event.preventDefault();
                 }
               }}
-              className="no-print fixed inset-0 z-[76] flex flex-col items-center overflow-y-auto overscroll-contain px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[state=closed]:pointer-events-none sm:px-6"
+              className="no-print fixed inset-0 z-[76] flex flex-col items-center overflow-y-auto overscroll-contain px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[state=closed]:!pointer-events-none [&_*]:data-[state=closed]:!pointer-events-none sm:px-6"
             >
               <DialogPrimitive.Title className="sr-only">
                 {isOtter

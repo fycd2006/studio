@@ -27,7 +27,7 @@ const RULES = [
   {
     name: "bare-outline-none",
     max: 0,
-    pattern: /(?<![\w:-])outline-none\b/g,
+    pattern: /(?<![\w:-])outline-none(?![\w-])/g,
   },
   {
     name: "layout-transition",
@@ -37,7 +37,7 @@ const RULES = [
   {
     name: "nonstandard-color-opacity",
     max: 0,
-    pattern: /\b(?:bg|text|border|ring|from|via|to|fill|stroke)-[\w-]+\/(?!(?:100|[1-9]?[05])\b)\d+\b/g,
+    pattern: /\b(?:bg|text-(?!(?:xs|sm|base|lg|xl|[2-9]xl)\/)|border|ring|from|via|to|fill|stroke|shadow)(?:(?<=text-)|-)(?:[\w-]+|\[#[\da-fA-F]+\])\/(?!(?:100|[1-9]?[05])(?![\w.-]))\d+(?:\.\d+)?(?![\w.-])/g,
   },
   {
     name: "micro-text-sub12",
@@ -52,7 +52,7 @@ const RULES = [
   {
     name: "idle-pulse",
     max: 0,
-    pattern: /(?<![.\w-])animate-(?:pulse|bounce|ping)\b/g,
+    pattern: /(?<![.\w-])animate-(?:pulse|bounce|ping)(?![\w-])/g,
     exclude: new Set(["src/components/ui/skeleton.tsx"]),
   },
 ];
