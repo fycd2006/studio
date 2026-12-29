@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 /** 鎖定（div）與解鎖（textarea）共用同一套尺寸，切換時文字才不會移位。 */
 const FIELD_CLASS =
-  "block w-full min-h-9 md:min-h-10 py-2 md:py-2.5 text-left text-sm leading-5 whitespace-pre-wrap break-words";
+  "block w-full min-h-11 md:min-h-10 py-2 md:py-2.5 text-left text-base md:text-sm leading-5 whitespace-pre-wrap break-words";
 
 interface PropInputProps {
   value: string;
@@ -84,7 +84,7 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
       rows={1}
       className={cn(
         FIELD_CLASS,
-        "resize-none overflow-y-hidden rounded-none border-none bg-transparent placeholder:text-stone-400 dark:placeholder:text-stone-600 transition-colors focus:outline-none focus:bg-blue-50/60 dark:focus:bg-blue-500/5 focus:ring-1 focus:ring-inset focus:ring-blue-500/40",
+        "resize-none overflow-y-hidden rounded-none border-none bg-transparent placeholder:text-stone-400 dark:placeholder:text-stone-600 focus:outline-none focus:bg-blue-50/60 dark:focus:bg-blue-500/5 focus:ring-2 focus:ring-inset focus:ring-tonal-primary",
         className,
       )}
     />

@@ -67,9 +67,9 @@ export const PlanListRow = memo(function PlanListRow({
       onPointerEnter={() => prefetchPlan(plan.id)}
       onTouchStart={() => prefetchPlan(plan.id)}
       className={cn(
-        "group grid cursor-pointer items-center py-4 transition-colors duration-150 motion-reduce:transition-none",
-        "focus-within:bg-surface-container/60 hover:bg-surface-container/60",
-        "dark:focus-within:bg-tonal-primary/[0.06] dark:hover:bg-tonal-primary/[0.06]",
+        "group grid cursor-pointer items-center py-4",
+        "focus-within:bg-surface-container/60 hover:bg-surface-container/60 active:bg-surface-container-high",
+        "dark:focus-within:bg-tonal-primary/[0.06] dark:hover:bg-tonal-primary/[0.06] dark:active:bg-tonal-primary/10",
         "last:dark:rounded-b-[28px]",
         planTableColumns,
       )}
@@ -89,11 +89,11 @@ export const PlanListRow = memo(function PlanListRow({
         <div className="flex min-w-0 items-center gap-1.5">
           {renderPlanLink(
             plan,
-            "truncate text-[15px] font-medium text-foreground transition-colors group-hover:text-tonal-primary",
+            "truncate text-[15px] font-medium text-foreground group-hover:text-tonal-primary group-focus-within:text-tonal-primary",
           )}
           <ArrowRight
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-tonal-primary opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+            className="size-3.5 shrink-0 text-tonal-primary opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
           />
         </div>
         <div
@@ -135,7 +135,7 @@ export const PlanListRow = memo(function PlanListRow({
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}
       onTouchStart={() => prefetchPlan(plan.id)}
-      className="cursor-pointer px-1 py-3.5 transition-colors duration-150 motion-reduce:transition-none hover:bg-surface-container/60 dark:px-4 dark:hover:bg-tonal-primary/[0.06] first:dark:rounded-t-[24px] last:dark:rounded-b-[24px]"
+      className="cursor-pointer px-1 py-3.5 hover:bg-surface-container/60 focus-within:bg-surface-container/60 active:bg-surface-container-high dark:px-4 dark:hover:bg-tonal-primary/[0.06] dark:focus-within:bg-tonal-primary/[0.06] dark:active:bg-tonal-primary/10 first:dark:rounded-t-[24px] last:dark:rounded-b-[24px]"
     >
       {/* Row 1: Colored index + Plan name (full width) + Group dot & label */}
       <div className="flex items-center justify-between gap-2.5">

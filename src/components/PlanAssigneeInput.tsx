@@ -233,7 +233,7 @@ export function PlanAssigneeInput({
                   tabIndex={-1}
                   onMouseEnter={() => setHighlightedIndex(index)}
                   className={cn(
-                    "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9",
+                    "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted/80 active:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9",
                     (selected || highlighted) && "bg-orange-500/10 text-foreground",
                   )}
                   onKeyDown={event => {
@@ -254,7 +254,7 @@ export function PlanAssigneeInput({
                   }}
                   onClick={() => choose(uid, nickname)}>
                   <span className={cn(
-                    "flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                    "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold leading-none",
                     selected
                       ? "bg-orange-500 text-white"
                       : "bg-stone-100 text-stone-600 dark:bg-white/10 dark:text-stone-300",
@@ -264,7 +264,7 @@ export function PlanAssigneeInput({
                   <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                     <span className="break-all font-medium">{nickname}</span>
                     {realName && nicknameKey(realName) !== nicknameKey(nickname) && (
-                      <span className="rounded bg-stone-100/90 px-1.5 py-0.5 text-[11px] text-muted-foreground dark:bg-white/10">
+                      <span className="min-w-0 max-w-full break-all rounded bg-stone-100/90 px-1.5 py-0.5 text-xs text-muted-foreground dark:bg-white/10">
                         {realName}
                       </span>
                     )}

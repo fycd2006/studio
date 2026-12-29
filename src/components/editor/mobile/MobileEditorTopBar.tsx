@@ -53,7 +53,7 @@ interface MobileEditorTopBarProps {
 
 const SYNC_STATUS: Record<MobileSyncStatus, { icon: typeof Cloud; text: string; className: string }> = {
   saved: { icon: Cloud, text: "已儲存", className: "text-emerald-600 dark:text-emerald-400" },
-  saving: { icon: Loader2, text: "儲存中", className: "animate-spin text-amber-600 dark:text-amber-400" },
+  saving: { icon: Loader2, text: "儲存中", className: "motion-safe:animate-spin motion-reduce:animate-none text-amber-600 dark:text-amber-400" },
   slow: { icon: CloudOff, text: "連線不穩", className: "text-amber-700 dark:text-amber-400" },
   offline: { icon: CloudOff, text: "離線中", className: "text-amber-700 dark:text-amber-400" },
   error: { icon: CloudOff, text: "儲存失敗", className: "text-rose-700 dark:text-rose-400" },
@@ -175,7 +175,7 @@ export function MobileEditorTopBar({
           data-testid="mobile-editor-done"
           onClick={onDoneEditing}
           aria-label="完成編輯"
-          className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-orange-600 px-4 text-white shadow-xs transition-transform active:scale-95 dark:bg-amber-400 dark:text-[#0B1012]"
+          className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-orange-600 px-4 text-white shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-85 motion-reduce:transition-none dark:bg-amber-400 dark:text-[#0B1012]"
         >
           <Check className="h-5 w-5" strokeWidth={2.5} />
         </button>
@@ -229,7 +229,7 @@ export function MobileEditorTopBar({
             aria-label="插入內容"
             aria-pressed={activeSheet === "insert"}
             className={cn(
-              "h-11 w-11 rounded-full transition-colors",
+              "h-11 w-11 rounded-full",
               activeSheet === "insert"
                 ? "bg-orange-600 text-white hover:bg-orange-600/90 dark:bg-amber-400 dark:text-[#0B1012] dark:hover:bg-amber-400/90"
                 : "text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10",
@@ -284,7 +284,7 @@ export function MobileEditorTopBar({
           onClick={onOpenOutline}
           aria-label="章節大綱"
           className={cn(
-            "h-11 w-11 rounded-full transition-colors",
+            "h-11 w-11 rounded-full",
             activeSheet === "outline"
               ? "bg-orange-500/15 text-orange-700 dark:bg-amber-400/20 dark:text-amber-300"
               : "text-stone-700 hover:bg-stone-200/70 dark:text-stone-200 dark:hover:bg-white/10",

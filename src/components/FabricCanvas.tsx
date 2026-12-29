@@ -1155,7 +1155,7 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
   };
 
   const sizesForText = selected ? selected === "text" : tool === "text";
-  const swatch = "flex size-9 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-white/10 max-md:size-11";
+  const swatch = "flex size-9 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-white/10 max-md:size-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-80 motion-reduce:transition-none";
   const styleItem: BarItem = {
     label: "顏色和粗細",
     content: <span className="size-5 rounded-full border border-black/15 dark:border-white/30" style={{ backgroundColor: ink }} />,
@@ -1284,9 +1284,9 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
                 const target = instance.current?.getActiveObject();
                 if (isText(target) && target.isEditing) target.exitEditing();
               }}
-              className={cn("relative w-full overflow-clip outline-none",
+              className={cn("relative w-full overflow-clip",
                 previewOnly && "pointer-events-none",
-                !full && "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                !previewOnly && "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
                 darkPaper ? "bg-[#14191C]" : "bg-white", full ? "h-full" : mobile ? "h-60" : "h-[var(--drawing-height)] rounded-b-xl")}>
               <p id={summaryId} className="sr-only">{canvasSummary}</p>
               <canvas ref={canvasElement} aria-hidden="true" />
@@ -1298,7 +1298,7 @@ export function FabricCanvas({ initialData, initialHeight, onSave, mobile = fals
             )}
             {previewOnly && (
               <button type="button" aria-label="編輯藍圖" onClick={() => setFullscreen(true)}
-                className="flex h-11 w-full items-center justify-center gap-1.5 border-t bg-card text-sm font-medium active:bg-muted">
+                className="flex h-11 w-full items-center justify-center gap-1.5 border-t bg-card text-sm font-medium active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-opacity duration-150 active:opacity-80 motion-reduce:transition-none">
                 <Pencil className="size-4" aria-hidden="true" />編輯藍圖
               </button>
             )}

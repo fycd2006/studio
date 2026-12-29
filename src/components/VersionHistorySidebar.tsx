@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { format, isToday, isYesterday } from "date-fns";
 import { Check, ChevronRight, History, Pencil, Trash2, X } from "lucide-react";
-import { AnimatePresence, m, useReducedMotion } from "framer-motion";
-import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
+import { m, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
@@ -147,7 +146,7 @@ export function VersionHistorySidebar({
         <div className="flex items-center gap-0.5 pr-1">
           <button type="button" data-testid={`version-row-${version.id}`} onClick={() => onSelectVersion(version)}
             aria-pressed={isSelected}
-            className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg p-2.5 text-left hover:bg-muted">
+            className="flex min-h-11 min-w-0 flex-1 items-start gap-2.5 rounded-lg p-2.5 text-left hover:bg-muted active:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary">
             <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ backgroundColor: version.authorColor || "hsl(var(--tonal-primary))" }} />
             <span className="min-w-0">
@@ -216,7 +215,7 @@ export function VersionHistorySidebar({
             <div className="flex items-center gap-1 p-1">
               <button type="button" data-testid="version-current-row" onClick={onBackToCurrent}
                 aria-pressed={selectedVersionId === null}
-                className={cn("min-h-11 flex-1 rounded-xl p-2 text-left text-sm font-semibold hover:bg-surface-container-hover transition-colors md:min-h-0",
+                className={cn("min-h-11 min-w-0 flex-1 rounded-xl p-2 text-left text-sm font-semibold hover:bg-surface-container-hover active:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary md:min-h-0",
                   selectedVersionId === null && "bg-tonal-primary-soft text-tonal-on-primary-soft")}>當前版本</button>
               {onSaveVersion && (
                 <Button variant="ghost" size="icon" className="h-11 w-11 md:h-8 md:w-8" aria-label="儲存當前版本"
@@ -239,7 +238,7 @@ export function VersionHistorySidebar({
                 <div key={newest.id}>
                   <button type="button" aria-expanded={open} data-testid="version-auto-group"
                     onClick={() => setExpanded((previous) => ({ ...previous, [newest.id]: !open }))}
-                    className="flex min-h-11 w-full items-center gap-2 rounded-lg p-2.5 text-left text-sm hover:bg-muted transition-colors md:min-h-0">
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg p-2.5 text-left text-sm hover:bg-muted active:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary md:min-h-0">
                     <ChevronRight
                       aria-hidden="true"
                       className={cn(
@@ -252,20 +251,17 @@ export function VersionHistorySidebar({
                       {format(oldest.createdAt, "HH:mm")}–{format(newest.createdAt, "HH:mm")}
                     </span>
                   </button>
-                  <AnimatePresence initial={false}>
-                    {open && (
-                      <m.div
-                        key={`auto-group-${newest.id}`}
-                        initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
-                        transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
-                        className="ml-3 border-l pl-2"
-                      >
-                        {group.map(versionRow)}
-                      </m.div>
-                    )}
-                  </AnimatePresence>
+                  {open && (
+                    <m.div
+                      key={`auto-group-${newest.id}`}
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="ml-3 border-l pl-2"
+                    >
+                      {group.map(versionRow)}
+                    </m.div>
+                  )}
                 </div>
               );
             })}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   AlertCircle,
@@ -48,9 +48,9 @@ interface MobileFormatSheetProps {
 }
 
 const pillSurface =
-  "flex h-11 items-center justify-between rounded-full border border-stone-200/80 bg-card px-4 text-sm font-medium text-foreground shadow-2xs transition-colors active:scale-[0.99] dark:border-white/10 dark:bg-background";
+  "flex h-11 items-center justify-between rounded-full border border-stone-200/80 bg-card px-4 text-sm font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.99] enabled:active:opacity-80 motion-reduce:transition-none dark:border-white/10 dark:bg-background";
 const circleStepperBtn =
-  "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200/80 bg-card text-foreground transition-colors active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-background";
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-stone-200/80 bg-card text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.96] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:border-white/10 dark:bg-background";
 const activePillFill = "bg-orange-600 text-white dark:bg-amber-400 dark:text-[#0B1012]";
 
 export function MobileFormatSheet({
@@ -66,7 +66,7 @@ export function MobileFormatSheet({
   const sheetRef = useRef<HTMLElement>(null);
   useOverlayScrim(open, 0, sheetRef);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) setView(initialView);
   }, [open, initialView]);
 
@@ -168,7 +168,7 @@ export function MobileFormatSheet({
         maxHeight: keyboardOffset > 10 && viewportHeight > 0 ? `${Math.round(viewportHeight * 0.68)}px` : undefined,
         paddingBottom: keyboardOffset > 10 ? "8px" : "max(1rem, env(safe-area-inset-bottom))",
       }}
-      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[64dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[64dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] motion-safe:animate-in motion-safe:slide-in-from-bottom motion-safe:fade-in-0 motion-safe:duration-200 motion-safe:ease-camp-enter motion-reduce:animate-none dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
     >
       <div
         onTouchStart={handleDragStart}
@@ -183,7 +183,7 @@ export function MobileFormatSheet({
                 type="button"
                 aria-label="返回格式主頁"
                 onClick={() => setView("main")}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-stone-200/70 dark:hover:bg-white/10"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary active:opacity-80 text-foreground hover:bg-stone-200/70 dark:hover:bg-white/10"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
@@ -195,14 +195,17 @@ export function MobileFormatSheet({
             data-testid="mobile-format-sheet-close"
             aria-label="關閉格式面板"
             onClick={onClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-stone-200/70 hover:text-foreground dark:hover:bg-white/10"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary active:opacity-80 text-muted-foreground hover:bg-stone-200/70 hover:text-foreground dark:hover:bg-white/10"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 space-y-3.5 overflow-y-auto px-4 pb-2 pt-1">
+      <div
+  key={view}
+  className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 pb-2 pt-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-reduce:animate-none"
+>
         {disabled && (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
             請先點選要編輯的文字段落，即可即時套用格式。
@@ -379,7 +382,7 @@ export function MobileFormatSheet({
                 disabled={disabled}
                 aria-label="減少縮排"
                 onClick={() => runCmd(() => editor?.commands.changeIndent(-1))}
-                className="inline-flex h-11 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-stone-200/70 active:scale-95 disabled:opacity-35 dark:hover:bg-white/10"
+                className="inline-flex h-11 items-center justify-center rounded-xl text-foreground hover:bg-stone-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.96] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:hover:bg-white/10"
               >
                 <IndentDecrease className="h-5 w-5" />
               </button>
@@ -388,7 +391,7 @@ export function MobileFormatSheet({
                 disabled={disabled}
                 aria-label="增加縮排"
                 onClick={() => runCmd(() => editor?.commands.changeIndent(1))}
-                className="inline-flex h-11 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-stone-200/70 active:scale-95 disabled:opacity-35 dark:hover:bg-white/10"
+                className="inline-flex h-11 items-center justify-center rounded-xl text-foreground hover:bg-stone-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.96] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:hover:bg-white/10"
               >
                 <IndentIncrease className="h-5 w-5" />
               </button>
@@ -567,7 +570,7 @@ export function MobileFormatSheet({
                     onClick={() => runCmd(() => editor?.commands.setColor(color))}
                     style={{ backgroundColor: color }}
                     className={cn(
-                      "flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-xs transition-transform active:scale-95",
+                      "flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-85 motion-reduce:transition-none",
                       active ? "border-orange-500 ring-2 ring-orange-500/35" : "border-white/80 dark:border-white/20",
                     )}
                   >
@@ -580,7 +583,7 @@ export function MobileFormatSheet({
               type="button"
               disabled={disabled}
               onClick={() => runCmd(() => editor?.commands.unsetColor())}
-              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-card text-sm font-medium text-foreground active:scale-[0.99] dark:border-white/10 dark:bg-background"
+              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-card text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.99] active:opacity-80 motion-reduce:transition-none dark:border-white/10 dark:bg-background"
             >
               恢復預設字色
             </button>
@@ -605,7 +608,7 @@ export function MobileFormatSheet({
                     }
                     style={{ backgroundColor: color }}
                     className={cn(
-                      "flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-xs transition-transform active:scale-95",
+                      "flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-85 motion-reduce:transition-none",
                       active ? "border-orange-500 ring-2 ring-orange-500/35" : "border-black/10 dark:border-white/20",
                     )}
                   >
@@ -620,7 +623,7 @@ export function MobileFormatSheet({
               onClick={() =>
                 runCmd(() => editor?.chain().unsetHighlight().unsetBackgroundColor().run())
               }
-              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-card text-sm font-medium text-foreground active:scale-[0.99] dark:border-white/10 dark:bg-background"
+              className="flex h-11 w-full items-center justify-center rounded-full border border-stone-200/80 bg-card text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.99] active:opacity-80 motion-reduce:transition-none dark:border-white/10 dark:bg-background"
             >
               清除醒目提示底色
             </button>

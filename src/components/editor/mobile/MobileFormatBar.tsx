@@ -56,7 +56,7 @@ function FormatAIcon({ className }: { className?: string }) {
 }
 
 const btnBase =
-  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-700 transition-colors active:scale-95 disabled:opacity-35 dark:text-stone-200";
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.96] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:text-stone-200";
 const btnActive = "bg-orange-500/15 text-orange-700 dark:bg-amber-400/20 dark:text-amber-300";
 
 export function MobileFormatBar({
@@ -148,7 +148,7 @@ export function MobileFormatBar({
         paddingBottom: keyboardOffset > 10 ? "4px" : "max(0.35rem, env(safe-area-inset-bottom))",
       }}
       className={cn(
-        "fixed inset-x-0 z-40 w-full select-none border-t border-stone-200/80 bg-[#FAF8F5] pt-1 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] transition-[transform,opacity] duration-200 ease-out dark:border-white/10 dark:bg-[#0B1012] dark:shadow-[0_-6px_24px_rgba(0,0,0,0.45)] md:hidden",
+        "fixed inset-x-0 z-40 w-full select-none border-t border-stone-200/80 bg-[#FAF8F5] pt-1 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] transition-[transform,opacity] duration-200 ease-camp-enter motion-reduce:transition-none dark:border-white/10 dark:bg-[#0B1012] dark:shadow-[0_-6px_24px_rgba(0,0,0,0.45)] md:hidden",
         visible ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-full opacity-0 pointer-events-none",
       )}
     >
@@ -164,7 +164,10 @@ export function MobileFormatBar({
       <div className="flex min-h-[48px] w-full items-center pl-1.5 pr-2">
         <div className="relative min-w-0 flex-1">
           {showAlignPicker ? (
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pr-2">
+            <div
+  key="alignment"
+  className="flex items-center gap-1 overflow-x-auto overscroll-x-contain no-scrollbar pr-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-reduce:animate-none"
+>
               <button
                 type="button"
                 disabled={disabled}
@@ -203,7 +206,10 @@ export function MobileFormatBar({
               })}
             </div>
           ) : (
-            <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar pr-4">
+            <div
+  key="format"
+  className="flex items-center gap-0.5 overflow-x-auto overscroll-x-contain no-scrollbar pr-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-reduce:animate-none"
+>
               {isInTable && (
                 <>
                   <button
@@ -212,7 +218,7 @@ export function MobileFormatBar({
                     data-opens-sheet="true"
                     onClick={onOpenTable}
                     aria-label="表格操作"
-                    className="mr-1 inline-flex h-11 shrink-0 items-center gap-1 rounded-full bg-orange-500/15 px-3 text-xs font-semibold text-orange-700 transition-transform active:scale-95 dark:bg-amber-400/20 dark:text-amber-300"
+                    className="mr-1 inline-flex h-11 shrink-0 items-center gap-1 rounded-full bg-orange-500/15 px-3 text-xs font-semibold text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-80 motion-reduce:transition-none dark:bg-amber-400/20 dark:text-amber-300"
                   >
                     <Table2 className="h-3.5 w-3.5" />
                     <span>表格</span>
@@ -383,7 +389,7 @@ export function MobileFormatBar({
             aria-label="開啟格式面板"
             aria-pressed={isFormatOpen}
             className={cn(
-              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] active:scale-95",
+              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-85 motion-reduce:transition-none",
               isFormatOpen
                 ? "bg-orange-600 text-white shadow-sm dark:bg-amber-400 dark:text-[#0B1012]"
                 : "text-stone-800 hover:bg-stone-200/70 dark:text-stone-100 dark:hover:bg-white/10",

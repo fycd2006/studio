@@ -177,7 +177,7 @@ const FieldContainer = ({
   const info = getLockInfo(field);
   return (
     <div className="relative group" data-editor-field={field} data-testid={`editor-field-${field}`}>
-      <div inert={locked || undefined} className={cn("transition-opacity", locked && "opacity-50 pointer-events-none")}>
+      <div inert={locked || undefined} className={cn("transition-opacity duration-150 motion-reduce:transition-none", locked && "opacity-50 pointer-events-none")}>
         {children}
       </div>
       {locked && info && (() => {
@@ -190,7 +190,7 @@ const FieldContainer = ({
         return (
           <div 
             style={{ backgroundColor: badgeColor }}
-            className="absolute -top-3 right-2 z-10 text-white text-xs font-bold px-2 py-0.5 rounded-sm shadow-md flex items-center gap-1.5 animate-in fade-in-30 zoom-in-95 duration-200 pointer-events-auto"
+            className="absolute -top-3 right-2 z-10 text-white text-xs font-bold px-2 py-0.5 rounded-sm shadow-md flex items-center gap-1.5 motion-safe:animate-in motion-safe:fade-in-30 motion-safe:zoom-in-95 motion-safe:duration-200 motion-reduce:animate-none pointer-events-auto"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-white" />
             <span>{info.name} 編輯中</span>
@@ -201,7 +201,7 @@ const FieldContainer = ({
                   e.stopPropagation();
                   onTakeover(field, info.name || "營隊成員");
                 }}
-                className="ml-1 min-h-8 px-1.5 py-0.5 bg-black/30 hover:bg-black/50 active:scale-95 text-xs font-medium rounded transition-[background-color,transform] cursor-pointer underline hover:no-underline md:min-h-0"
+                className="ml-1 min-h-8 px-1.5 py-0.5 bg-black/30 hover:bg-black/50 motion-safe:active:scale-95 text-xs font-medium rounded transition-transform duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer underline hover:no-underline md:min-h-0"
                 title="若對方意外斷線或未釋放，可點擊強制接管編輯"
               >
                 強制接管
@@ -267,7 +267,7 @@ function toInputText(value?: string | null): string {
 
 const saveStatuses = {
   saved: { icon: Cloud, text: "已儲存至雲端", className: "text-stone-500 dark:text-stone-400", iconClass: "text-emerald-600 dark:text-emerald-400" },
-  saving: { icon: Loader2, text: "儲存中…", className: "text-stone-600 dark:text-stone-300", iconClass: "animate-spin" },
+  saving: { icon: Loader2, text: "儲存中…", className: "text-stone-600 dark:text-stone-300", iconClass: "motion-safe:animate-spin motion-reduce:animate-none" },
   slow: { icon: CloudOff, text: "連線不穩，還沒存好", className: "text-amber-700 dark:text-amber-400", iconClass: "" },
   offline: { icon: CloudOff, text: "離線中，連線後會自動儲存", className: "text-amber-700 dark:text-amber-400", iconClass: "" },
   error: { icon: CloudOff, text: "儲存失敗", className: "text-rose-700 dark:text-rose-400", iconClass: "" },
@@ -277,7 +277,13 @@ function SaveStatus({ status }: { status: keyof typeof saveStatuses }) {
   const prefersReducedMotion = useReducedMotion();
   const { icon: Icon, text, className, iconClass } = saveStatuses[status];
   return (
-    <span className={cn("inline-flex items-center text-xs", className)} title={text}>
+    <span
+  className={cn(
+    "inline-flex min-w-4 shrink-0 items-center whitespace-nowrap text-xs lg:min-w-[calc(6em+1.375rem)]",
+    className,
+  )}
+  title={text}
+>
       <AnimatePresence mode="wait" initial={false}>
         <m.span
           key={status}
@@ -301,12 +307,12 @@ function SaveStatus({ status }: { status: keyof typeof saveStatuses }) {
               <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
               <m.path
                 d="M8.5 13.2 10.7 15.4 14.8 11.2"
-                initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
-                animate={{ pathLength: 1 }}
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
                 transition={
                   prefersReducedMotion
                     ? { duration: 0 }
-                    : { duration: 0.26, ease: [0.22, 1, 0.36, 1], delay: 0.04 }
+                    : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }
                 }
               />
             </svg>
@@ -1328,7 +1334,10 @@ function PlanEditorInner({
 
   const scrollToSection = (sectionId: string) => {
     setActiveSectionId(sectionId);
-    document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(sectionId)?.scrollIntoView({
+      behavior: prefersReducedMotion ? "instant" : "smooth",
+      block: "start",
+    });
   };
 
   const handleDoneMobileEditing = useCallback(async () => {
@@ -1432,7 +1441,7 @@ function PlanEditorInner({
                 className="min-h-11 md:min-h-0"
                 disabled={isLoadingPreview || !previewPlan || isRestoring}
                 onClick={() => setRestoreConfirmVersionId(selectedVersion.id)}>
-                {isRestoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                {isRestoring ? <Loader2 className="h-4 w-4 motion-safe:animate-spin motion-reduce:animate-none" /> : <RotateCcw className="h-4 w-4" />}
                 還原此版本
               </Button>
             )}
@@ -1472,8 +1481,10 @@ function PlanEditorInner({
             <div className="hidden md:block">
             {/* Row 1: Document Info & Global Actions (Collapsible) */}
             <div
+              inert={isTopBarCollapsed || undefined}
+              aria-hidden={isTopBarCollapsed || undefined}
               className={cn(
-                "w-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-[max-height,opacity,padding] duration-200 ease-in-out overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1012]",
+                "w-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-opacity duration-150 ease-camp-enter motion-reduce:transition-none overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1012]",
                 isTopBarCollapsed
                   ? "max-h-0 opacity-0 py-0 border-b-0 pointer-events-none"
                   : "max-h-20 opacity-100 py-1.5 sm:py-2 border-b border-stone-200/60 dark:border-white/5"
@@ -1485,11 +1496,11 @@ function PlanEditorInner({
                   type="button"
                   data-testid="editor-back"
                   onClick={handleBack}
-                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer group shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-white/10 cursor-pointer group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-inset"
                   title="返回上一頁"
                   aria-label="返回上一頁"
                 >
-                  <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5 text-orange-500" />
+                  <ArrowLeft className="w-4 h-4 transition-transform duration-150 motion-safe:group-hover:-translate-x-0.5 motion-reduce:transition-none text-orange-500" />
                   <span className="hidden sm:inline">返回</span>
                 </button>
 
@@ -1710,7 +1721,8 @@ function PlanEditorInner({
                           ? "text-orange-600 dark:text-orange-400 bg-orange-500/10 hover:bg-orange-500/20"
                           : "text-stone-500 hover:text-foreground hover:bg-stone-200/70 dark:hover:bg-white/10"
                       )}
-                      aria-label={isTopBarCollapsed ? "展開頂部列" : "收闔頂部列"}
+                      aria-expanded={!isTopBarCollapsed}
+aria-label={isTopBarCollapsed ? "展開頂部列" : "收闔頂部列"}
                     >
                       {isTopBarCollapsed ? (
                         <ChevronDown className="w-4 h-4" />
@@ -1825,19 +1837,19 @@ function PlanEditorInner({
                       : undefined),
                   }}
                   className={cn(
-                    "transition-opacity duration-200 ease-out",
+                    "transition-opacity duration-200 ease-out motion-reduce:transition-none",
                     !isPrintMode && "[&_.prose]:text-[inherit] [&_.prose_p]:text-[inherit] [&_.prose_li]:text-[inherit] [&_.prose_h1]:text-[2em] [&_.prose_h2]:text-[1.5em] [&_.prose_h3]:text-[1.17em]"
                   )}
                 >
                   {isHistoryMode && !previewPlan ? (
                     <div role={previewError || !selectedVersion ? "alert" : "status"}
                       className="flex min-h-[260px] w-full items-center justify-center gap-2 p-4 text-muted-foreground">
-                      {!previewError && selectedVersion && <Loader2 className="h-5 w-5 animate-spin" />}
+                      {!previewError && selectedVersion && <Loader2 className="h-5 w-5 motion-safe:animate-spin motion-reduce:animate-none" />}
                       {previewError || !selectedVersion ? "無法開啟此版本，請選擇另一個版本。" : "正在載入版本…"}
                     </div>
                   ) : (
                     <div className={cn(
-                      "w-full overflow-visible transition-opacity",
+                      "w-full overflow-visible transition-opacity duration-150 motion-reduce:transition-none",
                       isPrintMode
                         ? "studio-sheet rounded-none sm:rounded-xl"
                         : "studio-sheet rounded-none border-x-0 border-t-0 my-0 sm:rounded-xl sm:border sm:hairline-divider sm:my-6"
@@ -2348,7 +2360,7 @@ function PlanEditorInner({
             title="進入編輯模式"
             aria-label="進入編輯模式"
             className={cn(
-              "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_10px_28px_rgba(194,65,12,0.28)] border-none transition-[transform,opacity,background-color] duration-300 ease-out active:scale-95 md:hidden",
+              "fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[35] h-14 w-14 rounded-full bg-tonal-primary text-tonal-on-primary shadow-[0_10px_28px_rgba(194,65,12,0.28)] border-none transition-[transform,opacity] duration-200 ease-camp-enter motion-safe:active:scale-95 motion-reduce:transition-none md:hidden",
               isFabShown ? "translate-y-0 opacity-100 pointer-events-auto" : "translate-y-8 opacity-0 pointer-events-none"
             )}
           >

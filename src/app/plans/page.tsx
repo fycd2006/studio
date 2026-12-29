@@ -227,6 +227,7 @@ export default function PlansOverview() {
   const tabRefs = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   const prefetchedPlansRef = useRef<Set<string>>(new Set());
   const deleteInputRef = useRef<HTMLInputElement>(null);
+const searchInputRef = useRef<HTMLInputElement>(null);
 
   const prefetchPlan = useCallback(
     (id: string) => {
@@ -350,9 +351,13 @@ export default function PlansOverview() {
   useEffect(() => {
     const el = tabRefs.current[filterGroup];
     if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+      el.scrollIntoView({
+        behavior: prefersReducedMotion ? "instant" : "smooth",
+        block: "nearest",
+        inline: "center",
+      });
     }
-  }, [filterGroup]);
+  }, [filterGroup, prefersReducedMotion]);
 
   const switchGroupByDirection = (direction: 1 | -1) => {
     if (groupOrder.length <= 1) return;
@@ -962,7 +967,7 @@ export default function PlansOverview() {
                 <Link
                   href="/admin?tab=props"
                   data-testid="plans-props-link"
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-tonal-primary-soft px-4 text-sm font-medium text-tonal-on-primary-soft transition-[background-color,opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-tonal-primary-soft px-4 text-sm font-medium text-tonal-on-primary-soft transition-[opacity,transform] duration-150 hover:opacity-90 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <Package2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{language === "en" ? "Props" : "道具總覽"}</span>
@@ -1235,18 +1240,22 @@ export default function PlansOverview() {
               aria-hidden="true"
             />
             <input
+              ref={searchInputRef}
               data-testid="plans-search-input"
               type="text"
               aria-label={language === "zh" ? "搜尋教案" : "Search plans"}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={language === "en" ? "Search title, type, venue, or owner" : "搜尋教案名稱、類別、場地或負責人"}
-              className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-base text-foreground placeholder:text-muted-foreground transition-shadow duration-150 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-tonal-primary md:pr-10 md:text-sm"
+              className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:pr-10 md:text-sm"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchQuery("");
+                  searchInputRef.current?.focus({ preventScroll: true });
+                }}
                 aria-label="清除搜尋"
                 className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:right-2 md:h-7 md:w-7"
               >
@@ -1500,7 +1509,7 @@ export default function PlansOverview() {
                         onClick={() => handleOpenPlan(plan.id)}
                         onPointerEnter={() => prefetchPlan(plan.id)}
                         onTouchStart={() => prefetchPlan(plan.id)}
-                        className="group flex h-full cursor-pointer flex-col justify-between gap-4 rounded-[24px] p-5 transition-[background-color,box-shadow,transform] duration-200 ease-camp-enter motion-reduce:transition-none motion-reduce:hover:translate-y-0 hover:-translate-y-0.5 hover:shadow-[0_4px_12px_rgba(37,30,25,0.06),0_16px_32px_-18px_rgba(37,30,25,0.18)] dark:hover:bg-surface-container-high dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_36px_-20px_rgba(0,0,0,0.88)]"
+                        className="group flex h-full cursor-pointer flex-col justify-between gap-4 rounded-[24px] p-5 transition-transform duration-200 ease-camp-enter motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0 motion-reduce:transition-none hover:shadow-[0_4px_12px_rgba(37,30,25,0.06),0_16px_32px_-18px_rgba(37,30,25,0.18)] dark:hover:bg-surface-container-high dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_36px_-20px_rgba(0,0,0,0.88)]"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex min-w-0 items-center gap-2 text-[13px] font-medium text-foreground">
@@ -1584,7 +1593,7 @@ export default function PlansOverview() {
                                 onClick={() => handleOpenPlan(plan.id)}
                                 onPointerEnter={() => prefetchPlan(plan.id)}
                                 onTouchStart={() => prefetchPlan(plan.id)}
-                                className="group cursor-pointer space-y-1.5 rounded-[18px] bg-white p-3.5 ring-1 ring-foreground/[0.05] shadow-[0_1px_2px_rgba(37,30,25,0.06)] transition-[background-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0 dark:bg-surface-container-high/80 dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:bg-surface-container-high"
+                                className="group cursor-pointer space-y-1.5 rounded-[18px] bg-white p-3.5 ring-1 ring-foreground/[0.05] shadow-[0_1px_2px_rgba(37,30,25,0.06)] transition-transform duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0 motion-reduce:transition-none dark:bg-surface-container-high/80 dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:bg-surface-container-high"
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <h4 className="flex min-w-0 items-baseline gap-2 text-sm font-medium leading-snug text-foreground group-hover:text-tonal-primary">
@@ -1596,7 +1605,7 @@ export default function PlansOverview() {
                                     {renderPlanLink(plan, "line-clamp-2")}
                                   </h4>
                                   <div
-                                    className="opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+                                    className="opacity-100 transition-opacity duration-150 motion-reduce:transition-none md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     {renderPlanActions(plan)}

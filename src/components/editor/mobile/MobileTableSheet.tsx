@@ -26,7 +26,7 @@ interface MobileTableSheetProps {
 }
 
 const tileBtn =
-  "flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-stone-200/80 bg-card px-3 text-xs font-medium text-foreground transition-colors active:scale-95 disabled:opacity-35 dark:border-white/10 dark:bg-background";
+  "flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-stone-200/80 bg-card px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:border-white/10 dark:bg-background";
 
 export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -68,7 +68,7 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
         maxHeight: keyboardOffset > 10 && viewportHeight > 0 ? `${Math.round(viewportHeight * 0.68)}px` : undefined,
         paddingBottom: keyboardOffset > 10 ? "8px" : "max(1rem, env(safe-area-inset-bottom))",
       }}
-      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[62dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] animate-in slide-in-from-bottom duration-200 dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[62dvh] flex-col rounded-t-[28px] border-t border-stone-200/90 bg-surface-container text-foreground shadow-[0_-12px_40px_rgba(0,0,0,0.18)] motion-safe:animate-in motion-safe:slide-in-from-bottom motion-safe:fade-in-0 motion-safe:duration-200 motion-safe:ease-camp-enter motion-reduce:animate-none dark:border-white/15 dark:shadow-[0_-14px_44px_rgba(0,0,0,0.6)] md:hidden"
     >
       <div className="shrink-0 px-4 pb-2 pt-2.5">
         <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-400/50 dark:bg-white/25" />
@@ -78,16 +78,16 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
             type="button"
             aria-label="關閉表格操作"
             onClick={onClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-stone-200/70 hover:text-foreground dark:hover:bg-white/10"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary active:opacity-80 text-muted-foreground hover:bg-stone-200/70 hover:text-foreground dark:hover:bg-white/10"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 pb-2 pt-1">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-2 pt-1">
         <div className="space-y-1.5">
-          <p className="px-1 text-[11px] font-medium text-muted-foreground">列操作</p>
+          <p className="px-1 text-xs font-medium text-muted-foreground">列操作</p>
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -120,7 +120,7 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
         </div>
 
         <div className="space-y-1.5">
-          <p className="px-1 text-[11px] font-medium text-muted-foreground">欄操作</p>
+          <p className="px-1 text-xs font-medium text-muted-foreground">欄操作</p>
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -153,7 +153,7 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
         </div>
 
         <div className="space-y-1.5">
-          <p className="px-1 text-[11px] font-medium text-muted-foreground">儲存格與標題列</p>
+          <p className="px-1 text-xs font-medium text-muted-foreground">儲存格與標題列</p>
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -197,7 +197,7 @@ export function MobileTableSheet({ editor, open, onClose }: MobileTableSheetProp
               runCmd(() => ownStep().deleteTable().run(), true);
             }}
             className={cn(
-              "flex h-11 w-full items-center justify-center gap-2 rounded-full border text-sm font-semibold transition-colors active:scale-[0.99] disabled:opacity-35",
+              "flex h-11 w-full items-center justify-center gap-2 rounded-full border text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.99] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35",
               confirmDelete
                 ? "border-rose-600 bg-rose-600 text-white"
                 : "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300",

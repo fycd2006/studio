@@ -55,13 +55,16 @@ export function Floating({
       setPosition((prev) => (prev?.top === top && prev.left === left ? prev : { top, left }));
     };
     place();
+    const viewport = window.visualViewport;
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
-    window.visualViewport?.addEventListener("resize", place);
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
     return () => {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
-      window.visualViewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
     };
   });
 
@@ -73,7 +76,13 @@ export function Floating({
       // 還沒定位時用透明而不是 visibility: hidden，否則裡面的 autoFocus 會失效
       style={position ?? { top: 0, left: 0, opacity: 0, pointerEvents: "none" }}
       // 工具列要在對話框下面，選單要在最上面
-      className={cn("fixed", toolbar ? "z-40" : "z-[110]", panelClass, className)}
+      className={cn(
+  "fixed",
+  toolbar ? "z-40" : "z-[110]",
+  panelClass,
+  position && "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-safe:ease-camp-enter motion-reduce:animate-none",
+  className,
+)}
       {...props}
     >
       {children}
