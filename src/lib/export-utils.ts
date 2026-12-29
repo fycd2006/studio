@@ -1130,6 +1130,38 @@ export async function exportPlansAsZip(
     typeof document === "undefined"
       ? plans
       : await mapWithConcurrency(plans, async (plan) => {
+          let validCanvasData: string | null = null;
+          if (plan.canvasData != null) {
+            if (typeof plan.canvasData !== "string") {
+              throw new Error(`Invalid canvas data for plan ${plan.id}`);
+            }
+            const data = plan.canvasData.trim();
+            if (data && data !== "null") {
+              try {
+                const parsed = JSON.parse(data);
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                  throw new Error("Invalid canvas JSON");
+                }
+                if (
+                  "objects" in parsed &&
+                  (!Array.isArray(parsed.objects) ||
+                    parsed.objects.some(
+                      (obj: unknown) =>
+                        !obj ||
+                        typeof obj !== "object" ||
+                        !("type" in obj) ||
+                        typeof (obj as { type?: unknown }).type !== "string" ||
+                        !(obj as { type: string }).type.trim(),
+                    ))
+                ) {
+                  throw new Error("Invalid canvas objects");
+                }
+              } catch (cause) {
+                throw new Error(`Canvas export failed for plan ${plan.id}`, { cause });
+              }
+              validCanvasData = data;
+            }
+          }
           if (plan.canvasImage) {
             const match = /^data:image\/(png|jpeg|jpg);base64,(.+)$/i.exec(plan.canvasImage);
             let valid = false;
@@ -1146,34 +1178,11 @@ export async function exportPlansAsZip(
             }
             return plan;
           }
-          if (plan.canvasData == null) {
+          if (!validCanvasData) {
             return plan;
           }
-          if (typeof plan.canvasData !== "string") {
-            throw new Error(`Invalid canvas data for plan ${plan.id}`);
-          }
-          const data = plan.canvasData.trim();
-          if (!data || data === "null") return plan;
           try {
-            const parsed = JSON.parse(data);
-            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-              throw new Error("Invalid canvas JSON");
-            }
-            if (
-              "objects" in parsed &&
-              (!Array.isArray(parsed.objects) ||
-                parsed.objects.some(
-                  (obj: unknown) =>
-                    !obj ||
-                    typeof obj !== "object" ||
-                    !("type" in obj) ||
-                    typeof (obj as { type?: unknown }).type !== "string" ||
-                    !(obj as { type: string }).type.trim(),
-                ))
-            ) {
-              throw new Error("Invalid canvas objects");
-            }
-            const rendered = await renderCanvasJsonToPng(data, plan.canvasHeight || 500);
+            const rendered = await renderCanvasJsonToPng(validCanvasData, plan.canvasHeight || 500);
             if (!rendered) throw new Error("Empty canvas image");
             return { ...plan, canvasImage: rendered };
           } catch (cause) {

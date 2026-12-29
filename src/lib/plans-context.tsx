@@ -131,8 +131,11 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
   const itemWrites = useRef(new Map<string, Promise<void>>());
   const activeCampPlanWrites = useRef(new Map<string, number>());
+  const campWriteVersions = useRef(new Map<string, number>());
   const trackCampWrite = useCallback(<T,>(campId: string | null | undefined, task: Promise<T>): Promise<T> => {
     if (!campId) return task;
+    const versions = campWriteVersions.current;
+    versions.set(campId, (versions.get(campId) ?? 0) + 1);
     const map = activeCampPlanWrites.current;
     map.set(campId, (map.get(campId) ?? 0) + 1);
     return task.finally(() => {
@@ -367,8 +370,10 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     if (!db || !user || !camp || id !== activeCampId || !navigator.onLine ||
         !plansQuery || !tablesQuery || !plansReady || !tablesReady) return false;
 
+    const startWriteVersion = campWriteVersions.current.get(id) ?? 0;
     const hasPendingEdits = () => {
       if (propScopeRef.current !== propScope) return true;
+      if ((campWriteVersions.current.get(id) ?? 0) !== startWriteVersion) return true;
       if (itemWrites.current.has(id)) return true;
       if ((activeCampPlanWrites.current.get(id) ?? 0) > 0) return true;
       const batchesByPlan = optimisticPropBatchesRef.current;
@@ -639,9 +644,10 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         if (next !== items) tx.update(ref, { campItems: next });
       }))
       .catch(() => { toast({ title: '操作失敗', variant: 'destructive' }); });
-    queue.set(campId, result);
-    void result.then(() => { if (queue.get(campId) === result) queue.delete(campId); });
-  }, [db, activeCampId, user]);
+    const tracked = trackCampWrite(campId, result);
+    queue.set(campId, tracked);
+    void tracked.then(() => { if (queue.get(campId) === tracked) queue.delete(campId); });
+  }, [db, activeCampId, user, trackCampWrite]);
 
   const campsPending = campsData === null && !campsError;
   const plansPending =
