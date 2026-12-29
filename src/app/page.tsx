@@ -516,7 +516,7 @@ export default function Home() {
                 }
                 className={cn(
                   "relative min-w-[74px] overflow-hidden rounded-[26px] text-left",
-                  "transition-[flex-grow,background-color,box-shadow,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                  "transition-[flex-grow,background-color,box-shadow,color] duration-300 ease-camp-enter motion-reduce:transition-none",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                   isExpanded ? "flex-[4.3] cursor-default" : "flex-1 cursor-pointer hover:flex-[1.35]",
                   st === "current"
@@ -529,7 +529,7 @@ export default function Home() {
                 {/* Expanded content */}
                 <div
                   className={cn(
-                    "absolute inset-0 flex flex-col justify-between p-7 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                    "absolute inset-0 flex flex-col justify-between p-7 transition-[opacity,transform] duration-200 ease-camp-enter motion-reduce:transition-none",
                     isExpanded
                       ? "pointer-events-auto translate-y-0 opacity-100 delay-75"
                       : "pointer-events-none translate-y-3 opacity-0",
@@ -589,7 +589,7 @@ export default function Home() {
                 {/* Collapsed content */}
                 <div
                   className={cn(
-                    "absolute inset-0 flex flex-col items-center justify-between px-2 py-6 text-center transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                    "absolute inset-0 flex flex-col items-center justify-between px-2 py-6 text-center transition-[opacity,transform] duration-200 ease-camp-enter motion-reduce:transition-none",
                     isExpanded
                       ? "pointer-events-none scale-95 opacity-0"
                       : "pointer-events-auto scale-100 opacity-100 delay-75",

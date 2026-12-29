@@ -2,8 +2,6 @@
 
 import * as React from "react"
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox"
-import { Check } from "lucide-react"
-
 import { cn } from "@/lib/utils"
 
 const Checkbox = React.forwardRef<
@@ -13,7 +11,7 @@ const Checkbox = React.forwardRef<
     <CheckboxPrimitive.Root
         ref={ref}
         className={cn(
-            "peer relative h-5 w-5 md:h-4 md:w-4 shrink-0 rounded-[4px] border-2 border-stone-500 dark:border-stone-400 after:absolute after:-inset-3 after:content-[''] md:after:hidden ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=checked]:border-primary dark:data-[state=checked]:border-primary",
+            "peer group relative h-5 w-5 md:h-4 md:w-4 shrink-0 cursor-pointer rounded-[4px] border-2 border-input after:absolute after:-inset-[14px] after:content-[''] md:after:hidden ring-offset-background transition-transform duration-150 ease-camp-enter enabled:hover:border-tonal-primary motion-safe:enabled:active:scale-[0.94] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:disabled:opacity-60 aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-tonal-alert data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=checked]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground data-[state=indeterminate]:border-primary",
             className
         )}
         {...props}
@@ -21,7 +19,25 @@ const Checkbox = React.forwardRef<
         <CheckboxPrimitive.Indicator
             className={cn("flex items-center justify-center text-current")}
         >
-            <Check className="h-4 w-4" />
+            <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+            >
+                <path
+                    className="group-data-[state=indeterminate]:hidden"
+                    d="M20 6 9 17l-5-5"
+                />
+                <path
+                    className="hidden group-data-[state=indeterminate]:block"
+                    d="M5 12h14"
+                />
+            </svg>
         </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
 ))

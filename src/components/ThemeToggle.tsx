@@ -32,7 +32,7 @@ export function ThemeToggle({ className }: { className?: string }) {
  "relative h-9 w-9 rounded-full active:rounded-[11px] flex items-center justify-center cursor-pointer",
  "bg-secondary hover:bg-tonal-primary/10 dark:bg-secondary dark:hover:bg-tonal-primary/15",
  "border-none",
- "transition-[background-color,border-radius] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none group overflow-hidden",
+ "transition-[background-color,border-radius] duration-200 ease-camp-spring motion-reduce:transition-none group overflow-hidden",
  className
  )}
  whileHover={{ scale: 1.08 }}

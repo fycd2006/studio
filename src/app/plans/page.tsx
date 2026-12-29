@@ -1500,7 +1500,7 @@ export default function PlansOverview() {
                         onClick={() => handleOpenPlan(plan.id)}
                         onPointerEnter={() => prefetchPlan(plan.id)}
                         onTouchStart={() => prefetchPlan(plan.id)}
-                        className="group flex h-full cursor-pointer flex-col justify-between gap-4 rounded-[24px] p-5 transition-[background-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 hover:-translate-y-0.5 hover:shadow-[0_4px_12px_rgba(37,30,25,0.06),0_16px_32px_-18px_rgba(37,30,25,0.18)] dark:hover:bg-surface-container-high dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_36px_-20px_rgba(0,0,0,0.88)]"
+                        className="group flex h-full cursor-pointer flex-col justify-between gap-4 rounded-[24px] p-5 transition-[background-color,box-shadow,transform] duration-200 ease-camp-enter motion-reduce:transition-none motion-reduce:hover:translate-y-0 hover:-translate-y-0.5 hover:shadow-[0_4px_12px_rgba(37,30,25,0.06),0_16px_32px_-18px_rgba(37,30,25,0.18)] dark:hover:bg-surface-container-high dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_36px_-20px_rgba(0,0,0,0.88)]"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex min-w-0 items-center gap-2 text-[13px] font-medium text-foreground">

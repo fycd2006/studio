@@ -164,7 +164,7 @@ function CheckCell({ mark: { icon: Icon, tone, label }, name, value, disabled, f
     >
       <Icon
         aria-hidden
-        className="size-[1.125rem] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-enabled:group-active:scale-75 group-data-[state=checked]:scale-110 motion-reduce:transition-none"
+        className="size-[1.125rem] transition-transform duration-200 ease-camp-spring group-enabled:group-active:scale-75 group-data-[state=checked]:scale-110 motion-reduce:transition-none"
         strokeWidth={2.1}
       />
     </CheckboxPrimitive.Root>

@@ -44,7 +44,7 @@ export function RollingNumber({ value, className, testId }: { value: number; cla
             <span key={place} className="relative inline-block [clip-path:inset(0)]">
               <span className="invisible">0</span>
               <span
-                className="absolute inset-x-0 top-0 flex flex-col text-center transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                className="absolute inset-x-0 top-0 flex flex-col text-center transition-transform duration-700 ease-camp-enter motion-reduce:transition-none"
                 style={{ transform: `translateY(-${(ready ? digit : 0) * 10}%)`, transitionDelay: `${(place - 1) * 70}ms` }}
               >
                 {DIGITS.map((n) => <span key={n} className="block h-[1em]">{n}</span>)}
