@@ -65,6 +65,12 @@ const normalizeSlug = (raw: string) =>
 const DEFAULT_GROUP_TYPES = ['活動組', '教學組'];
 const DEFAULT_ACTIVITY_TYPES = ['劇本', '大地遊戲', '科學闖關', '科學實驗', '手作課程', '相見歡', '起床遊戲'];
 
+type OptimisticPropBatch = {
+  id: number;
+  ops: readonly PropPatchOp[];
+  committedUpdatedAt?: number;
+};
+
 export function PlansProvider({ children }: { children: ReactNode }) {
   const { user: identity, isUserLoading } = useUser();
   const db = useFirestore();
@@ -105,10 +111,48 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const { data: rawPlansData, isLoading: plansLoading, error: plansError } =
     useCollection<LessonPlan>(plansQuery, true);
   const plansReady = !!plansQuery && rawPlansData !== null && !plansLoading && !plansError;
+  const propOpSeqRef = useRef(0);
+  const [optimisticPropBatches, setOptimisticPropBatches] = useState<Record<string, OptimisticPropBatch[]>>({});
+
+  useEffect(() => {
+    if (!rawPlansData) return;
+    const updatedById = new Map(rawPlansData.map((p) => [p.id, p.updatedAt ?? 0]));
+    setOptimisticPropBatches((prev) => {
+      let changed = false;
+      const next: Record<string, OptimisticPropBatch[]> = {};
+      for (const [planId, batches] of Object.entries(prev)) {
+        const serverUpdatedAt = updatedById.get(planId);
+        const kept = batches.filter((batch) => {
+          if (batch.committedUpdatedAt === undefined) return true;
+          if (serverUpdatedAt === undefined) return false;
+          return serverUpdatedAt < batch.committedUpdatedAt;
+        });
+        if (kept.length !== batches.length) changed = true;
+        if (kept.length > 0) next[planId] = kept;
+      }
+      return changed ? next : prev;
+    });
+  }, [rawPlansData]);
+
   const allPlans = useMemo(() => {
     if (!rawPlansData) return [];
-    return [...rawPlansData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  }, [rawPlansData]);
+    const sorted = [...rawPlansData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    return sorted.map((plan) => {
+      const batches = optimisticPropBatches[plan.id];
+      if (!batches?.length) return plan;
+      const planUpdatedAt = plan.updatedAt ?? 0;
+      const activeOps: PropPatchOp[] = [];
+      for (const batch of batches) {
+        if (batch.committedUpdatedAt === undefined || planUpdatedAt < batch.committedUpdatedAt) {
+          activeOps.push(...batch.ops);
+        }
+      }
+      if (!activeOps.length) return plan;
+      const baseProps = plan.props ?? [];
+      const nextProps = applyPropOps(baseProps, activeOps);
+      return nextProps === baseProps ? plan : { ...plan, props: nextProps };
+    });
+  }, [rawPlansData, optimisticPropBatches]);
 
   const tablesQuery = useMemoFirebase(() => {
     if (!db || !user || !activeCampId || !needsTables) return null;
@@ -339,7 +383,29 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       return Promise.resolve(true);
     }
 
-    const write = () => transactional
+    const batchId = propOps?.length ? ++propOpSeqRef.current : null;
+    if (batchId !== null && propOps) {
+      setOptimisticPropBatches((prev) => ({
+        ...prev,
+        [id]: [...(prev[id] ?? []), { id: batchId, ops: propOps }],
+      }));
+    }
+
+    const removeBatch = () => {
+      if (batchId === null) return;
+      setOptimisticPropBatches((prev) => {
+        const current = prev[id];
+        if (!current) return prev;
+        const kept = current.filter((b) => b.id !== batchId);
+        if (kept.length === current.length) return prev;
+        const next = { ...prev };
+        if (kept.length > 0) next[id] = kept;
+        else delete next[id];
+        return next;
+      });
+    };
+
+    const write = (): Promise<number> => transactional
       ? runTransaction(db, async transaction => {
         const snapshot = await transaction.get(ref);
         if (!snapshot.exists()) throw new Error('教案已移除');
@@ -367,17 +433,37 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         }
 
         if (Object.keys(patch).length > 0) {
+          const txUpdatedAt = Math.max(Date.now(), (current.updatedAt ?? 0) + 1);
           transaction.update(ref, {
             ...patch,
-            updatedAt: Date.now(),
+            updatedAt: txUpdatedAt,
           });
+          return txUpdatedAt;
         }
+        return 0;
       })
-      : updateDoc(ref, changes);
+      : updateDoc(ref, changes).then(() => 0);
 
     // 同一分頁的後續寫入不能超過尚未完成的教案交易。
     const pending = writes.get(id);
-    const result = (pending ? pending.then(write) : write()).then(() => true, (error) => {
+    const result = (pending ? pending.then(write) : write()).then((committedAt) => {
+      if (batchId !== null) {
+        if (committedAt === 0) {
+          removeBatch();
+        } else {
+          setOptimisticPropBatches((prev) => {
+            const current = prev[id];
+            if (!current) return prev;
+            const nextList = current.map((b) =>
+              b.id === batchId ? { ...b, committedUpdatedAt: committedAt } : b
+            );
+            return { ...prev, [id]: nextList };
+          });
+        }
+      }
+      return true;
+    }, (error) => {
+      removeBatch();
       console.error('Update plan failed', error);
       const code = (error as { code?: string } | undefined)?.code;
       const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
