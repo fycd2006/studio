@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import JSZip from "jszip";
 import { assertBackupDocxCount, buildProjectBackupZipBlob } from "@/lib/export-excel";
+import { exportToDocxBlob } from "@/lib/export-utils";
 import type { LessonPlan } from "@/types/plan";
+
+const VALID_PNG_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 function plan(id: string, activityName = "闖關"): LessonPlan {
   return {
@@ -58,4 +62,78 @@ test("檔名被覆蓋時，其他目錄的 DOCX 不能補足缺件", () => {
   zip.file("教案_Word/a.docx", "b");
   zip.file("other/b.docx", "b");
   assert.throws(() => assertBackupDocxCount(zip, 2), /expected 2, found 1/);
+});
+
+test("嚴格備份模式：畫布 JSON 轉 PNG 失敗時拒收並中止備份", async () => {
+  const withCanvas = { ...plan("canvas-fail"), canvasData: '{"objects":[1]}' };
+  await assert.rejects(
+    buildProjectBackupZipBlob("camp", "營隊", [], [withCanvas], [], (p) =>
+      exportToDocxBlob(p, undefined, {
+        strict: true,
+        renderCanvas: async () => {
+          throw new Error("canvas boom");
+        },
+      }),
+    ),
+    /DOCX export failed for plan canvas-fail/,
+  );
+});
+
+test("嚴格備份模式：畫布 JSON 轉出空字串時拒收", async () => {
+  const withCanvas = { ...plan("canvas-empty"), canvasData: '{"objects":[1]}' };
+  await assert.rejects(
+    exportToDocxBlob(withCanvas, undefined, {
+      strict: true,
+      renderCanvas: async () => "",
+    }),
+    /empty image/i,
+  );
+});
+
+test("嚴格備份模式：主要 DOCX 打包失敗時不降級純文字並中止備份", async () => {
+  let packCalls = 0;
+  await assert.rejects(
+    buildProjectBackupZipBlob("camp", "營隊", [], [plan("pack-fail")], [], (p) =>
+      exportToDocxBlob(p, undefined, {
+        strict: true,
+        packDoc: async () => {
+          packCalls += 1;
+          throw new Error("primary pack boom");
+        },
+      }),
+    ),
+    /DOCX export failed for plan pack-fail/,
+  );
+  assert.equal(packCalls, 1);
+});
+
+test("一般模式（非嚴格）：畫布失敗或主打包失敗仍可降級產出非空 Blob", async () => {
+  const withCanvas = { ...plan("canvas-fallback"), canvasData: '{"objects":[1]}' };
+  const fromCanvasFail = await exportToDocxBlob(withCanvas, undefined, {
+    renderCanvas: async () => {
+      throw new Error("canvas boom");
+    },
+  });
+  assert.ok(fromCanvasFail.size > 0);
+
+  const fromPackFail = await exportToDocxBlob(plan("pack-fallback"), undefined, {
+    packDoc: async () => {
+      throw new Error("primary pack boom");
+    },
+  });
+  assert.ok(fromPackFail.size > 0);
+});
+
+test("嚴格備份模式：正常教案與有效畫布可成功打包非空 DOCX", async () => {
+  const withCanvas = { ...plan("ok-canvas"), canvasData: '{"objects":[1]}' };
+  const blob = await buildProjectBackupZipBlob("camp", "營隊", [], [withCanvas], [], (p) =>
+    exportToDocxBlob(p, undefined, {
+      strict: true,
+      renderCanvas: async () => VALID_PNG_DATA_URL,
+    }),
+  );
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
+  assert.equal(zip.file(/^教案_Word\/[^/]+\.docx$/i).length, 1);
+  const entry = zip.file(/^教案_Word\/[^/]+\.docx$/i)[0];
+  assert.ok((await entry.async("uint8array")).length > 0);
 });

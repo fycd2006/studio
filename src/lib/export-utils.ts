@@ -3,7 +3,7 @@ import { fitDocxImageDimensions, formatPropRemarks } from "@/lib/docx-format";
 import { renderCanvasJsonToPng } from "@/lib/canvas-image";
 import { parseEditorHtml } from "@/lib/editor-html";
 import { prepareClipboardImage } from "@/lib/editor-image";
-import { LessonPlan } from "@/types/plan";
+import type { LessonPlan } from "@/types/plan";
 import { stripHtml } from "@/lib/utils";
 import {
   buildPlanBaseFileName,
@@ -710,16 +710,32 @@ export async function exportToDocx(
   await triggerBlobDownload(blob, `${fileName}.docx`, DOCX_MIME, ".docx", options);
 }
 
+export interface DocxExportOptions {
+  strict?: boolean;
+  renderCanvas?: (canvasJson: string, height: number) => Promise<string>;
+  packDoc?: (doc: InstanceType<DocxModule["Document"]>) => Promise<Blob>;
+}
+
 /**
  * 產生與 exportToDocx 完全相同的渲染 Word Blob，但不觸發下載。
  * 供打包 ZIP 備份使用。
  */
-export async function exportToDocxBlob(plan: LessonPlan, canvasImageData?: string): Promise<Blob> {
-  return buildRichDocxBlob(plan, canvasImageData);
+export async function exportToDocxBlob(
+  plan: LessonPlan,
+  canvasImageData?: string,
+  options?: DocxExportOptions
+): Promise<Blob> {
+  return buildRichDocxBlob(await embedExportImages(plan), canvasImageData, options);
 }
 
 /** Internal: build the rich docx blob (shared by exportToDocx and exportToDocxBlob) */
-async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Promise<Blob> {
+async function buildRichDocxBlob(
+  plan: LessonPlan,
+  canvasImageData?: string,
+  options?: DocxExportOptions
+): Promise<Blob> {
+  const strict = options?.strict ?? false;
+  const renderCanvas = options?.renderCanvas ?? renderCanvasJsonToPng;
   const [docx, { createRichDocxRenderer }] = await Promise.all([import("docx"), import("@/lib/rich-docx")]);
   const rich = createRichDocxRenderer(docx);
   const {
@@ -736,6 +752,7 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
     WidthType,
     VerticalAlign,
   } = docx;
+  const packDoc = options?.packDoc ?? ((doc: InstanceType<DocxModule["Document"]>) => Packer.toBlob(doc));
 
   let resolvedCanvas = canvasImageData || plan.canvasImage || undefined;
   if (
@@ -745,9 +762,15 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
     plan.canvasData.trim().startsWith("{")
   ) {
     try {
-      resolvedCanvas = await renderCanvasJsonToPng(plan.canvasData, plan.canvasHeight || 500);
+      resolvedCanvas = await renderCanvas(plan.canvasData, plan.canvasHeight || 500);
     } catch (e) {
+      if (strict) {
+        throw new Error("Failed to render canvas JSON to PNG for backup", { cause: e });
+      }
       console.warn("Failed to render canvas JSON to PNG for export", e);
+    }
+    if (strict && !resolvedCanvas) {
+      throw new Error("Canvas render returned empty image for backup");
     }
   }
 
@@ -1006,8 +1029,11 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
   });
 
   try {
-    return await Packer.toBlob(doc);
+    return await packDoc(doc);
   } catch (error) {
+    if (strict) {
+      throw new Error("Primary DOCX export failed in strict mode", { cause: error });
+    }
     console.error("Primary DOCX export failed, using fallback", error);
     const fallbackDoc = new Document({
       sections: [

@@ -20,7 +20,12 @@ export async function exportProjectBackupZip(
 ) {
   const { exportToDocxBlob } = await import("@/lib/export-utils");
   const zipBlob = await buildProjectBackupZipBlob(
-    campId, campName, camps, plans, tables, exportToDocxBlob,
+    campId,
+    campName,
+    camps,
+    plans,
+    tables,
+    (plan) => exportToDocxBlob(plan, undefined, { strict: true }),
   );
   triggerDownload(zipBlob, `${sanitize(campName)}_專案備份_${dateTag()}.zip`);
 }
