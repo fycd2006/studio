@@ -191,7 +191,15 @@ test("嚴格備份模式：無效畫布圖片與非 JSON canvasData 一律拒收
   );
   await assert.rejects(
     exportToDocxBlob({ ...plan("broken-canvas-data"), canvasData: "broken" }, undefined, { strict: true }),
-    /Canvas data was not rendered for backup/,
+    /Invalid canvasData JSON for backup/,
+  );
+  await assert.rejects(
+    exportToDocxBlob(
+      { ...plan("broken-with-valid-img"), canvasData: "broken", canvasImage: VALID_PNG_DATA_URL },
+      undefined,
+      { strict: true },
+    ),
+    /Invalid canvasData JSON for backup/,
   );
 });
 

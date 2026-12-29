@@ -754,6 +754,17 @@ async function buildRichDocxBlob(
   } = docx;
   const packDoc = options?.packDoc ?? ((doc: InstanceType<DocxModule["Document"]>) => Packer.toBlob(doc));
 
+  if (strict && typeof plan.canvasData === "string" && plan.canvasData.trim()) {
+    try {
+      const parsed = JSON.parse(plan.canvasData);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("canvasData must be a JSON object");
+      }
+    } catch (e) {
+      throw new Error("Invalid canvasData JSON for backup", { cause: e });
+    }
+  }
+
   let resolvedCanvas = canvasImageData || plan.canvasImage || undefined;
   if (
     !resolvedCanvas &&
