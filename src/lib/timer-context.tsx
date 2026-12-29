@@ -99,6 +99,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const pendingFinish = useRef(new Set<number>());
   const workerRef = useRef<Worker | null>(null);
   const tickHandlerRef = useRef<(() => void) | null>(null);
+  const [workerFailed, setWorkerFailed] = useState(false);
 
   /**
    * 時間到的自動停止。原本在 worker 分支與 interval 分支各有一份幾乎逐字相同的
@@ -145,24 +146,35 @@ export function TimerProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    worker.onerror = () => {
+      if (workerRef.current !== worker) return;
+
+      workerRef.current = null;
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+      setWorkerFailed(true);
+    };
+
     return () => {
       tickHandlerRef.current = null;
       worker.onmessage = null;
+      worker.onerror = null;
+
+      if (workerRef.current !== worker) return;
 
       try {
         worker.postMessage({ type: 'stop' });
       } finally {
         worker.terminate();
-        if (workerRef.current === worker) {
-          workerRef.current = null;
-        }
+        workerRef.current = null;
       }
     };
   }, []);
 
   // 同步目前這一輪的截止時間，並在設定消失或停止時解除所有計時來源。
   useEffect(() => {
-    const worker = workerRef.current;
+    const worker = workerFailed ? null : workerRef.current;
     const target = settings?.targetEndTime;
 
     if (!settings?.isRunning || !target || target <= 0) {
@@ -216,7 +228,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
       if (interval !== null) clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [settings?.isRunning, settings?.targetEndTime, finishRound]);
+  }, [settings?.isRunning, settings?.targetEndTime, finishRound, workerFailed]);
 
   const target = settings?.targetEndTime;
   const localTimeLeft = target && settings?.isRunning
