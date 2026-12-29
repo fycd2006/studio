@@ -1,5 +1,5 @@
 import { mapWithConcurrency, requestPlanArchive } from "@/lib/export-batch";
-import { fitDocxImageDimensions, formatPropRemarks } from "@/lib/docx-format";
+import { fitDocxImageDimensions, formatPropRemarks, parseImageDimensions } from "@/lib/docx-format";
 import { renderCanvasJsonToPng } from "@/lib/canvas-image";
 import { parseEditorHtml } from "@/lib/editor-html";
 import { prepareClipboardImage } from "@/lib/editor-image";
@@ -737,7 +737,7 @@ async function buildRichDocxBlob(
   const strict = options?.strict ?? false;
   const renderCanvas = options?.renderCanvas ?? renderCanvasJsonToPng;
   const [docx, { createRichDocxRenderer }] = await Promise.all([import("docx"), import("@/lib/rich-docx")]);
-  const rich = createRichDocxRenderer(docx);
+  const rich = createRichDocxRenderer(docx, { strict });
   const {
     Document,
     Packer,
@@ -772,6 +772,9 @@ async function buildRichDocxBlob(
     if (strict && !resolvedCanvas) {
       throw new Error("Canvas render returned empty image for backup");
     }
+  }
+  if (strict && plan.canvasData?.trim() && !resolvedCanvas) {
+    throw new Error("Canvas data was not rendered for backup");
   }
 
   const scheduledTitle = stripHtml(stripInvalidXmlChars(plan.scheduledName)).trim() || "教案";
@@ -839,6 +842,9 @@ async function buildRichDocxBlob(
       const isPng = !dataUrlMatch || dataUrlMatch[1].toLowerCase() === "png";
       const base64Data = dataUrlMatch ? dataUrlMatch[2] : (resolvedCanvas.split(",")[1] || resolvedCanvas);
       const imageBytes = Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0));
+      if (strict && (!dataUrlMatch || !parseImageDimensions(imageBytes, isPng))) {
+        throw new Error("Invalid canvas image for backup");
+      }
       const transformation = fitDocxImageDimensions(imageBytes, isPng);
       children.push(
         new Paragraph({

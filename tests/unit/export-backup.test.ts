@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import JSZip from "jszip";
 import { assertBackupDocxCount, buildProjectBackupZipBlob } from "@/lib/export-excel";
+import { parseImageDimensions } from "@/lib/docx-format";
 import { exportToDocxBlob } from "@/lib/export-utils";
 import type { LessonPlan } from "@/types/plan";
 
@@ -124,7 +125,7 @@ test("一般模式（非嚴格）：畫布失敗或主打包失敗仍可降級�
   assert.ok(fromPackFail.size > 0);
 });
 
-test("嚴格備份模式：正常教案與有效畫布可成功打包非空 DOCX", async () => {
+test("嚴格備份模式：正常教案與有效畫布可成功打包含圖片的有效 DOCX", async () => {
   const withCanvas = { ...plan("ok-canvas"), canvasData: '{"objects":[1]}' };
   const blob = await buildProjectBackupZipBlob("camp", "營隊", [], [withCanvas], [], (p) =>
     exportToDocxBlob(p, undefined, {
@@ -133,7 +134,57 @@ test("嚴格備份模式：正常教案與有效畫布可成功打包非空 DOCX
     }),
   );
   const zip = await JSZip.loadAsync(await blob.arrayBuffer(), { checkCRC32: true });
-  assert.equal(zip.file(/^教案_Word\/[^/]+\.docx$/i).length, 1);
-  const entry = zip.file(/^教案_Word\/[^/]+\.docx$/i)[0];
-  assert.ok((await entry.async("uint8array")).length > 0);
+  const entries = zip.file(/^教案_Word\/[^/]+\.docx$/i);
+  assert.equal(entries.length, 1);
+  const innerZip = await JSZip.loadAsync(await entries[0].async("uint8array"), { checkCRC32: true });
+  const media = innerZip.file(/^word\/media\/.+\.png$/i);
+  assert.equal(media.length, 1);
+  assert.deepEqual(parseImageDimensions(await media[0].async("uint8array"), true), {
+    width: 1,
+    height: 1,
+  });
+  const docXml = await innerZip.file("word/document.xml")?.async("text");
+  assert.ok(docXml && /drawing|blip/i.test(docXml));
+});
+
+test("嚴格備份模式：無效畫布圖片與非 JSON canvasData 一律拒收", async () => {
+  const fakePng = "data:image/png;base64,QUJD";
+  const isInvalidCanvasError = (err: unknown) =>
+    err instanceof Error &&
+    /Failed to embed image in docx/.test(err.message) &&
+    err.cause instanceof Error &&
+    /Invalid canvas image for backup/.test(err.cause.message);
+  await assert.rejects(
+    exportToDocxBlob({ ...plan("fake-canvas-img"), canvasImage: fakePng }, undefined, { strict: true }),
+    isInvalidCanvasError,
+  );
+  await assert.rejects(
+    exportToDocxBlob(
+      { ...plan("fake-rendered"), canvasData: '{"objects":[1]}' },
+      undefined,
+      { strict: true, renderCanvas: async () => fakePng },
+    ),
+    isInvalidCanvasError,
+  );
+  await assert.rejects(
+    exportToDocxBlob({ ...plan("broken-canvas-data"), canvasData: "broken" }, undefined, { strict: true }),
+    /Canvas data was not rendered for backup/,
+  );
+});
+
+test("嚴格備份模式：內嵌圖片無效或未下載成功時拒收，一般模式維持超連結/替代文字 fallback", async () => {
+  const invalidRich = { ...plan("rich-invalid"), content: '<p><img src="data:image/png;base64,QUJD" alt="bad"></p>' };
+  await assert.rejects(
+    exportToDocxBlob(invalidRich, undefined, { strict: true }),
+    /Failed to embed rich image for backup/,
+  );
+
+  const remoteRich = { ...plan("rich-remote"), content: '<p><img src="https://example.com/a.png" alt="remote"></p>' };
+  await assert.rejects(
+    exportToDocxBlob(remoteRich, undefined, { strict: true }),
+    /Failed to embed rich image for backup/,
+  );
+
+  const fallbackBlob = await exportToDocxBlob(remoteRich);
+  assert.ok(fallbackBlob.size > 0);
 });
