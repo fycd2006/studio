@@ -7,6 +7,7 @@ import type {
   EmberExpression,
   EmberReaction,
 } from "@/lib/mascot/ember-dialogue";
+import { DEFAULT_MASCOT_ACCENT_HEX } from "@/lib/mascot/mascot-accent";
 
 export const MASCOT_ENABLED_STORAGE_KEY = "camp:ember-enabled";
 export const MASCOT_SELECTED_STORAGE_KEY = "camp:mascot-id";
@@ -25,6 +26,7 @@ interface MascotState {
   enabled: boolean;
   selectedMascotId: MascotId;
   hydrated: boolean;
+  baseAccentHex: string;
   accentHex: string;
   drawOpen: boolean;
   drawInitialGroup: string;
@@ -34,6 +36,7 @@ interface MascotState {
   hydratePreferences: () => void;
   setEnabled: (enabled: boolean) => void;
   setSelectedMascotId: (id: MascotId) => void;
+  setBaseAccentHex: (hex: string) => void;
   setAccentHex: (hex: string) => void;
   openDraw: (initialGroup?: string, origin?: { x: number; y: number } | null) => void;
   closeDraw: () => void;
@@ -42,11 +45,18 @@ interface MascotState {
   emitReaction: (reaction: EmberReaction, opts?: { celebrate?: boolean }) => void;
 }
 
+function syncRootMascotAccent(hex: string) {
+  if (typeof document !== "undefined") {
+    document.documentElement.style.setProperty("--mascot-accent", hex);
+  }
+}
+
 export const useMascotStore = create<MascotState>((set, get) => ({
   enabled: true,
   selectedMascotId: "ember",
   hydrated: false,
-  accentHex: "#F97316",
+  baseAccentHex: DEFAULT_MASCOT_ACCENT_HEX,
+  accentHex: DEFAULT_MASCOT_ACCENT_HEX,
   drawOpen: false,
   drawInitialGroup: "all",
   drawOrigin: null,
@@ -87,9 +97,14 @@ export const useMascotStore = create<MascotState>((set, get) => ({
       }
     }
   },
+  setBaseAccentHex: (hex) => {
+    const next = hex || DEFAULT_MASCOT_ACCENT_HEX;
+    syncRootMascotAccent(next);
+    if (get().baseAccentHex === next && get().accentHex === next) return;
+    set({ baseAccentHex: next, accentHex: next });
+  },
   setAccentHex: (hex) => {
-    if (!hex || get().accentHex === hex) return;
-    set({ accentHex: hex });
+    get().setBaseAccentHex(hex);
   },
   openDraw: (initialGroup, origin) => {
     set({

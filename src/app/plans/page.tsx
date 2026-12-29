@@ -330,24 +330,10 @@ export default function PlansOverview() {
     (groupParam === null ? resolveGroup(preferences.filterGroup) : linkedGroup) ?? "all";
 
   const openDraw = useMascotStore((s) => s.openDraw);
-  const setAccentHex = useMascotStore((s) => s.setAccentHex);
 
   useEffect(() => {
     if (linkedGroup) updatePreferences({ filterGroup: linkedGroup });
   }, [linkedGroup, updatePreferences]);
-
-  useEffect(() => {
-    if (filterGroup === "all") {
-      setAccentHex("#F97316");
-      return;
-    }
-    const matched = groups.find(
-      (group) => normalizeKey(group.slug) === normalizeKey(filterGroup),
-    );
-    if (matched) {
-      setAccentHex(getUnifiedGroupBadgeParams(matched.slug, matched.nameZh).uiBg);
-    }
-  }, [filterGroup, groups, setAccentHex]);
 
   const setFilterGroup = (group: string) => {
     updatePreferences({ filterGroup: group });
