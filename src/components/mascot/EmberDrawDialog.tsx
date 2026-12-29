@@ -33,6 +33,7 @@ import {
   type EmberSlotCanvasHandle,
 } from "@/components/mascot/EmberSlotCanvas";
 import { OtterCylinderCanvas } from "@/components/mascot/OtterCylinderCanvas";
+import { ShimaChimeCanvas } from "@/components/mascot/ShimaChimeCanvas";
 
 const CUSTOM_ITEMS_STORAGE_KEY = "camp:ember-custom-items";
 const DEFAULT_CUSTOM_TEXT = "小隊一\n小隊二\n小隊三\n小隊四";
@@ -53,12 +54,17 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
   const drawOrigin = useMascotStore((s) => s.drawOrigin);
   const selectedMascotId = useMascotStore((s) => s.selectedMascotId);
   const isOtter = selectedMascotId === "otter";
+  const isShima = selectedMascotId === "shima-enaga";
   const accentHex = useMascotStore((s) => s.accentHex);
   const triggerCelebrate = useMascotStore((s) => s.triggerCelebrate);
 
   const slotRef = useRef<EmberSlotCanvasHandle>(null);
 
-  const defaultPhaseLabel = isOtter ? "按住籤筒搖晃，或點一下抽一組" : "拉下拉桿試試看";
+  const defaultPhaseLabel = isOtter
+    ? "按住籤筒搖晃，或點一下抽一組"
+    : isShima
+      ? "輕甩風鈴，或點一下吹風抽籤"
+      : "拉下拉桿試試看";
   const [mounted, setMounted] = useState(false);
   const [mode, setMode] = useState<DrawMode>("plans");
   const [groupFilter, setGroupFilter] = useState<string>(initialGroup || "all");
@@ -238,14 +244,26 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={isOtter ? "海獺抱籤筒抽籤" : "小炭火懸空拉霸抽籤"}
+          aria-label={
+            isOtter
+              ? "海獺抱籤筒抽籤"
+              : isShima
+                ? "小雪球風鈴籤牌抽籤"
+                : "小炭火懸空拉霸抽籤"
+          }
           data-testid="ember-draw-dialog"
           className="no-print fixed inset-0 z-[75] flex flex-col items-center justify-center overflow-hidden p-3 sm:p-6"
         >
           {/* Soft frosted backdrop — click empty area to fly contraption back */}
           <m.button
             type="button"
-            aria-label={isOtter ? "關閉抱籤筒抽籤" : "關閉拉霸抽籤"}
+            aria-label={
+              isOtter
+                ? "關閉抱籤筒抽籤"
+                : isShima
+                  ? "關閉風鈴籤牌抽籤"
+                  : "關閉拉霸抽籤"
+            }
             tabIndex={-1}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -334,7 +352,29 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   </m.div>
                 )}
               </AnimatePresence>
-              {isOtter ? (
+              {isShima ? (
+                <ShimaChimeCanvas
+                  ref={slotRef}
+                  transparent
+                  items={pool}
+                  winner={winner}
+                  theme={themeMode}
+                  accentHex={accentHex}
+                  soundEnabled={soundEnabled}
+                  slowMo={slowMo}
+                  disabled={remainingItems.length === 0}
+                  onRequestWinner={handleRequestWinner}
+                  onDrawStart={() => {
+                    setWinner(null);
+                    clearDrawSpeech();
+                  }}
+                  onDrawSettled={handleDrawSettled}
+                  onPhaseChange={(label, busy) => {
+                    setPhaseLabel(label);
+                    setIsBusy(busy);
+                  }}
+                />
+              ) : isOtter ? (
                 <OtterCylinderCanvas
                   ref={slotRef}
                   transparent
@@ -399,7 +439,11 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   </div>
                   {history.length === 0 ? (
                     <p className="py-2 text-center text-xs text-muted-foreground">
-                      {isOtter ? "按住籤筒搖晃或點「抽一組」開始。" : "拉下拉桿或點「抽一組」開始。"}
+                      {isOtter
+                        ? "按住籤筒搖晃或點「抽一組」開始。"
+                        : isShima
+                          ? "輕甩風鈴或點「抽一組」開始。"
+                          : "拉下拉桿或點「抽一組」開始。"}
                     </p>
                   ) : (
                     <ul className="space-y-1">

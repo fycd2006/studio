@@ -173,6 +173,62 @@ const EMBER_HEAD_POKE_POOL: ReactionPool = {
   durationMs: 1600,
 };
 
+const SHIMA_REACTION_POOLS: Record<OtterInteractionKind, ReactionPool> = {
+  poke: {
+    lines: ["嘿嘿好癢～", "蓬蓬毛被戳凹了", "啾，別戳肚子", "會滾成雪球啦", "再戳就要飛走囉"],
+    expression: "tickle",
+    durationMs: 1700,
+  },
+  headPoke: {
+    lines: ["啾？怎麼啦～", "貝雷帽歪掉了嗎", "歪頭看你喔", "要吹風抽籤嗎？"],
+    expression: "curious",
+    durationMs: 1800,
+  },
+  pokePanic: {
+    lines: ["呀！毛炸成一顆雪球了！", "頭好暈～", "停下來啦啾", "要飄到樹枝上了"],
+    expression: "panic",
+    durationMs: 2400,
+  },
+  lift: {
+    lines: ["呀～離地飛起來了！", "呼呼，輕輕拎我", "翅膀在拍啦", "帶我去吹風嗎？"],
+    expression: "curious",
+    durationMs: 2000,
+  },
+  land: {
+    lines: ["安全著陸～", "輕飄飄停好了", "呼，踩穩囉", "抖抖羽毛"],
+    expression: "normal",
+    durationMs: 1500,
+  },
+  stroke: {
+    lines: ["呼嚕嚕～軟綿綿的", "暖呼呼的好舒服", "再摸摸頭", "像雲一樣鬆"],
+    expression: "cozy",
+    durationMs: 2100,
+  },
+  wake: {
+    lines: ["啾…剛睡著欸", "嗯？要開會了嗎", "窩還暖暖的…", "再瞇一下下"],
+    expression: "sleepy",
+    durationMs: 2200,
+  },
+  lateNight: {
+    lines: ["還沒睡嗎啾", "夜深了喔", "這頁看完就窩進小巢吧", "眼睛要休息囉"],
+    expression: "sleepy",
+    durationMs: 2600,
+  },
+  drawSettled: {
+    lines: ["是這張～好耶！", "飄出來囉！", "風鈴選中這組", "給你們這張～", "叮鈴～中籤"],
+    expression: "happy",
+    durationMs: 2400,
+  },
+};
+
+export function pickShimaReaction(
+  kind: OtterInteractionKind,
+  rng: () => number = Math.random,
+  exclude?: string,
+): EmberReaction {
+  return pickFromPool(SHIMA_REACTION_POOLS[kind], rng, exclude);
+}
+
 export function pickMascotReaction(
   mascotId: MascotId,
   kind: OtterInteractionKind,
@@ -181,6 +237,9 @@ export function pickMascotReaction(
 ): EmberReaction {
   if (mascotId === "otter") {
     return pickOtterReaction(kind, rng, exclude);
+  }
+  if (mascotId === "shima-enaga") {
+    return pickShimaReaction(kind, rng, exclude);
   }
   if (kind === "headPoke") {
     return pickFromPool(EMBER_HEAD_POKE_POOL, rng, exclude);
