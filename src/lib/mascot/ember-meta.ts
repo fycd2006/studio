@@ -1,20 +1,19 @@
 import { hexToRgb, recolorCyanPixel } from "@/lib/mascot/draw-logic";
+import type { EmberExpression } from "@/lib/mascot/ember-dialogue";
 
 export const EMBER_ASSET_BASE = "/mascots/ember";
 
 export const EMBER_PARTS = [
   "machine_base",
   "machine_frame",
-  "lever_arm",
-  "lever_shaft",
+  "lever_hub",
+  "lever_rod",
   "lever_ball",
-  "ember_body",
-  "arm_left",
-  "arm_right",
-  "scarf_band",
+  "ember_idle",
+  "ember_cheer",
+  "ember_pull",
+  "ember_tremble",
   "scarf_tail",
-  "foot_left",
-  "foot_right",
   "ember_sleep",
 ] as const;
 
@@ -23,6 +22,15 @@ export type EmberPartKey = (typeof EMBER_PARTS)[number];
 export interface Pt {
   x: number;
   y: number;
+}
+
+export interface EmberPoseMeta {
+  readonly w: number;
+  readonly h: number;
+  readonly headCenter: Pt;
+  readonly faceCenter: Pt;
+  readonly scarfKnot: Pt;
+  readonly gripHand?: Pt;
 }
 
 export const EMBER_RIG_META = {
@@ -73,7 +81,7 @@ export const EMBER_RIG_META = {
       exactW: 0.4469,
       exactH: 0.2168,
     },
-    leverSocket: { x: 0.905, y: 0.625 },
+    leverSocket: { x: 0.878, y: 0.548 },
   },
   machine_frame: {
     w: 320,
@@ -88,9 +96,16 @@ export const EMBER_RIG_META = {
       exactW: 0.4469,
       exactH: 0.2168,
     },
-    leverSocket: { x: 0.905, y: 0.625 },
+    leverSocket: { x: 0.878, y: 0.548 },
   },
-  lever_shaft: {
+  lever_hub: {
+    w: 79,
+    h: 253,
+    pivot: { x: 0.4948, y: 0.8864 },
+    ball: { x: 0.4962, y: 0.1525, rw: 0.3797, rh: 0.1166 },
+    cutY: 0.2846,
+  },
+  lever_rod: {
     w: 79,
     h: 253,
     pivot: { x: 0.4948, y: 0.8864 },
@@ -104,63 +119,57 @@ export const EMBER_RIG_META = {
     ball: { x: 0.4962, y: 0.1525, rw: 0.3797, rh: 0.1166 },
     cutY: 0.2846,
   },
-  lever_arm: {
-    w: 79,
-    h: 253,
-    pivot: { x: 0.4948, y: 0.8864 },
-    ball: { x: 0.4962, y: 0.1525, rw: 0.3797, rh: 0.1166 },
-  },
-  scarf_band: { w: 257, h: 354 },
-  ember_body: {
-    w: 257,
-    h: 354,
-    scarfBand: {
-      bandTop: 0.5537,
-      bandBottom: 0.7203,
-      bandMidY: 0.637,
-      bandLeftX: 0.0545,
-      bandRightX: 0.9416,
-      bandCenterX: 0.4981,
-    },
-    faceCenter: { x: 0.495, y: 0.4387 },
-    faceSpan: { w: 0.44, h: 0.22 },
-    shoulderL: { x: 0.145, y: 0.687 },
-    shoulderR: { x: 0.845, y: 0.687 },
-    footL: { x: 0.3, y: 0.882 },
-    footR: { x: 0.7, y: 0.882 },
-    scarfKnot: { x: 0.74, y: 0.642 },
-    flameTopY: 0.08,
-    bodyCenterX: 0.495,
-  },
-  arm_left: {
-    w: 71,
-    h: 100,
-    shoulder: { x: 0.6312, y: 0.1789 },
-    paw: { x: 0.3537, y: 0.8215 },
-  },
-  arm_right: {
-    w: 71,
-    h: 99,
-    shoulder: { x: 0.3601, y: 0.1726 },
-    paw: { x: 0.6376, y: 0.8246 },
-  },
+  ember_idle: {
+    w: 247,
+    h: 340,
+    headCenter: { x: 0.5039, y: 0.3939 },
+    faceCenter: { x: 0.5039, y: 0.4339 },
+    scarfKnot: { x: 0.7574, y: 0.589 },
+  } satisfies EmberPoseMeta,
+  ember_cheer: {
+    w: 255,
+    h: 340,
+    headCenter: { x: 0.4944, y: 0.3704 },
+    faceCenter: { x: 0.4944, y: 0.4104 },
+    scarfKnot: { x: 0.7122, y: 0.5765 },
+  } satisfies EmberPoseMeta,
+  ember_pull: {
+    w: 278,
+    h: 340,
+    headCenter: { x: 0.504, y: 0.3733 },
+    faceCenter: { x: 0.489, y: 0.4133 },
+    scarfKnot: { x: 0.705, y: 0.5779 },
+    gripHand: { x: 0.0853, y: 0.6176 },
+  } satisfies EmberPoseMeta,
+  ember_tremble: {
+    w: 209,
+    h: 340,
+    headCenter: { x: 0.4957, y: 0.4115 },
+    faceCenter: { x: 0.4957, y: 0.4515 },
+    scarfKnot: { x: 0.897, y: 0.6059 },
+  } satisfies EmberPoseMeta,
   scarf_tail: {
     w: 83,
     h: 192,
     knot: { x: 0.47, y: 0.12 },
     tailStartY: 0.24,
   },
-  foot_left: { w: 57, h: 55, ankle: { x: 0.4634, y: 0.2081 } },
-  foot_right: { w: 58, h: 56, ankle: { x: 0.5151, y: 0.2132 } },
   ember_sleep: { w: 359, h: 274, groundY: 0.94, breathePivotY: 0.88 },
 } as const;
 
 export const TINTABLE_EMBER_PARTS = new Set<EmberPartKey>([
-  "ember_body",
-  "scarf_band",
+  "ember_idle",
+  "ember_cheer",
+  "ember_pull",
+  "ember_tremble",
   "scarf_tail",
   "ember_sleep",
 ]);
+
+const PI = Math.PI;
+const TAU = PI * 2;
+const INK = "#3D2B1F";
+const mod = (x: number, n: number) => ((x % n) + n) % n;
 
 let cachedImagesPromise: Promise<Record<EmberPartKey, HTMLImageElement>> | null = null;
 const tintedCache = new Map<string, HTMLCanvasElement>();
@@ -229,4 +238,192 @@ export function getTintedEmberSprite(
   }
   tintedCache.set(cacheKey, off);
   return off;
+}
+
+/**
+ * Shared procedural Ember face (8 expressions matched to seamless V2 poses).
+ */
+export function drawEmberFace(
+  ctx: CanvasRenderingContext2D,
+  expr: EmberExpression,
+  simTime: number,
+  lookX = 0,
+  dark = false,
+) {
+  const blinkPhase = mod(simTime + 0.37, 3.87);
+  const open = 1 - 0.97 * Math.exp(-((blinkPhase - 0.12) ** 2) / 0.0013);
+  ctx.save();
+  const blushAlpha = expr === "cozy" ? 0.55 : expr === "tickle" ? 0.52 : 0.4;
+  ctx.fillStyle = `rgba(244, 130, 108, ${blushAlpha})`;
+  ctx.beginPath();
+  ctx.ellipse(-42, 7, 11.5, 6.2, 0, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(42, 7, 11.5, 6.2, 0, 0, TAU);
+  ctx.fill();
+
+  if (expr === "cozy") {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-42, -3);
+    ctx.quadraticCurveTo(-30, -14, -18, -3);
+    ctx.moveTo(18, -3);
+    ctx.quadraticCurveTo(30, -14, 42, -3);
+    ctx.stroke();
+    ctx.lineWidth = 3.1;
+    ctx.beginPath();
+    ctx.moveTo(-10, 7);
+    ctx.quadraticCurveTo(-5, 14, 0, 8);
+    ctx.quadraticCurveTo(5, 14, 10, 7);
+    ctx.stroke();
+  } else if (expr === "tickle") {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(-39, -11);
+    ctx.lineTo(-22, -3);
+    ctx.lineTo(-39, 5);
+    ctx.moveTo(39, -11);
+    ctx.lineTo(22, -3);
+    ctx.lineTo(39, 5);
+    ctx.stroke();
+    ctx.lineWidth = 3.1;
+    ctx.beginPath();
+    ctx.moveTo(-10, 7);
+    ctx.quadraticCurveTo(-5, 14, 0, 8);
+    ctx.quadraticCurveTo(5, 14, 10, 7);
+    ctx.stroke();
+  } else if (expr === "happy") {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-42, -2);
+    ctx.quadraticCurveTo(-30, -19, -18, -2);
+    ctx.moveTo(18, -2);
+    ctx.quadraticCurveTo(30, -19, 42, -2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-12, 5);
+    ctx.quadraticCurveTo(0, 12, 12, 5);
+    ctx.bezierCurveTo(10, 24, -10, 24, -12, 5);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, 15, 7, 3.3, 0, 0, TAU);
+    ctx.fillStyle = "#f58c78";
+    ctx.fill();
+  } else if (expr === "squint") {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(-40, -10);
+    ctx.lineTo(-22, -3);
+    ctx.lineTo(-40, 4);
+    ctx.moveTo(40, -10);
+    ctx.lineTo(22, -3);
+    ctx.lineTo(40, 4);
+    ctx.stroke();
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(-8, 10);
+    ctx.quadraticCurveTo(-3, 5, 0, 9);
+    ctx.quadraticCurveTo(4, 5, 8, 10);
+    ctx.stroke();
+    ctx.fillStyle = "#7DD3FC";
+    ctx.strokeStyle = "#4d91ad";
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(52, -34);
+    ctx.bezierCurveTo(59, -24, 59, -16, 52, -16);
+    ctx.bezierCurveTo(45, -16, 45, -24, 52, -34);
+    ctx.fill();
+    ctx.stroke();
+  } else if (expr === "sleepy") {
+    ctx.fillStyle = INK;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.0;
+    ctx.lineCap = "round";
+    for (const ex of [-30, 30]) {
+      ctx.beginPath();
+      ctx.arc(ex + lookX * 0.4, -4, 5.8, 0, PI);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(ex - 9 + lookX * 0.4, -5);
+      ctx.lineTo(ex + 9 + lookX * 0.4, -5);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 2.9;
+    ctx.beginPath();
+    ctx.ellipse(0, 10.5, 4.6, 3.6, 0, 0, TAU);
+    ctx.stroke();
+  } else {
+    const ex = expr === "curious" ? lookX + 2 : lookX;
+    const eh = expr === "panic" ? 10.2 : Math.max(0.6, 9.2 * open);
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.ellipse(-30 + ex, -3, 6.2, eh, 0, 0, TAU);
+    ctx.ellipse(30 + ex, -3, 6.2, eh, 0, 0, TAU);
+    ctx.fill();
+    if (expr === "panic" || open > 0.35) {
+      ctx.fillStyle = "#fff5df";
+      const hh = expr === "panic" ? 1 : open;
+      ctx.beginPath();
+      ctx.ellipse(-28.2 + ex, -3 - 3.3 * hh, 1.8, 2.2 * hh, 0, 0, TAU);
+      ctx.ellipse(31.8 + ex, -3 - 3.3 * hh, 1.8, 2.2 * hh, 0, 0, TAU);
+      ctx.fill();
+    }
+    if (expr === "panic") {
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.ellipse(0, 9, 6.0, 8.0, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = "#f58e7c";
+      ctx.beginPath();
+      ctx.ellipse(0, 11, 3.5, 4.1, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = "#7DD3FC";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(52, -38);
+      ctx.bezierCurveTo(60, -27, 60, -18, 52, -18);
+      ctx.bezierCurveTo(44, -18, 44, -27, 52, -38);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = dark ? "#eed9be" : INK;
+      ctx.lineWidth = 2.5;
+      const tw = Math.sin(simTime * 42) * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-60 + tw, -11);
+      ctx.quadraticCurveTo(-64 + tw, 0, -60 + tw, 11);
+      ctx.moveTo(60 - tw, -11);
+      ctx.quadraticCurveTo(64 - tw, 0, 60 - tw, 11);
+      ctx.stroke();
+    } else if (expr === "curious") {
+      ctx.fillStyle = "#f58e7c";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 10, 4.2, 5.0, 0, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.1;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-10, 7);
+      ctx.quadraticCurveTo(-5, 14, 0, 8);
+      ctx.quadraticCurveTo(5, 14, 10, 7);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }

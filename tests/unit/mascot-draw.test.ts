@@ -12,8 +12,15 @@ import {
   buildCampCountdownReaction,
   isDeepNightHour,
   pickEmberReaction,
+  pickMascotReaction,
+  pickOtterReaction,
   type EmberInteractionKind,
+  type OtterInteractionKind,
 } from "../../src/lib/mascot/ember-dialogue";
+import {
+  DEFAULT_MASCOT_ACCENT_HEX,
+  resolveUserGroupAccentHex,
+} from "../../src/lib/mascot/mascot-accent";
 import {
   computeSafeFloorY,
   pickSafeWanderTarget,
@@ -126,21 +133,85 @@ describe("小炭火拉霸抽籤與寵物邏輯", () => {
     assert.equal(isLateNightHour(22), false);
   });
 
-  it("resolveAvailableMascotId 僅接受已開放的角色，其餘退回 ember", () => {
+  it("resolveAvailableMascotId 僅接受已開放的角色（ember / otter），其餘退回 ember", () => {
     assert.equal(resolveAvailableMascotId("ember"), "ember");
+    assert.equal(resolveAvailableMascotId("otter"), "otter");
     assert.equal(resolveAvailableMascotId("capybara"), "ember");
     assert.equal(resolveAvailableMascotId("unknown"), "ember");
     assert.equal(resolveAvailableMascotId(null), "ember");
   });
 
-  it("pickEmberReaction 每種互動都回傳非空短句、正確表情且不含禁用 AI 腔", () => {
+  it("resolveUserGroupAccentHex 依登入成員當前營隊組別解析全域基底色，缺少資料退回預設橘", () => {
+    assert.equal(resolveUserGroupAccentHex(null, "camp-1", groups), DEFAULT_MASCOT_ACCENT_HEX);
+    assert.equal(
+      resolveUserGroupAccentHex({ campGroups: { "camp-1": ["g-tch"] } }, null, groups),
+      DEFAULT_MASCOT_ACCENT_HEX,
+    );
+    assert.equal(
+      resolveUserGroupAccentHex({ campGroups: { "camp-1": ["missing"] } }, "camp-1", groups),
+      DEFAULT_MASCOT_ACCENT_HEX,
+    );
+    assert.equal(
+      resolveUserGroupAccentHex({ campGroups: { "camp-1": ["g-act"] } }, "camp-1", groups),
+      "#F97316",
+    );
+    assert.equal(
+      resolveUserGroupAccentHex({ campGroups: { "camp-1": ["g-tch"] } }, "camp-1", groups),
+      "#10B981",
+    );
+    assert.equal(
+      resolveUserGroupAccentHex({ campGroups: { "camp-1": ["admin"] } }, "camp-1", groups),
+      "#3B82F6",
+    );
+    assert.equal(
+      resolveUserGroupAccentHex({ campGroups: { "camp-1": ["missing", "g-adm", "g-tch"] } }, "camp-1", groups),
+      "#3B82F6",
+    );
+  });
+
+  it("pickOtterReaction 與 pickMascotReaction 回傳正確表情、零 AI 腔並支援去重", () => {
     const banned = ["辛苦了", "加油喔", "最香", "超棒", "儀式感"];
-    const expected: Record<EmberInteractionKind, string> = {
-      poke: "squint",
+    const expected: Record<OtterInteractionKind, string> = {
+      poke: "tickle",
+      headPoke: "curious",
       pokePanic: "panic",
       lift: "panic",
       land: "normal",
-      stroke: "happy",
+      stroke: "cozy",
+      wake: "sleepy",
+      lateNight: "sleepy",
+      drawSettled: "happy",
+    };
+
+    for (const [kind, expr] of Object.entries(expected) as Array<[OtterInteractionKind, string]>) {
+      for (const roll of [0, 0.25, 0.5, 0.75, 0.99]) {
+        const res = pickOtterReaction(kind, () => roll);
+        assert.ok(res.text.trim().length > 0, `otter:${kind} 不應為空`);
+        assert.equal(res.expression, expr, `otter:${kind} 表情應為 ${expr}`);
+        for (const word of banned) {
+          assert.equal(res.text.includes(word), false, `otter:${kind} 不應包含 ${word}`);
+        }
+      }
+    }
+
+    assert.notEqual(pickOtterReaction("poke", () => 0, "肚肚很軟喔").text, "肚肚很軟喔");
+    assert.notEqual(pickOtterReaction("drawSettled", () => 0, "掉出來了！").text, "掉出來了！");
+
+    assert.equal(pickMascotReaction("otter", "poke", () => 0).expression, "tickle");
+    assert.equal(pickMascotReaction("otter", "stroke", () => 0).expression, "cozy");
+    assert.equal(pickMascotReaction("ember", "headPoke", () => 0).expression, "curious");
+    assert.equal(pickMascotReaction("ember", "poke", () => 0).expression, "tickle");
+    assert.equal(pickMascotReaction("ember", "stroke", () => 0).expression, "cozy");
+  });
+
+  it("pickEmberReaction 每種互動都回傳非空短句、正確表情且不含禁用 AI 腔", () => {
+    const banned = ["辛苦了", "加油喔", "最香", "超棒", "儀式感"];
+    const expected: Record<EmberInteractionKind, string> = {
+      poke: "tickle",
+      pokePanic: "panic",
+      lift: "panic",
+      land: "normal",
+      stroke: "cozy",
       wake: "sleepy",
       lateNight: "sleepy",
       drawSettled: "happy",

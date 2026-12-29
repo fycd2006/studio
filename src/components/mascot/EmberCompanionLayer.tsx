@@ -49,17 +49,25 @@ function FortuneCylinderIcon({ className }: { className?: string }) {
   );
 }
 import {
+  drawEmberFace,
   getTintedEmberSprite,
   loadEmberImages,
   EMBER_RIG_META,
   type EmberPartKey,
   type Pt,
 } from "@/lib/mascot/ember-meta";
+import {
+  drawOtterFace,
+  getTintedOtterSprite,
+  loadOtterImages,
+  OTTER_RIG_META,
+  type OtterPartKey,
+} from "@/lib/mascot/otter-meta";
 import { isLateNightHour } from "@/lib/mascot/draw-logic";
 import {
   buildCampCountdownReaction,
   isDeepNightHour,
-  pickEmberReaction,
+  pickMascotReaction,
   type EmberExpression,
   type EmberReaction,
 } from "@/lib/mascot/ember-dialogue";
@@ -118,11 +126,7 @@ class Spring {
   }
 }
 
-const bm = EMBER_RIG_META.ember_body;
 const sm = EMBER_RIG_META.scarf_tail;
-const bcx = bm.w * 0.495;
-const bcy = bm.h * 0.665;
-const PET_SCALE = 0.43;
 
 function triangle(
   image: CanvasImageSource,
@@ -312,6 +316,8 @@ export function EmberCompanionLayer() {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
   const enabled = useMascotStore((s) => s.enabled);
+  const selectedMascotId = useMascotStore((s) => s.selectedMascotId);
+  const isOtter = selectedMascotId === "otter";
   const drawOpen = useMascotStore((s) => s.drawOpen);
   const accentHex = useMascotStore((s) => s.accentHex);
   const celebrateTick = useMascotStore((s) => s.celebrateTick);
@@ -389,6 +395,7 @@ export function EmberCompanionLayer() {
     isMobile,
     pathname,
     activeCamp,
+    selectedMascotId,
     theme: resolvedTheme === "dark" ? "dark" : "light",
     accentHex,
     reduced: prefersReducedMotion,
@@ -399,6 +406,7 @@ export function EmberCompanionLayer() {
     isMobile,
     pathname,
     activeCamp,
+    selectedMascotId,
     theme: resolvedTheme === "dark" ? "dark" : "light",
     accentHex,
     reduced: prefersReducedMotion,
@@ -578,14 +586,9 @@ export function EmberCompanionLayer() {
 
     let disposed = false;
     let rafId = 0;
+    const isOtterMode = configRef.current.selectedMascotId === "otter";
     let images: Record<EmberPartKey, HTMLImageElement> | null = null;
-
-    const meshCanvas = document.createElement("canvas");
-    meshCanvas.width = 360;
-    meshCanvas.height = 460;
-    const meshCtx = meshCanvas.getContext("2d");
-    const meshPad = 14;
-    let meshCacheKey = "";
+    let otterImages: Record<OtterPartKey, HTMLImageElement> | null = null;
 
     const getSize = () => {
       const cfg = configRef.current;
@@ -643,7 +646,6 @@ export function EmberCompanionLayer() {
     let wokeOnDown = false;
     let exprOverride: { expr: EmberExpression; until: number } | null = null;
     let pokeTimes: number[] = [];
-    let pokePoint = V(bm.w * 0.6, bm.h * 0.55);
     let sleepBlend = 0;
     let trembleBlend = 0;
     let curiousBlend = 0;
@@ -660,17 +662,28 @@ export function EmberCompanionLayer() {
     let cursorLocal = V(CW / 2, CH / 2);
     let cursorInside = false;
 
-    const dent = new Spring();
-    const lean = new Spring();
-    const stretch = new Spring();
-    const armSwing = new Spring();
-    const landing = new Spring();
     const cloth = Array.from({ length: 6 }, (_, i) => new Spring(-0.1 - i * 0.018));
+
+    // Unified bottom-anchored mochi springs shared by both Ember V2 and Otter (zero slice tearing)
+    const otterSquash = new Spring();
+    const otterTilt = new Spring();
+    const otterHop = new Spring();
+    let otterStars: Array<{ x: number; y: number; r: number; vx: number; vy: number; delay: number; seed: number }> = [];
+    let otterStarsT = 0;
+    const emitOtterSparkles = (x: number, y: number) => {
+      otterStarsT = 0;
+      otterStars = [
+        [-28, -14, 6.2, -10, 20, 0],
+        [26, -20, 7.0, 12, 24, 0.08],
+        [3, -34, 5.2, 2, 22, 0.16],
+      ].map(([ox, oy, r, vx, vy, delay], i) => ({ x: x + ox, y: y + oy, r, vx, vy, delay, seed: i * 2.1 }));
+    };
 
     celebrateTriggerRef.current = () => {
       pose = "idle";
       celebrateUntil = simTime + 1.5;
-      landing.v -= 2.2;
+      otterHop.v = 135;
+      otterSquash.v -= 1.8;
       lastAction = simTime;
     };
 
@@ -866,7 +879,9 @@ export function EmberCompanionLayer() {
         if (posY >= safeLandY) {
           posY = safeLandY;
           const impact = Math.abs(velY);
-          if (impact > 90) landing.v += Math.min(2.8, impact * 0.0024);
+          if (impact > 90) {
+            otterSquash.v -= Math.min(0.14, impact * 0.00025) * 14;
+          }
           velY = -impact * 0.34;
           velX *= 0.72;
           if (impact < 95 && Math.abs(velX) < 55) {
@@ -882,7 +897,7 @@ export function EmberCompanionLayer() {
             nextWander = simTime + 4.5 + Math.random() * 2.5;
             if (liftedSpoke) {
               liftedSpoke = false;
-              showReaction(pickEmberReaction("land", Math.random, lastSpeechTextRef.current));
+              showReaction(pickMascotReaction(cfg.selectedMascotId, "land", Math.random, lastSpeechTextRef.current));
             }
           }
         }
@@ -898,12 +913,24 @@ export function EmberCompanionLayer() {
         setNearTop(isNearTop);
       }
 
-      dent.tick(0, 210, 14);
-      const walkLean = mode === "walk" ? clamp(velX * 0.0012, -0.14, 0.14) : clamp(-velX * 0.0016, -0.24, 0.24);
-      lean.tick(walkLean, 170, 18);
-      stretch.tick(clamp(Math.abs(velY) * 0.00018, 0, 0.14), 190, 20);
-      armSwing.tick(clamp(velX * 0.002, -0.85, 0.85), 140, 16);
-      landing.tick(0, 240, 19);
+      otterStarsT += DT;
+      if (otterStarsT >= 1.0 && otterStars.length > 0) otterStars = [];
+      const targetSq = mode === "lifted" ? 0.06 : 0;
+      const targetTl =
+        mode === "lifted" || mode === "air"
+          ? clamp(-velX * 0.00035, -0.22, 0.22)
+          : mode === "walk"
+            ? clamp(velX * 0.001, -0.1, 0.1)
+            : simTime < strokeUntil && cursorInside
+              ? clamp((cursorLocal.x - CW / 2) / 140, -0.08, 0.08)
+              : 0;
+      otterSquash.tick(targetSq, 210, 14);
+      otterTilt.tick(targetTl, 150, 14);
+      otterHop.tick(0, 220, 15);
+      if (otterHop.x < 0) {
+        otterHop.x = 0;
+        otterHop.v = Math.max(0, otterHop.v * -0.15);
+      }
 
       for (let i = 0; i < 6; i++) {
         const q = (i + 1) / 6;
@@ -917,21 +944,177 @@ export function EmberCompanionLayer() {
       container.style.transform = `translate3d(${Math.round(posX - size / 2)}px, ${Math.round(posY - (size * GROUND_Y) / CH)}px, 0)`;
     };
 
-    const pokeFalloff = (q: Pt): Pt => {
-      if (Math.abs(dent.x) < 0.0001 || sleepBlend > 0.96) return V();
-      const dx = q.x - pokePoint.x;
-      const dy = q.y - pokePoint.y;
-      const g = Math.exp(-0.5 * ((dx / 45) ** 2 + (dy / 43) ** 2));
-      const outer = Math.exp(-0.5 * ((dx / 76) ** 2 + (dy / 68) ** 2));
-      const sign = Math.sign(pokePoint.x - bcx) || 1;
-      const pressure = clamp(dent.x, -0.35, 0.68);
-      return V(
-        -sign * 37 * pressure * g + dx * 0.065 * pressure * (outer - g),
-        dy * 0.12 * pressure * (outer - 0.55 * g),
-      );
+    const renderOtter = () => {
+      if (!canvas.width || !otterImages) return;
+      const scaleOut = canvas.width / CW;
+      ctx.setTransform(scaleOut, 0, 0, scaleOut, 0, 0);
+      ctx.clearRect(0, 0, CW, CH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      const cfg = configRef.current;
+      const dark = cfg.theme === "dark";
+      const accent = cfg.accentHex || "#F97316";
+      const breathe = Math.sin(simTime * 2.2);
+      const standingAlpha = 1 - sleepBlend;
+
+      if (standingAlpha > 0.005) {
+        const overrideActive = exprOverride && simTime < exprOverride.until ? exprOverride.expr : null;
+        const celebT = celebrateUntil - simTime;
+        const activeExpr: EmberExpression =
+          overrideActive ??
+          (trembleBlend > 0.3 || mode === "lifted" || mode === "air"
+            ? "panic"
+            : simTime < strokeUntil
+              ? "cozy"
+              : celebT > 0
+                ? "happy"
+                : curiousBlend > 0.35
+                  ? "curious"
+                  : "normal");
+        const isStroking = activeExpr === "cozy" && simTime < strokeUntil;
+        const poseKey: "body_cheer" | "body_idle" = activeExpr === "happy" ? "body_cheer" : "body_idle";
+        const pm = OTTER_RIG_META[poseKey];
+        const tm = OTTER_RIG_META.otter_tail;
+        const bodyImg = getTintedOtterSprite(otterImages, poseKey, accent);
+        const s = 0.44;
+        const bw = pm.w * s;
+        const bh = pm.h * s;
+        const footY = GROUND_Y + 2;
+        const walkHop = mode === "walk" ? Math.abs(Math.sin(simTime * 11)) * 6 : 0;
+        const celebJump = celebT > 0 ? Math.abs(Math.sin(celebT * 8.4)) * 16 : 0;
+        const shiver = activeExpr === "panic" && mode !== "lifted" && mode !== "air" ? Math.sin(simTime * 46) * 2.2 : 0;
+        const purr = isStroking ? 0.022 * Math.sin(simTime * 6) : 0;
+        const q = clamp(otterSquash.x + purr, -0.18, 0.16);
+        const sx = clamp(1 - q * 1.05 - 0.008 * breathe, 0.84, 1.18);
+        const sy = clamp(1 + q + 0.01 * breathe, 0.82, 1.18);
+        const hopY = Math.max(0, otterHop.x) + walkHop + celebJump;
+        const pivotX = CW / 2 + shiver;
+        const pivotY = footY - hopY;
+        const drawX = CW / 2 - pm.headCenter.x * bw;
+        const drawY = footY - bh;
+
+        ctx.save();
+        ctx.globalAlpha = standingAlpha;
+
+        // Ground shadow
+        const shS = clamp(1 - hopY / 130, 0.55, 1.08);
+        ctx.save();
+        ctx.translate(CW / 2, footY);
+        ctx.scale(48 * shS * sx, 7.5 * shS);
+        const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        sg.addColorStop(0, "rgba(42,24,12,0.23)");
+        sg.addColorStop(1, "rgba(42,24,12,0)");
+        ctx.fillStyle = sg;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+
+        // Unified bottom-anchored mochi transform (tail + body + face stay locked together!)
+        ctx.save();
+        ctx.translate(pivotX, pivotY);
+        ctx.rotate(otterTilt.x);
+        ctx.scale(sx, sy);
+        ctx.translate(-CW / 2, -footY);
+
+        const tp = local(tm, tm.root);
+        const wagFreq = isStroking ? 7.2 : activeExpr === "tickle" ? 8.5 : mode === "walk" ? 9 : 3.1;
+        const wagAmp = isStroking ? 0.24 : activeExpr === "tickle" ? 0.28 : 0.16;
+        ctx.save();
+        ctx.translate(CW / 2 + (pm.tailRoot.x - pm.headCenter.x) * bw - 4, drawY + pm.tailRoot.y * bh - 4);
+        ctx.rotate(Math.sin(simTime * wagFreq) * wagAmp);
+        ctx.scale(s * 0.72, s * 0.72);
+        ctx.drawImage(otterImages.otter_tail, -tp.x, -tp.y, tm.w, tm.h);
+        ctx.restore();
+
+        ctx.drawImage(bodyImg, drawX, drawY, bw, bh);
+
+        const lookX =
+          mode === "walk"
+            ? facing * 2.5
+            : cursorInside && mode !== "lifted"
+              ? clamp((cursorLocal.x - CW / 2) / 52, -2.5, 2.5)
+              : 0;
+        ctx.save();
+        ctx.translate(drawX + pm.faceCenter.x * bw, drawY + pm.faceCenter.y * bh);
+        ctx.scale(s * 0.88, s * 0.88);
+        drawOtterFace(ctx, activeExpr, simTime, lookX, dark);
+        ctx.restore();
+
+        ctx.restore();
+
+        if (otterStars.length > 0 && otterStarsT < 1.0) {
+          for (const st of otterStars) {
+            const age = otterStarsT - st.delay;
+            if (age < 0) continue;
+            const op = smooth(age / 0.12) * (1 - smooth((age - 0.55) / 0.34));
+            if (op <= 0.01) continue;
+            const r = st.r * (0.85 + 0.15 * Math.sin(age * 18 + st.seed));
+            ctx.save();
+            ctx.globalAlpha = op * standingAlpha;
+            ctx.translate(st.x + st.vx * age, st.y - st.vy * age);
+            ctx.beginPath();
+            ctx.moveTo(0, -r);
+            ctx.quadraticCurveTo(r * 0.12, -r * 0.14, r * 0.78, 0);
+            ctx.quadraticCurveTo(r * 0.12, r * 0.14, 0, r);
+            ctx.quadraticCurveTo(-r * 0.12, r * 0.14, -r * 0.78, 0);
+            ctx.quadraticCurveTo(-r * 0.12, -r * 0.14, 0, -r);
+            ctx.fillStyle = "#FFE192";
+            ctx.fill();
+            ctx.strokeStyle = "#B98536";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        ctx.restore();
+      }
+
+      if (sleepBlend > 0.005) {
+        const slMeta = OTTER_RIG_META.otter_sleep;
+        const slImg = getTintedOtterSprite(otterImages, "otter_sleep", accent);
+        const w = slMeta.w * 0.42;
+        const h = slMeta.h * 0.42;
+        const x = CW / 2 - w * 0.5;
+        const y = GROUND_Y - h * slMeta.groundY + 4 * (1 - sleepBlend);
+        ctx.save();
+        ctx.globalAlpha = sleepBlend;
+        ctx.translate(x, y);
+        ctx.scale(1, 1 + 0.015 * breathe);
+        ctx.drawImage(slImg, 0, 0, w, h);
+        for (let i = 0; i < 2; i++) {
+          const qq = mod(simTime * 0.42 + i * 0.5, 1);
+          ctx.save();
+          ctx.globalAlpha = Math.sin(PI * qq) * 0.6 * sleepBlend;
+          ctx.strokeStyle = dark ? "#e8e0d4" : "#8b7462";
+          ctx.lineWidth = 1.8;
+          ctx.lineCap = "round";
+          const bx = w * 0.57 + i * 7 + Math.sin(qq * TAU) * 2.5;
+          const by = h * 0.34 - qq * 20;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.quadraticCurveTo(bx - 3.5, by - 6, bx + 2, by - 12);
+          ctx.stroke();
+          ctx.restore();
+        }
+        for (let i = 0; i < 3; i++) {
+          const qq = mod(simTime * 0.32 + i / 3, 1);
+          ctx.save();
+          ctx.globalAlpha = Math.sin(PI * qq) * sleepBlend;
+          ctx.translate(w * 0.68 + qq * 26, h * 0.14 - qq * 28);
+          ctx.font = `700 ${Math.round(10 + qq * 8)}px Georgia,serif`;
+          ctx.fillStyle = dark ? "#eed9be" : "#604536";
+          ctx.fillText(qq > 0.55 ? "Z" : "z", 0, 0);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
     };
 
     const render = () => {
+      if (isOtterMode) {
+        renderOtter();
+        return;
+      }
       if (!canvas.width || !images) return;
       const scaleOut = canvas.width / CW;
       ctx.setTransform(scaleOut, 0, 0, scaleOut, 0, 0);
@@ -940,395 +1123,159 @@ export function EmberCompanionLayer() {
       ctx.imageSmoothingQuality = "high";
 
       const cfg = configRef.current;
+      const dark = cfg.theme === "dark";
       const accent = cfg.accentHex || "#F97316";
-      const breathe = Math.sin(simTime * 2.4);
-      const walkHop = mode === "walk" ? Math.abs(Math.sin(simTime * 11)) * 7 : 0;
-      const celebT = celebrateUntil - simTime;
-      const celebJump = celebT > 0 ? Math.abs(Math.sin(celebT * 8.4)) * 18 : 0;
-      const s = PET_SCALE;
-      const sx = s * (1 - 0.32 * stretch.x + 0.06 * landing.x - 0.007 * breathe);
-      const sy = s * (1 + stretch.x - 0.08 * landing.x + 0.009 * breathe);
-      const r =
-        lean.x -
-        0.14 * curiousBlend +
-        0.02 * Math.sin(simTime * 48) * trembleBlend -
-        0.1 * sleepBlend;
-
-      const cx = CW / 2 + Math.sin(simTime * 46) * 2.1 * trembleBlend;
-      const footLift = (bm.h - bcy) * sy;
-      const cy = GROUND_Y - footLift - 6 - walkHop - celebJump + 24 * sleepBlend;
-
-      // Soft contact shadow
-      ctx.save();
-      ctx.translate(CW / 2, GROUND_Y + 2);
-      const shS = clamp(1 - (walkHop + celebJump) / 110, 0.55, 1);
-      ctx.scale(52 * shS, 7 * shS);
-      const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      sg.addColorStop(0, "rgba(58,32,17,0.24)");
-      sg.addColorStop(0.6, "rgba(58,32,17,0.1)");
-      sg.addColorStop(1, "rgba(58,32,17,0)");
-      ctx.fillStyle = sg;
-      ctx.fillRect(-1, -1, 2, 2);
-      ctx.restore();
-
+      const breathe = Math.sin(simTime * 2.2);
       const standingAlpha = 1 - sleepBlend;
+
       if (standingAlpha > 0.005) {
-        const anchorLocal = (q: Pt) => {
-          const d = pokeFalloff(q);
-          return add(V(cx, cy), rot(V((q.x + d.x - bcx) * sx, (q.y + d.y - bcy) * sy), r));
-        };
-        const anchor = (k: "shoulderL" | "shoulderR" | "footL" | "footR" | "scarfKnot" | "faceCenter") =>
-          anchorLocal(local(bm, bm[k]));
-        const facePt = anchor("faceCenter");
-        const knotPt = anchor("scarfKnot");
-        const ka = local(bm, bm.scarfKnot);
-        const tangent = sub(anchorLocal(add(ka, V(5, 0))), anchorLocal(add(ka, V(-5, 0))));
-        const knotAngle = Math.atan2(tangent.y, tangent.x);
+        const overrideActive = exprOverride && simTime < exprOverride.until ? exprOverride.expr : null;
+        const celebT = celebrateUntil - simTime;
+        const activeExpr: EmberExpression =
+          overrideActive ??
+          (trembleBlend > 0.3 || mode === "lifted" || mode === "air"
+            ? "panic"
+            : simTime < strokeUntil
+              ? "cozy"
+              : celebT > 0
+                ? "happy"
+                : curiousBlend > 0.35
+                  ? "curious"
+                  : "normal");
+        const isTremble = activeExpr === "panic";
+        const isStroking = activeExpr === "cozy" && simTime < strokeUntil;
+        const poseKey: "ember_tremble" | "ember_cheer" | "ember_idle" = isTremble
+          ? "ember_tremble"
+          : activeExpr === "happy"
+            ? "ember_cheer"
+            : "ember_idle";
+        const pm = EMBER_RIG_META[poseKey];
+        const bodyImg = getTintedEmberSprite(images, poseKey, accent);
+        const scarfImg = getTintedEmberSprite(images, "scarf_tail", accent);
+        const s = 0.44;
+        const bw = pm.w * s;
+        const bh = pm.h * s;
+        const footY = GROUND_Y + 2;
+        const walkHop = mode === "walk" ? Math.abs(Math.sin(simTime * 11)) * 6 : 0;
+        const celebJump = celebT > 0 ? Math.abs(Math.sin(celebT * 8.4)) * 16 : 0;
+        const shiver =
+          isTremble && mode !== "lifted" && mode !== "air" ? Math.sin(simTime * 46) * 2.2 : 0;
+        const purr = isStroking ? 0.022 * Math.sin(simTime * 6) : 0;
+        const q = clamp(otterSquash.x + purr, -0.18, 0.16);
+        const sx = clamp(1 - q * 1.05 - 0.008 * breathe, 0.84, 1.18);
+        const sy = clamp(1 + q + 0.01 * breathe, 0.82, 1.18);
+        const hopY = Math.max(0, otterHop.x) + walkHop + celebJump;
+        const pivotX = CW / 2 + shiver;
+        const pivotY = footY - hopY;
+        const drawX = CW / 2 - pm.headCenter.x * bw;
+        const drawY = footY - bh;
+        const knotPt = V(drawX + pm.scarfKnot.x * bw, drawY + pm.scarfKnot.y * bh);
+        const scScale = s * 0.84;
 
-        const paintArm = (side: 0 | 1) => {
-          const key = side ? "arm_right" : "arm_left";
-          const m = EMBER_RIG_META[key];
-          const shoulder = anchor(side ? "shoulderR" : "shoulderL");
-          const sign = side ? 1 : -1;
-          let paw = add(shoulder, rot(V(sign * 22 * s, 68 * s), r));
-          const facePaw = add(facePt, rot(V(sign * 47 * s, 22 * s), r));
-          paw = lerpPt(paw, facePaw, trembleBlend);
-          if (side) paw = lerpPt(paw, add(facePt, rot(V(54 * s, 27 * s), r)), curiousBlend);
-          else paw = lerpPt(paw, add(shoulder, rot(V(-30 * s, 35 * s), r)), curiousBlend);
-          const liftAmt = clamp(Math.abs(armSwing.x) + (mode === "lifted" ? 0.35 : 0));
-          const fall = add(shoulder, rot(V(sign * 25 * s - armSwing.x * 24, 56 * s), r));
-          paw = lerpPt(paw, fall, liftAmt);
-          if (celebT > 0) {
-            paw = lerpPt(paw, add(shoulder, rot(V(sign * 42 * s, -44 * s), r)), 0.9);
-          } else if (!trembleBlend && !curiousBlend && mode === "idle" && side) {
-            const wave = 0.5 + 0.5 * Math.sin(simTime * 2.6);
-            paw = lerpPt(paw, add(shoulder, rot(V(34 * s, -28 * s - wave * 10), r)), 0.8);
-          }
-          const nativeS = local(m, m.shoulder);
-          const nativeP = local(m, m.paw);
-          const src = sub(nativeP, nativeS);
-          const srcAngle = Math.atan2(src.y, src.x);
-          const nativeLen = len(src);
-          const v = sub(paw, shoulder);
-          const curLen = clamp(len(v), nativeLen * s * 0.65, nativeLen * s * 1.18);
-          const stretchA = clamp(curLen / (nativeLen * s), 0.78, 1.2);
+        const paintScarfTail = () => {
+          const k = local(sm, sm.knot);
+          const split = sm.tailStartY * sm.h;
           ctx.save();
-          ctx.translate(shoulder.x, shoulder.y);
-          ctx.rotate(Math.atan2(v.y, v.x));
-          ctx.scale(curLen / nativeLen, s / Math.sqrt(stretchA));
-          ctx.rotate(-srcAngle);
-          ctx.translate(-nativeS.x, -nativeS.y);
-          ctx.drawImage(images![key], 0, 0, m.w, m.h);
+          ctx.translate(knotPt.x, knotPt.y);
+          ctx.scale(scScale, scScale);
+          ctx.translate(-k.x, -k.y);
+          ctx.drawImage(scarfImg, 0, 0, sm.w, split + 0.8, 0, 0, sm.w, split + 0.8);
           ctx.restore();
-        };
 
-        const drawBody = (key: "ember_body" | "scarf_band") => {
-          const sp = getTintedEmberSprite(images!, key, accent);
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(r);
-          ctx.scale(sx, sy);
-          ctx.translate(-bcx, -bcy);
-          if (Math.abs(dent.x) < 0.0001) {
-            ctx.drawImage(sp, 0, 0, bm.w, bm.h);
-          } else if (meshCtx) {
-            const cacheKey = `${key}|${accent}|${Math.round(dent.x * 100)}|${Math.round(pokePoint.x)}|${Math.round(pokePoint.y)}`;
-            if (meshCacheKey !== cacheKey) {
-              meshCtx.setTransform(1, 0, 0, 1, 0, 0);
-              meshCtx.clearRect(0, 0, meshCanvas.width, meshCanvas.height);
-              meshCtx.setTransform(1, 0, 0, 1, meshPad, meshPad);
-              const rows = 24;
-              const cols = 8;
-              const rowPts = (j: number) =>
-                Array.from({ length: cols + 1 }, (_, i) => {
-                  const q = V((bm.w * i) / cols, (bm.h * j) / rows);
-                  return add(q, pokeFalloff(q));
-                });
-              let prevRow = rowPts(0);
-              for (let j = 0; j < rows; j++) {
-                const nextRow = rowPts(j + 1);
-                const y0 = (bm.h * j) / rows;
-                const y1 = (bm.h * (j + 1)) / rows;
-                for (let i = 0; i < cols; i++) {
-                  quad(
-                    sp,
-                    bm.w,
-                    bm.h,
-                    (bm.w * i) / cols,
-                    y0,
-                    (bm.w * (i + 1)) / cols,
-                    y1,
-                    prevRow[i],
-                    prevRow[i + 1],
-                    nextRow[i + 1],
-                    nextRow[i],
-                    0.36,
-                    meshCtx,
-                  );
-                }
-                prevRow = nextRow;
-              }
-              meshCacheKey = cacheKey;
-            }
-            ctx.drawImage(meshCanvas, -meshPad, -meshPad, meshCanvas.width, meshCanvas.height);
+          const nodes: Pt[] = [add(knotPt, V(0, (split - k.y) * scScale))];
+          const angles: number[] = [];
+          const seg = ((sm.h - split) * scScale) / 6;
+          for (let i = 0; i < 6; i++) {
+            const ang = cloth[i].x;
+            angles.push(ang);
+            nodes.push(add(nodes[i], rot(V(0, seg), ang)));
           }
-          ctx.restore();
+          const halfL = k.x * scScale;
+          const halfR = (sm.w - k.x) * scScale;
+          const edges = nodes.map((node, i) => {
+            const ang = i === 0 ? 0 : i === 6 ? angles[5] : (angles[i - 1] + angles[i]) * 0.5;
+            return [add(node, rot(V(-halfL, 0), ang)), add(node, rot(V(halfR, 0), ang))] as const;
+          });
+          for (let i = 0; i < 6; i++) {
+            const y0 = split + ((sm.h - split) * i) / 6;
+            const y1 = split + ((sm.h - split) * (i + 1)) / 6;
+            quad(
+              scarfImg,
+              sm.w,
+              sm.h,
+              0,
+              y0,
+              sm.w,
+              y1,
+              edges[i][0],
+              edges[i][1],
+              edges[i + 1][1],
+              edges[i + 1][0],
+              0.52,
+              ctx,
+            );
+          }
         };
 
         ctx.save();
         ctx.globalAlpha = standingAlpha;
 
-        // Feet
-        for (const side of [0, 1] as const) {
-          const fk = side ? "foot_right" : "foot_left";
-          const fm = EMBER_RIG_META[fk];
-          const fw = anchor(side ? "footR" : "footL");
-          const q = local(fm, fm.ankle);
-          const sign = side ? 1 : -1;
-          const fa = r + sign * 0.08 + armSwing.x * 0.22 + (mode === "walk" ? Math.sin(simTime * 12 + side * PI) * 0.2 : 0);
-          ctx.save();
-          ctx.translate(fw.x, fw.y);
-          ctx.rotate(fa);
-          ctx.scale(s * 0.92, s * 0.92);
-          ctx.drawImage(images[fk], -q.x, -q.y, fm.w, fm.h);
-          ctx.restore();
-        }
-
-        drawBody("ember_body");
-        const front0 = trembleBlend > 0.35;
-        const front1 = trembleBlend > 0.35 || curiousBlend > 0.35;
-        if (!front1) paintArm(1);
-        if (!front0) paintArm(0);
-        drawBody("scarf_band");
-
-        // Scarf knot + tail
-        const scarfImg = getTintedEmberSprite(images, "scarf_tail", accent);
-        const k = local(sm, sm.knot);
-        const split = sm.tailStartY * sm.h;
-        const scScale = s * 0.86;
+        // Ground shadow
+        const shS = clamp(1 - hopY / 130, 0.55, 1.08);
         ctx.save();
-        ctx.translate(knotPt.x, knotPt.y);
-        ctx.rotate(knotAngle);
-        ctx.scale(scScale, scScale);
-        ctx.translate(-k.x, -k.y);
-        ctx.drawImage(scarfImg, 0, 0, sm.w, split + 0.8, 0, 0, sm.w, split + 0.8);
+        ctx.translate(CW / 2, footY);
+        ctx.scale(48 * shS * sx, 7.5 * shS);
+        const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        sg.addColorStop(0, "rgba(42,24,12,0.23)");
+        sg.addColorStop(1, "rgba(42,24,12,0)");
+        ctx.fillStyle = sg;
+        ctx.fillRect(-1, -1, 2, 2);
         ctx.restore();
 
-        const nodes: Pt[] = [add(knotPt, rot(V(0, (split - k.y) * scScale), knotAngle))];
-        const angles: number[] = [];
-        const seg = ((sm.h - split) * scScale) / 6;
-        for (let i = 0; i < 6; i++) {
-          const ang = knotAngle + cloth[i].x;
-          angles.push(ang);
-          nodes.push(add(nodes[i], rot(V(0, seg), ang)));
-        }
-        const halfL = k.x * scScale;
-        const halfR = (sm.w - k.x) * scScale;
-        const edges = nodes.map((node, i) => {
-          const ang =
-            i === 0 ? knotAngle : i === 6 ? angles[5] : (angles[i - 1] + angles[i]) * 0.5;
-          return [add(node, rot(V(-halfL, 0), ang)), add(node, rot(V(halfR, 0), ang))] as const;
-        });
-        for (let i = 0; i < 6; i++) {
-          const y0 = split + ((sm.h - split) * i) / 6;
-          const y1 = split + ((sm.h - split) * (i + 1)) / 6;
-          quad(
-            scarfImg,
-            sm.w,
-            sm.h,
-            0,
-            y0,
-            sm.w,
-            y1,
-            edges[i][0],
-            edges[i][1],
-            edges[i + 1][1],
-            edges[i + 1][0],
-            0.5,
-            ctx,
-          );
-        }
+        // Unified bottom-anchored mochi transform (zero shoulder/body/scarf drift)
+        ctx.save();
+        ctx.translate(pivotX, pivotY);
+        ctx.rotate(otterTilt.x);
+        ctx.scale(sx, sy);
+        ctx.translate(-CW / 2, -footY);
 
-        // Face (6 procedural expressions matched to approved 6-pose sheet)
-        const blinkPhase = mod(simTime + 0.37, 3.87);
-        const open = 1 - 0.97 * Math.exp(-((blinkPhase - 0.12) ** 2) / 0.0013);
-        const overrideActive = exprOverride && simTime < exprOverride.until ? exprOverride.expr : null;
-        const activeExpr: EmberExpression =
-          overrideActive ??
-          (trembleBlend > 0.3 || mode === "lifted" || mode === "air"
-            ? "panic"
-            : simTime < strokeUntil || celebT > 0
-              ? "happy"
-              : curiousBlend > 0.35
-                ? "curious"
-                : "normal");
-        const look =
+        if (isTremble) paintScarfTail();
+        ctx.drawImage(bodyImg, drawX, drawY, bw, bh);
+        if (!isTremble) paintScarfTail();
+
+        const lookX =
           mode === "walk"
-            ? facing * 2.8
-            : cursorInside
-              ? clamp((cursorLocal.x - facePt.x) / 50, -1, 1) * 2.5
+            ? facing * 2.5
+            : cursorInside && mode !== "lifted"
+              ? clamp((cursorLocal.x - CW / 2) / 52, -2.5, 2.5)
               : 0;
         ctx.save();
-        ctx.translate(facePt.x, facePt.y);
-        ctx.rotate(r);
-        ctx.scale(sx, sy);
-        if (activeExpr === "happy") {
-          ctx.strokeStyle = INK;
-          ctx.lineWidth = 4.6;
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(-45, -2);
-          ctx.quadraticCurveTo(-34, -20, -23, -2);
-          ctx.moveTo(23, -2);
-          ctx.quadraticCurveTo(34, -20, 45, -2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(-13, 5);
-          ctx.quadraticCurveTo(0, 13, 13, 5);
-          ctx.bezierCurveTo(11, 25, -10, 25, -13, 5);
-          ctx.fillStyle = INK;
-          ctx.fill();
-          ctx.beginPath();
-          ctx.ellipse(0, 16, 7.5, 3.5, 0, 0, TAU);
-          ctx.fillStyle = "#f58c78";
-          ctx.fill();
-        } else if (activeExpr === "squint") {
-          ctx.strokeStyle = INK;
-          ctx.lineWidth = 4.6;
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          ctx.beginPath();
-          ctx.moveTo(-44, -11);
-          ctx.lineTo(-24, -2);
-          ctx.lineTo(-44, 7);
-          ctx.moveTo(44, -11);
-          ctx.lineTo(24, -2);
-          ctx.lineTo(44, 7);
-          ctx.stroke();
-          ctx.lineWidth = 3.2;
-          ctx.beginPath();
-          ctx.arc(-1, 6, 4.5, -0.35 * PI, 0.55 * PI);
-          ctx.arc(-1, 14, 4.8, -0.55 * PI, 0.4 * PI);
-          ctx.stroke();
-        } else if (activeExpr === "sleepy") {
-          ctx.fillStyle = INK;
-          ctx.strokeStyle = INK;
-          ctx.lineWidth = 4.0;
-          ctx.lineCap = "round";
-          for (const ex of [-34, 34]) {
-            ctx.beginPath();
-            ctx.arc(ex + look * 0.4, -5, 6.2, 0, PI);
-            ctx.fill();
-            ctx.beginPath();
-            ctx.moveTo(ex - 9 + look * 0.4, -6);
-            ctx.lineTo(ex + 9 + look * 0.4, -6);
-            ctx.stroke();
-          }
-          ctx.lineWidth = 3.0;
-          ctx.beginPath();
-          ctx.ellipse(0, 10.5, 4.8, 3.8, 0, 0, TAU);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = INK;
-          const eyeLook = activeExpr === "curious" ? look + 2.2 : look;
-          const eyeH = activeExpr === "panic" ? 10.6 : Math.max(0.6, 9.7 * open);
-          ctx.beginPath();
-          ctx.ellipse(-34 + eyeLook, -3, 6.4, eyeH, 0, 0, TAU);
-          ctx.ellipse(34 + eyeLook, -3, 6.4, eyeH, 0, 0, TAU);
-          ctx.fill();
-          if (activeExpr === "panic" || open > 0.35) {
-            ctx.fillStyle = "#fff5df";
-            ctx.beginPath();
-            ctx.ellipse(-32.2 + eyeLook, -3 - 3.6 * (activeExpr === "panic" ? 1 : open), 1.8, 2.2 * (activeExpr === "panic" ? 1 : open), 0, 0, TAU);
-            ctx.ellipse(35.8 + eyeLook, -3 - 3.6 * (activeExpr === "panic" ? 1 : open), 1.8, 2.2 * (activeExpr === "panic" ? 1 : open), 0, 0, TAU);
-            ctx.fill();
-          }
-          if (activeExpr === "panic") {
-            ctx.fillStyle = INK;
-            ctx.beginPath();
-            ctx.ellipse(0, 9, 6.2, 8.2, 0, 0, TAU);
-            ctx.fill();
-            ctx.fillStyle = "#f58e7c";
-            ctx.beginPath();
-            ctx.ellipse(0, 11, 3.7, 4.3, 0, 0, TAU);
-            ctx.fill();
-            // Cyan-blue sweat drop
-            ctx.beginPath();
-            ctx.moveTo(56, -44);
-            ctx.bezierCurveTo(64, -33, 64, -24, 56, -24);
-            ctx.bezierCurveTo(48, -24, 48, -33, 56, -44);
-            ctx.closePath();
-            ctx.fillStyle = "#7DD3FC";
-            ctx.fill();
-            ctx.strokeStyle = INK;
-            ctx.lineWidth = 2.6;
-            ctx.stroke();
-            // Cheek tremble arcs
-            ctx.strokeStyle = cfg.theme === "dark" ? "#eed9be" : INK;
-            ctx.lineWidth = 2.8;
-            ctx.lineCap = "round";
-            const tw = Math.sin(simTime * 42) * 1.6;
-            ctx.beginPath();
-            ctx.moveTo(-66 + tw, -12);
-            ctx.quadraticCurveTo(-70 + tw, 0, -66 + tw, 12);
-            ctx.moveTo(66 - tw, -12);
-            ctx.quadraticCurveTo(70 - tw, 0, 66 - tw, 12);
-            ctx.stroke();
-          } else if (activeExpr === "curious") {
-            ctx.fillStyle = "#f58e7c";
-            ctx.strokeStyle = INK;
-            ctx.lineWidth = 2.6;
-            ctx.beginPath();
-            ctx.ellipse(0, 10, 4.4, 5.2, 0, 0, TAU);
-            ctx.fill();
-            ctx.stroke();
-          } else {
-            ctx.strokeStyle = INK;
-            ctx.lineWidth = 3.2;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo(-10, 7);
-            ctx.quadraticCurveTo(-5, 15, 0, 8);
-            ctx.quadraticCurveTo(5, 15, 10, 7);
-            ctx.stroke();
-          }
-        }
+        ctx.translate(drawX + pm.faceCenter.x * bw, drawY + pm.faceCenter.y * bh);
+        ctx.scale(s * 0.86, s * 0.86);
+        drawEmberFace(ctx, activeExpr, simTime, lookX, dark);
         ctx.restore();
 
-        if (front1) paintArm(1);
-        if (front0) paintArm(0);
+        ctx.restore();
 
-        if (curiousBlend > 0.05 || activeExpr === "curious") {
-          const qAlpha = standingAlpha * Math.max(curiousBlend, activeExpr === "curious" ? 1 : 0);
-          ctx.save();
-          ctx.globalAlpha = qAlpha;
-          ctx.translate(facePt.x + 42, facePt.y - 40);
-          ctx.rotate(0.18);
-          ctx.font = "700 22px Georgia,serif";
-          ctx.fillStyle = cfg.theme === "dark" ? "#fff5df" : INK;
-          ctx.fillText("?", 0, 0);
-          ctx.restore();
-        }
-        if (celebT > 0) {
-          const stars = [
-            [-36, -50, 7],
-            [38, -46, 8],
-            [0, -68, 6],
-          ] as const;
-          for (const [ox, oy, sr] of stars) {
-            const p = smooth(Math.min(1, celebT / 0.4));
+        if (otterStars.length > 0 && otterStarsT < 1.0) {
+          for (const st of otterStars) {
+            const age = otterStarsT - st.delay;
+            if (age < 0) continue;
+            const op = smooth(age / 0.12) * (1 - smooth((age - 0.55) / 0.34));
+            if (op <= 0.01) continue;
+            const r = st.r * (0.85 + 0.15 * Math.sin(age * 18 + st.seed));
             ctx.save();
-            ctx.globalAlpha = p;
-            ctx.translate(cx + ox, cy + oy - (1.5 - celebT) * 14);
+            ctx.globalAlpha = op * standingAlpha;
+            ctx.translate(st.x + st.vx * age, st.y - st.vy * age);
             ctx.beginPath();
-            ctx.moveTo(0, -sr);
-            ctx.quadraticCurveTo(sr * 0.14, -sr * 0.14, sr * 0.78, 0);
-            ctx.quadraticCurveTo(sr * 0.14, sr * 0.14, 0, sr);
-            ctx.quadraticCurveTo(-sr * 0.14, sr * 0.14, -sr * 0.78, 0);
-            ctx.quadraticCurveTo(-sr * 0.14, -sr * 0.14, 0, -sr);
-            ctx.fillStyle = "#ffe192";
+            ctx.moveTo(0, -r);
+            ctx.quadraticCurveTo(r * 0.12, -r * 0.14, r * 0.78, 0);
+            ctx.quadraticCurveTo(r * 0.12, r * 0.14, 0, r);
+            ctx.quadraticCurveTo(-r * 0.12, r * 0.14, -r * 0.78, 0);
+            ctx.quadraticCurveTo(-r * 0.12, -r * 0.14, 0, -r);
+            ctx.fillStyle = "#FFE192";
             ctx.fill();
-            ctx.strokeStyle = "#b98536";
+            ctx.strokeStyle = "#B98536";
             ctx.lineWidth = 1;
             ctx.stroke();
             ctx.restore();
@@ -1407,7 +1354,12 @@ export function EmberCompanionLayer() {
         const deepNight = isDeepNightHour(new Date().getHours());
         if (deepNight) shownLateNightRef.current = true;
         showReaction(
-          pickEmberReaction(deepNight ? "lateNight" : "wake", Math.random, lastSpeechTextRef.current),
+          pickMascotReaction(
+            configRef.current.selectedMascotId,
+            deepNight ? "lateNight" : "wake",
+            Math.random,
+            lastSpeechTextRef.current,
+          ),
         );
       }
       pointerActive = {
@@ -1428,10 +1380,14 @@ export function EmberCompanionLayer() {
       cursorInside = true;
       cursorLocal = toLocal(e.clientX, e.clientY);
       if (!pointerActive) {
-        // Stroke head flame lightly
+        // Stroke head lightly (shared cozy petting + warm sparkles for Ember V2 and Otter)
         if (cursorLocal.y < 125 && pose !== "sleep") {
-          strokeUntil = simTime + 0.5;
+          strokeUntil = simTime + 0.72;
           lastAction = simTime;
+          otterTilt.v += clamp((cursorLocal.x - CW / 2) / 60, -1, 1) * 0.25;
+          if (otterStars.length === 0 || otterStarsT > 0.55) {
+            emitOtterSparkles(CW / 2, GROUND_Y - 122);
+          }
           if (
             !configRef.current.isPlanEditor &&
             !speechActiveRef.current &&
@@ -1439,8 +1395,15 @@ export function EmberCompanionLayer() {
             e.pointerType === "mouse" &&
             Math.hypot(cursorLocal.x - CW / 2, cursorLocal.y - 90) < 55
           ) {
-            strokeSpeechCooldownUntil = simTime + 6;
-            showReaction(pickEmberReaction("stroke", Math.random, lastSpeechTextRef.current));
+            strokeSpeechCooldownUntil = simTime + 4.5;
+            showReaction(
+              pickMascotReaction(
+                configRef.current.selectedMascotId,
+                "stroke",
+                Math.random,
+                lastSpeechTextRef.current,
+              ),
+            );
           }
         }
         return;
@@ -1457,7 +1420,14 @@ export function EmberCompanionLayer() {
         pose = "idle";
         if (!liftedSpoke) {
           liftedSpoke = true;
-          showReaction(pickEmberReaction("lift", Math.random, lastSpeechTextRef.current));
+          showReaction(
+            pickMascotReaction(
+              configRef.current.selectedMascotId,
+              "lift",
+              Math.random,
+              lastSpeechTextRef.current,
+            ),
+          );
         }
         const now = performance.now();
         const dt = Math.max(0.008, (now - pointerActive.lastT) / 1000);
@@ -1483,20 +1453,30 @@ export function EmberCompanionLayer() {
       } else {
         revealActionsTemporarily();
         if (!wokeOnDown) {
-          // Gentle poke!
+          // Unified mochi head/belly poke for both Ember V2 and Otter
           const l = toLocal(e.clientX, e.clientY);
-          pokePoint = V(
-            clamp((l.x - CW / 2) / PET_SCALE + bcx, 30, bm.w - 30),
-            clamp((l.y - (GROUND_Y - (bm.h - bcy) * PET_SCALE)) / PET_SCALE + bcy, 40, bm.h - 40),
-          );
-          dent.set(Math.max(0, dent.x), 10.5);
-          pokeTimes = pokeTimes.filter((t) => simTime - t <= 1.5);
+          const side = Math.sign(l.x - CW / 2) || 1;
+          const isHeadPoke = l.y < 118;
+          otterSquash.v -= isHeadPoke ? 1.5 : 2.4;
+          otterTilt.v += isHeadPoke ? side * 0.9 : -side * 1.1;
+          if (!isHeadPoke) otterHop.v = 115;
+          pokeTimes = pokeTimes.filter((t) => simTime - t <= 1.6);
           pokeTimes.push(simTime);
           if (pokeTimes.length >= 5) {
             pose = "tremble";
-            poseUntil = simTime + 2.6;
+            poseUntil = simTime + 2.4;
             pokeTimes = [];
-            showReaction(pickEmberReaction("pokePanic", Math.random, lastSpeechTextRef.current));
+            otterSquash.v -= 2.8;
+            otterTilt.v += side * 1.4;
+            otterHop.v = 110;
+            showReaction(
+              pickMascotReaction(
+                configRef.current.selectedMascotId,
+                "pokePanic",
+                Math.random,
+                lastSpeechTextRef.current,
+              ),
+            );
           } else {
             const cfgNow = configRef.current;
             const countdown =
@@ -1508,9 +1488,23 @@ export function EmberCompanionLayer() {
               showReaction(countdown);
             } else if (isDeepNightHour(new Date().getHours()) && !shownLateNightRef.current) {
               shownLateNightRef.current = true;
-              showReaction(pickEmberReaction("lateNight", Math.random, lastSpeechTextRef.current));
+              showReaction(
+                pickMascotReaction(
+                  cfgNow.selectedMascotId,
+                  "lateNight",
+                  Math.random,
+                  lastSpeechTextRef.current,
+                ),
+              );
             } else {
-              showReaction(pickEmberReaction("poke", Math.random, lastSpeechTextRef.current));
+              showReaction(
+                pickMascotReaction(
+                  cfgNow.selectedMascotId,
+                  isHeadPoke ? "headPoke" : "poke",
+                  Math.random,
+                  lastSpeechTextRef.current,
+                ),
+              );
             }
           }
         }
@@ -1532,16 +1526,29 @@ export function EmberCompanionLayer() {
     window.addEventListener("resize", syncCanvasDpr);
 
     syncCanvasDpr();
-    loadEmberImages()
-      .then((loaded) => {
-        if (disposed) return;
-        images = loaded;
-        setIsLoaded(true);
-        rafId = window.requestAnimationFrame(tick);
-      })
-      .catch(() => {
-        // Silently degrade if assets fail to load.
-      });
+    if (isOtterMode) {
+      loadOtterImages()
+        .then((loaded) => {
+          if (disposed) return;
+          otterImages = loaded;
+          setIsLoaded(true);
+          rafId = window.requestAnimationFrame(tick);
+        })
+        .catch(() => {
+          // Silently degrade if assets fail to load.
+        });
+    } else {
+      loadEmberImages()
+        .then((loaded) => {
+          if (disposed) return;
+          images = loaded;
+          setIsLoaded(true);
+          rafId = window.requestAnimationFrame(tick);
+        })
+        .catch(() => {
+          // Silently degrade if assets fail to load.
+        });
+    }
 
     return () => {
       disposed = true;
@@ -1563,6 +1570,7 @@ export function EmberCompanionLayer() {
     <div
       ref={rootRef}
       data-testid="ember-companion"
+      data-mascot={selectedMascotId}
       data-typing-hidden={isTypingHidden ? "true" : undefined}
       className={cn(
         "no-print pointer-events-none fixed left-0 top-0 z-[51] select-none transition-opacity duration-200 motion-reduce:transition-none",
@@ -1609,8 +1617,8 @@ export function EmberCompanionLayer() {
         <button
           type="button"
           data-testid="ember-quick-draw"
-          aria-label="拉霸抽籤"
-          title="叫出拉霸機"
+          aria-label={isOtter ? "抱籤筒抽籤" : "拉霸抽籤"}
+          title={isOtter ? "叫出抱籤筒" : "叫出拉霸機"}
           onClick={() => {
             const rect = rootRef.current?.getBoundingClientRect();
             const origin = rect
@@ -1644,7 +1652,11 @@ export function EmberCompanionLayer() {
         data-ember-hitbox
         role="button"
         tabIndex={0}
-        aria-label="小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
+        aria-label={
+          isOtter
+            ? "海獺夥伴：輕點互動、拖曳提起，或按 Enter 打開抱籤筒抽籤"
+            : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
+        }
         onMouseEnter={revealActionsTemporarily}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {

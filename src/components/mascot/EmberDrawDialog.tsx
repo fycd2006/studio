@@ -26,12 +26,13 @@ import {
   pickNextDrawItem,
   type DrawItem,
 } from "@/lib/mascot/draw-logic";
-import { pickEmberReaction } from "@/lib/mascot/ember-dialogue";
+import { pickMascotReaction } from "@/lib/mascot/ember-dialogue";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import {
   EmberSlotCanvas,
   type EmberSlotCanvasHandle,
 } from "@/components/mascot/EmberSlotCanvas";
+import { OtterCylinderCanvas } from "@/components/mascot/OtterCylinderCanvas";
 
 const CUSTOM_ITEMS_STORAGE_KEY = "camp:ember-custom-items";
 const DEFAULT_CUSTOM_TEXT = "小隊一\n小隊二\n小隊三\n小隊四";
@@ -50,12 +51,14 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
   const { plans, groups } = usePlans();
   const initialGroup = useMascotStore((s) => s.drawInitialGroup);
   const drawOrigin = useMascotStore((s) => s.drawOrigin);
+  const selectedMascotId = useMascotStore((s) => s.selectedMascotId);
+  const isOtter = selectedMascotId === "otter";
   const accentHex = useMascotStore((s) => s.accentHex);
-  const setAccentHex = useMascotStore((s) => s.setAccentHex);
   const triggerCelebrate = useMascotStore((s) => s.triggerCelebrate);
 
   const slotRef = useRef<EmberSlotCanvasHandle>(null);
 
+  const defaultPhaseLabel = isOtter ? "按住籤筒搖晃，或點一下抽一組" : "拉下拉桿試試看";
   const [mounted, setMounted] = useState(false);
   const [mode, setMode] = useState<DrawMode>("plans");
   const [groupFilter, setGroupFilter] = useState<string>(initialGroup || "all");
@@ -63,7 +66,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
   const [drawnIds, setDrawnIds] = useState<string[]>([]);
   const [history, setHistory] = useState<DrawItem[]>([]);
   const [winner, setWinner] = useState<DrawItem | null>(null);
-  const [phaseLabel, setPhaseLabel] = useState("拉下拉桿試試看");
+  const [phaseLabel, setPhaseLabel] = useState(defaultPhaseLabel);
   const [isBusy, setIsBusy] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [slowMo, setSlowMo] = useState(false);
@@ -97,6 +100,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     }
     setGroupFilter(initialGroup || "all");
     setShowHistory(false);
+    setPhaseLabel(defaultPhaseLabel);
     clearDrawSpeech();
     try {
       const saved = window.localStorage.getItem(CUSTOM_ITEMS_STORAGE_KEY);
@@ -104,7 +108,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     } catch {
       // Ignore storage access errors.
     }
-  }, [open, initialGroup]);
+  }, [open, initialGroup, defaultPhaseLabel]);
 
   useEffect(() => {
     if (!open) return;
@@ -157,9 +161,13 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     setWinner(item);
     setDrawnIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
     setHistory((prev) => (prev.some((h) => h.id === item.id) ? prev : [...prev, item]));
-    setAccentHex(item.colorHex);
     triggerCelebrate();
-    const reaction = pickEmberReaction("drawSettled", Math.random, lastDrawSpeechRef.current);
+    const reaction = pickMascotReaction(
+      selectedMascotId,
+      "drawSettled",
+      Math.random,
+      lastDrawSpeechRef.current,
+    );
     lastDrawSpeechRef.current = reaction.text;
     setDrawSpeech(reaction.text);
     if (drawSpeechTimerRef.current) clearTimeout(drawSpeechTimerRef.current);
@@ -230,14 +238,14 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="小炭火懸空拉霸抽籤"
+          aria-label={isOtter ? "海獺抱籤筒抽籤" : "小炭火懸空拉霸抽籤"}
           data-testid="ember-draw-dialog"
           className="no-print fixed inset-0 z-[75] flex flex-col items-center justify-center overflow-hidden p-3 sm:p-6"
         >
-          {/* Soft frosted backdrop — click empty area to fly slot machine back into Ember */}
+          {/* Soft frosted backdrop — click empty area to fly contraption back */}
           <m.button
             type="button"
-            aria-label="關閉拉霸抽籤"
+            aria-label={isOtter ? "關閉抱籤筒抽籤" : "關閉拉霸抽籤"}
             tabIndex={-1}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -326,27 +334,51 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   </m.div>
                 )}
               </AnimatePresence>
-              <EmberSlotCanvas
-                ref={slotRef}
-                transparent
-                items={pool}
-                winner={winner}
-                theme={themeMode}
-                accentHex={accentHex}
-                soundEnabled={soundEnabled}
-                slowMo={slowMo}
-                disabled={remainingItems.length === 0}
-                onRequestWinner={handleRequestWinner}
-                onDrawStart={() => {
-                  setWinner(null);
-                  clearDrawSpeech();
-                }}
-                onDrawSettled={handleDrawSettled}
-                onPhaseChange={(label, busy) => {
-                  setPhaseLabel(label);
-                  setIsBusy(busy);
-                }}
-              />
+              {isOtter ? (
+                <OtterCylinderCanvas
+                  ref={slotRef}
+                  transparent
+                  items={pool}
+                  winner={winner}
+                  theme={themeMode}
+                  accentHex={accentHex}
+                  soundEnabled={soundEnabled}
+                  slowMo={slowMo}
+                  disabled={remainingItems.length === 0}
+                  onRequestWinner={handleRequestWinner}
+                  onDrawStart={() => {
+                    setWinner(null);
+                    clearDrawSpeech();
+                  }}
+                  onDrawSettled={handleDrawSettled}
+                  onPhaseChange={(label, busy) => {
+                    setPhaseLabel(label);
+                    setIsBusy(busy);
+                  }}
+                />
+              ) : (
+                <EmberSlotCanvas
+                  ref={slotRef}
+                  transparent
+                  items={pool}
+                  winner={winner}
+                  theme={themeMode}
+                  accentHex={accentHex}
+                  soundEnabled={soundEnabled}
+                  slowMo={slowMo}
+                  disabled={remainingItems.length === 0}
+                  onRequestWinner={handleRequestWinner}
+                  onDrawStart={() => {
+                    setWinner(null);
+                    clearDrawSpeech();
+                  }}
+                  onDrawSettled={handleDrawSettled}
+                  onPhaseChange={(label, busy) => {
+                    setPhaseLabel(label);
+                    setIsBusy(busy);
+                  }}
+                />
+              )}
             </div>
 
             {/* Expandable floating history popover */}
@@ -367,7 +399,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   </div>
                   {history.length === 0 ? (
                     <p className="py-2 text-center text-xs text-muted-foreground">
-                      拉下拉桿或點「抽一組」開始。
+                      {isOtter ? "按住籤筒搖晃或點「抽一組」開始。" : "拉下拉桿或點「抽一組」開始。"}
                     </p>
                   ) : (
                     <ul className="space-y-1">
@@ -540,8 +572,8 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label="收回拉霸機"
-                    title="收回拉霸機"
+                    aria-label={isOtter ? "收回抱籤筒" : "收回拉霸機"}
+                    title={isOtter ? "收回抱籤筒" : "收回拉霸機"}
                     onClick={() => onOpenChange(false)}
                   >
                     <X className="h-4 w-4" aria-hidden="true" />

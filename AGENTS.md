@@ -17,7 +17,7 @@ Claude Code 與 Codex 都讀這一份。這裡只放「看程式碼看不出來�
 
 ## 怎麼做一件事
 
-1. 先講清楚要解決什麼。會動到好幾個檔案就先列計畫；需求有兩種以上合理解讀就先問。
+1. 先講清楚要解決什麼。會動到好幾個檔案就先列計畫；需求、視覺設計或互動細節有不清楚或兩種以上合理解讀時，**一律先問使用者再動手**。
 2. 小步改，只動跟需求有關的地方。順手發現的問題回報就好，不要混進同一個變更。
 3. 跑 `npm run verify`（約一分鐘，和 CI 是同一支，需要 Node 22.18 以上）。動到使用者流程再跑對應的 E2E。
 4. 回報時附證據：跑了什麼、結果如何、**哪些沒驗到**。沒跑就說沒跑。
@@ -47,6 +47,8 @@ Claude Code 與 Codex 都讀這一份。這裡只放「看程式碼看不出來�
 | 動到 `cypress/` 或測試紅了 | [.claude/skills/camp-cypress-test-fe/SKILL.md](.claude/skills/camp-cypress-test-fe/SKILL.md)，再依它的索引讀需要的那一份 |
 | 比對線上站與設計稿、看部署結果 | [.claude/skills/camp-live-mcp-verify/SKILL.md](.claude/skills/camp-live-mcp-verify/SKILL.md) |
 | 輪站排程 | `src/lib/rotation-scheduler.ts`。輪數會自動排到每隊走完每一關（畫面只能選偶數隊，奇數隊不保證）；規則寫在 `tests/unit/rotation-scheduler.test.ts` |
+| 吉祥物美術、動畫與抽籤互動 | `.agents/skills/camp-mascot-2d-rig/SKILL.md`（本機 skill；2D 分層去背、慢動作原型品管、組別色與陪伴層防呆） |
+| 營隊正式術語與階段名稱 | `src/locales/zh.ts`（**default export**；里程碑為 `一收` / `二收` / `三收` / `駐站` / `營期開始`，勿硬編碼「一籌／二籌／三籌」） |
 | 版本號與更新日誌 | [README.md](README.md) 的「版本編號與更新日誌」 |
 
 ## 維護這份規則

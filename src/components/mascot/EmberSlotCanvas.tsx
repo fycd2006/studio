@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import { useReducedMotion } from "framer-motion";
 import {
+  drawEmberFace,
   getTintedEmberSprite,
   loadEmberImages,
   EMBER_RIG_META,
@@ -45,7 +46,6 @@ const PI = Math.PI;
 const TAU = PI * 2;
 const RAD = PI / 180;
 const DT = 1 / 200;
-const INK = "#3D2B1F";
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -53,16 +53,11 @@ const smooth = (t: number) => {
   const c = clamp(t);
   return c * c * (3 - 2 * c);
 };
-const smoother = (t: number) => {
-  const c = clamp(t);
-  return c * c * c * (c * (c * 6 - 15) + 10);
-};
 const mod = (x: number, n: number) => ((x % n) + n) % n;
 const V = (x = 0, y = 0): Pt => ({ x, y });
 const add = (a: Pt, b: Pt): Pt => V(a.x + b.x, a.y + b.y);
 const sub = (a: Pt, b: Pt): Pt => V(a.x - b.x, a.y - b.y);
 const mul = (a: Pt, s: number): Pt => V(a.x * s, a.y * s);
-const lerpPt = (a: Pt, b: Pt, t: number): Pt => V(mix(a.x, b.x, t), mix(a.y, b.y, t));
 const len = (a: Pt) => Math.hypot(a.x, a.y);
 const dist = (a: Pt, b: Pt) => len(sub(a, b));
 const unit = (a: Pt): Pt => mul(a, 1 / Math.max(0.000001, len(a)));
@@ -71,17 +66,6 @@ const rot = (a: Pt, r: number): Pt =>
 const polar = (r: number, a: number): Pt => V(r * Math.cos(a), r * Math.sin(a));
 const local = (m: { w: number; h: number }, p: { x: number; y: number }): Pt =>
   V(m.w * p.x, m.h * p.y);
-const hermite = (a: number, b: number, va: number, vb: number, t: number, T: number) => {
-  const u = clamp(t / T);
-  const u2 = u * u;
-  const u3 = u2 * u;
-  return (
-    (2 * u3 - 3 * u2 + 1) * a +
-    (u3 - 2 * u2 + u) * T * va +
-    (-2 * u3 + 3 * u2) * b +
-    (u3 - u2) * T * vb
-  );
-};
 
 class Spring {
   x: number;
@@ -101,44 +85,19 @@ class Spring {
   }
 }
 
-type DrawPhase =
-  | "idle"
-  | "anticipate"
-  | "reach"
-  | "contact"
-  | "pull"
-  | "drag"
-  | "latch"
-  | "release"
-  | "spin"
-  | "settle"
-  | "pause"
-  | "crouch"
-  | "react"
-  | "done"
-  | "return";
+type DrawPhase = "idle" | "pull" | "spin" | "settle" | "react" | "done";
 
 const PHASE_LABELS: Record<DrawPhase, string> = {
   idle: "拉下拉桿試試看",
-  anticipate: "準備伸手",
-  reach: "伸手中",
-  contact: "握住紅球",
-  pull: "往下拉",
-  drag: "握住拉桿",
-  latch: "扣住了",
-  release: "放手回彈",
-  spin: "滾輪轉動中",
-  settle: "即將停下",
-  pause: "抽到了",
-  crouch: "準備起跳",
-  react: "抽籤完成",
+  pull: "用力拉下中…",
+  spin: "滾筒旋轉中…",
+  settle: "快停下來了…",
+  react: "抽出來囉！",
   done: "抽籤完成",
-  return: "拉桿回位",
 };
 
-const bm = EMBER_RIG_META.ember_body;
 const mb = EMBER_RIG_META.machine_frame;
-const lm = EMBER_RIG_META.lever_shaft;
+const lm = EMBER_RIG_META.lever_hub;
 const sm = EMBER_RIG_META.scarf_tail;
 const machine = { x: 103, y: FLOOR - mb.h };
 const socket = add(V(machine.x, machine.y), local(mb, mb.leverSocket));
@@ -148,15 +107,13 @@ const lv = sub(knob, pivot);
 const nativeAngle = Math.atan2(lv.y, lv.x);
 const radius = 95;
 const leverScale = radius / len(lv);
-const REST = 38 * RAD;
-const END = 141 * RAD;
+const REST = 18 * RAD;
+const END = 128 * RAD;
 const ARC = END - REST;
-const bcx = bm.w * 0.495;
-const bcy = bm.h * 0.665;
-const drawScale = 0.79;
-const drawCenterX = 594;
-const THRESHOLD = 0.72;
 const STEP = 48 * RAD;
+const EMBER_DRAW_X = 594;
+const EMBER_SCALE = 0.8;
+
 const win = mb.windowBounds;
 const slices = EMBER_RIG_META.machine_base.screenSlices;
 const slopeOf = (s: readonly [number, number, number, number]) =>
@@ -261,22 +218,6 @@ function quad(
   triangle(image, imgW, imgH, [a, cc, d], [A, C, D], expand, c);
 }
 
-interface ReleaseState {
-  center: Pt;
-  vel: Pt;
-  rot: number;
-  angVel: number;
-  scale: number;
-  sx: number;
-  sy: number;
-  scaleVel: number;
-  feetAngles: [number, number];
-  nearPaw: Pt;
-  farPaw: Pt;
-  nearVec: Pt;
-  farVec: Pt;
-}
-
 interface StarParticle {
   x: number;
   y: number;
@@ -296,8 +237,8 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       accentHex,
       soundEnabled,
       slowMo,
-      disabled = false,
-      transparent = false,
+      disabled,
+      transparent,
       onRequestWinner,
       onDrawStart,
       onDrawSettled,
@@ -305,10 +246,10 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
     },
     ref,
   ) {
+    const prefersReducedMotion = Boolean(useReducedMotion());
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const reduced = Boolean(useReducedMotion());
-    const [assetsReady, setAssetsReady] = useState(false);
-    const [loadError, setLoadError] = useState(false);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [ready, setReady] = useState(false);
 
     const propsRef = useRef({
       items,
@@ -319,7 +260,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       slowMo,
       disabled,
       transparent,
-      reduced,
+      reduced: prefersReducedMotion,
       onRequestWinner,
       onDrawStart,
       onDrawSettled,
@@ -334,7 +275,7 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       slowMo,
       disabled,
       transparent,
-      reduced,
+      reduced: prefersReducedMotion,
       onRequestWinner,
       onDrawStart,
       onDrawSettled,
@@ -369,7 +310,6 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       let images: Record<EmberPartKey, HTMLImageElement> | null = null;
       let audioCtx: AudioContext | null = null;
 
-      // Offscreen paper/reel buffers
       const paperScale = 3;
       const paperW = 192;
       const paperH = 46;
@@ -393,52 +333,28 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
       let acc = 0;
       let phase: DrawPhase = propsRef.current.winner ? "done" : "idle";
       let phaseTime = 0;
-      let rootX = drawCenterX;
-      let rootY = 388;
-      let rootRot = 0;
-      let rootVel = V();
-      let rootAngVel = 0;
-      let rootScale = 1;
-      let rootScaleVel = 0;
-      let reachWeight = 0;
-      let mechanicalPull = 0;
-      let leverVel = 0;
-      let releaseState: ReleaseState | null = null;
-      let releaseElapsed = Infinity;
-      let releaseP = 0;
-      let manual = false;
-      let manualFinish = false;
-      let manualStartP = 0;
-      let manualTime = 0;
-      let dragEnded = false;
-      let dragCommit = false;
-      let dragRequest = 0;
-      let dragV = 0;
-      let pointerId: number | null = null;
-      let pointerDownAt = 0;
-      let pointerDownPos = V();
-      let pendingWinner: DrawItem | null = null;
+      let mechPull = 0;
       let angle = 0;
       let omega = 0;
       let spinStart = 0;
       let spinEnd = 0;
-      let spinSpeed = 0;
-      let reelTime = 0;
       let lastTickIndex = 0;
+      let manual = false;
+      let pointerId: number | null = null;
+      let downPos = V();
+      let downAt = 0;
+      let pendingWinner: DrawItem | null = null;
+      let settledItem: DrawItem | null = propsRef.current.winner;
       let stars: StarParticle[] = [];
-      let lastKnot: Pt | null = null;
-      let knotVelocity = V();
-      let knotAcceleration = V();
+      let reducedTimer = 0;
       const cloth = Array.from({ length: 6 }, (_, i) => new Spring(-0.1 - i * 0.018));
-      const sway = new Spring();
-      let localAccent = propsRef.current.accentHex || "#F97316";
+      const posePop = new Spring(0);
 
-      const REEL_ACCEL = 0.25;
-      const REEL_CRUISE = 0.95;
-      const REEL_DECEL = 0.9;
-      const REEL_TOTAL = REEL_ACCEL + REEL_CRUISE + REEL_DECEL;
+      const isBusy = () => phase !== "idle" && phase !== "done";
+      const leverAngle = (p: number) => REST + ARC * clamp(p, 0, 1);
+      const ballAt = (p: number) => add(socket, polar(radius, leverAngle(p) - PI / 2));
 
-      const sfx = (kind: "tick" | "grip" | "latch" | "win" | "land") => {
+      const sfx = (kind: "tick" | "grip" | "latch" | "win") => {
         if (!propsRef.current.soundEnabled || typeof window === "undefined") return;
         try {
           if (!audioCtx) {
@@ -455,8 +371,8 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
             f0: number,
             f1: number,
             dur: number,
-            gainVal: number,
-            type: OscillatorType = "sine",
+            vol: number,
+            type: OscillatorType = "triangle",
             delay = 0,
           ) => {
             if (!audioCtx) return;
@@ -464,9 +380,9 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
             const g = audioCtx.createGain();
             osc.type = type;
             osc.frequency.setValueAtTime(f0, now + delay);
-            osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + delay + dur);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(30, f1), now + delay + dur);
             g.gain.setValueAtTime(0.0001, now + delay);
-            g.gain.linearRampToValueAtTime(gainVal, now + delay + 0.008);
+            g.gain.linearRampToValueAtTime(vol, now + delay + 0.006);
             g.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
             osc.connect(g);
             g.connect(audioCtx.destination);
@@ -478,56 +394,13 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           else if (kind === "latch") {
             tone(165, 68, 0.12, 0.085, "triangle");
             tone(890, 320, 0.052, 0.028, "square", 0.025);
-          } else if (kind === "land") tone(125, 58, 0.115, 0.05, "triangle");
-          else if (kind === "win") {
-            tone(560, 1120, 0.22, 0.05);
+          } else if (kind === "win") {
+            tone(560, 1120, 0.22, 0.05, "triangle");
             tone(1350, 1650, 0.18, 0.022, "sine", 0.09);
           }
         } catch {
-          // Audio blocked or unsupported; keep visuals running.
+          // Ignore audio permission errors.
         }
-      };
-
-      const isBusy = () => !["idle", "done"].includes(phase);
-
-      const notifyPhase = () => {
-        propsRef.current.onPhaseChange?.(PHASE_LABELS[phase], isBusy());
-      };
-
-      const setPhase = (next: DrawPhase) => {
-        phase = next;
-        phaseTime = 0;
-        if (next === "contact") sfx("grip");
-        if (next === "latch") sfx("latch");
-        if (next === "react") {
-          const origin = V(drawCenterX, 182);
-          stars = [
-            [-91, 5, 11, -10, 39, 0],
-            [-55, -42, 7, -7, 52, 0.08],
-            [38, -45, 13, 7, 47, 0.035],
-            [80, -13, 9, 11, 44, 0.11],
-            [110, 24, 6, 14, 30, 0.18],
-            [-111, 45, 6, -15, 36, 0.15],
-          ].map(([x, y, r, vx, vy, delay], i) => ({
-            x: origin.x + x,
-            y: origin.y + y,
-            r,
-            vx,
-            vy,
-            delay,
-            seed: i * 1.8,
-          }));
-          sfx("win");
-        }
-        if ((next === "idle" || next === "done") && paperDirty) {
-          paperDirty = false;
-          buildPaper();
-          if (propsRef.current.winner) {
-            const idx = displaySeq.findIndex((i) => i.id === propsRef.current.winner?.id);
-            if (idx >= 0) angle = idx * STEP;
-          }
-        }
-        notifyPhase();
       };
 
       const buildPaper = () => {
@@ -578,512 +451,109 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         reelCacheKey = "";
       };
 
-      const leverAngle = (p: number) => REST + ARC * clamp(p, 0, 1);
-      const ballAt = (p: number) => add(socket, polar(radius, leverAngle(p) - PI / 2));
-      const gripPoints = (p: number) => {
-        const a = leverAngle(p);
-        const ball = ballAt(p);
-        return {
-          ball,
-          nearGrip: add(ball, V(5, 2)),
-          shaft: polar(1, a - PI / 2),
-          normal: polar(1, a),
-        };
-      };
-      const projectPull = (pos: Pt) => {
-        const d = sub(pos, socket);
-        let a = Math.atan2(d.y, d.x) + PI / 2;
-        if (a < -0.5) a += TAU;
-        return clamp((a - REST) / ARC);
-      };
-
-      const rootPlan = (p: number) => {
-        const gp = gripPoints(p);
-        const s = Math.sin(PI * p);
-        const r = -0.1 + 0.36 * p;
-        const scale = 1 + 0.012 * s;
-        const sc = drawScale * scale;
-        const wantDist = 49 + 3 * Math.cos(PI * p);
-        const armAng = (-34 + 54 * p) * RAD;
-        const wantSL = add(
-          gp.nearGrip,
-          V(wantDist * Math.cos(-armAng), wantDist * Math.sin(-armAng)),
-        );
-        const localSL = V((bm.shoulderL.x * bm.w - bcx) * sc, (bm.shoulderL.y * bm.h - bcy) * sc);
-        const center = sub(wantSL, rot(localSL, r));
-        return { x: center.x, y: center.y, r, scale };
-      };
-
-      const approachRoot = (
-        target: { x: number; y: number; r: number; scale?: number },
-        k = 1150,
-        d = 65,
-      ) => {
-        const ax = k * (target.x - rootX) - d * rootVel.x;
-        const ay = k * (target.y - rootY) - d * rootVel.y;
-        rootVel.x += ax * DT;
-        rootVel.y += ay * DT;
-        rootX += rootVel.x * DT;
-        rootY += rootVel.y * DT;
-        rootAngVel += (k * (target.r - rootRot) - d * rootAngVel) * DT;
-        rootRot += rootAngVel * DT;
-        rootScaleVel += (k * ((target.scale ?? 1) - rootScale) - d * rootScaleVel) * DT;
-        rootScale += rootScaleVel * DT;
-      };
-
-      const buildPose = () => {
-        const breathe = Math.sin(simTime * 2.4);
-        let center = V(rootX, rootY);
-        let r = rootRot;
-        let s = drawScale * rootScale;
-        let sx = s;
-        let sy = s;
-        let jump = 0;
-        let crouch = 0;
-        let joy = 0;
-        let surprise = 0;
-        let effort = 0;
-
-        if (releaseState && ["release", "spin"].includes(phase)) {
-          const q = releaseRoot(releaseElapsed);
-          center = q.center;
-          r = q.r;
-          s = q.s;
-          sx = q.sx;
-          sy = q.sy;
+      const setPhase = (next: DrawPhase) => {
+        phase = next;
+        phaseTime = 0;
+        if (next === "react") {
+          stars = [
+            [-85, -18, 11, -20, 42, 0],
+            [-42, -52, 8, -8, 52, 0.08],
+            [46, -48, 12, 14, 48, 0.04],
+            [88, -14, 9, 20, 44, 0.1],
+            [108, 22, 6, 26, 32, 0.16],
+          ].map(([ox, oy, r, vx, vy, delay], i) => ({
+            x: EMBER_DRAW_X + ox,
+            y: FLOOR - 180 + oy,
+            r,
+            vx,
+            vy,
+            delay,
+            seed: i * 1.7,
+          }));
+          posePop.set(0.08, 2.8);
+          sfx("win");
         }
-        if (["idle", "done", "pause", "settle"].includes(phase)) {
-          const w = phase === "settle" ? smooth(phaseTime / 0.2) : 1;
-          sy *= 1 + 0.008 * breathe * w;
-          sx *= 1 - 0.005 * breathe * w;
-          center.y -= (sy - s) * (bm.h - bcy);
-        }
-        if (phase === "pull" || phase === "drag" || phase === "latch") {
-          effort = smooth((mechanicalPull - 0.32) / 0.42);
-        }
-        if (phase === "release") effort = 1 - smooth(phaseTime / 0.15);
-        if (phase === "pause") surprise = smooth(phaseTime / 0.095);
-        if (phase === "crouch") {
-          crouch = smooth(phaseTime / 0.085);
-          surprise = 1 - crouch;
-        }
-        if (phase === "react") {
-          const t = phaseTime;
-          const u = clamp(t / 0.51);
-          crouch = 1 - smooth(t / 0.085);
-          jump = 4 * u * (1 - u) * (propsRef.current.reduced ? 32 : 76);
-          const land = t > 0.51 ? Math.sin((t - 0.51) * 32) * Math.exp(-(t - 0.51) * 13) : 0;
-          center.y -= jump;
-          center.y += 9 * land;
-          sx *= 1 + 0.065 * land - 0.036 * Math.sin(PI * u);
-          sy *= 1 - 0.092 * land + 0.055 * Math.sin(PI * u);
-          r += 0.035 * Math.sin(TAU * u);
-          joy = smooth(t / 0.12) * (1 - smooth((t - 0.62) / 0.31));
-        }
-        if (crouch) {
-          sx *= 1 + 0.072 * crouch;
-          sy *= 1 - 0.12 * crouch;
-          center.y += 11 * crouch;
-        }
-
-        const anchorLocal = (q: Pt) =>
-          add(center, rot(V((q.x - bcx) * sx, (q.y - bcy) * sy), r));
-        const anchor = (key: "shoulderL" | "shoulderR" | "footL" | "footR" | "scarfKnot" | "faceCenter") =>
-          anchorLocal(local(bm, bm[key]));
-        const knot = anchor("scarfKnot");
-        const facePt = anchor("faceCenter");
-        const ka = local(bm, bm.scarfKnot);
-        const tangent = sub(anchorLocal(add(ka, V(5, 0))), anchorLocal(add(ka, V(-5, 0))));
-        const knotAngle = Math.atan2(tangent.y, tangent.x);
-        const gp = gripPoints(mechanicalPull);
-        return {
-          center,
-          r,
-          s,
-          sx,
-          sy,
-          anchor,
-          face: facePt,
-          knot,
-          knotAngle,
-          ...gp,
-          jump,
-          crouch,
-          joy,
-          surprise,
-          effort,
-        };
-      };
-
-      const releaseRoot = (t: number) => {
-        const a = releaseState!;
-        const T = 0.43;
-        const u = clamp(t / T);
-        const bounce = t > T ? Math.exp(-(t - T) * 17) * Math.sin((t - T) * 34) : 0;
-        const x = hermite(a.center.x, drawCenterX, a.vel.x, 0, t, T);
-        const baseY = hermite(a.center.y, 388, a.vel.y, 0, t, T);
-        const arc = 4 * u * (1 - u);
-        const y = baseY - 49 * arc * arc + 8 * bounce;
-        const r = hermite(a.rot, 0, a.angVel, 0, t, T) - 0.075 * arc * arc + 0.025 * bounce;
-        const s = hermite(a.scale, drawScale, a.scaleVel, 0, t, T);
-        return {
-          center: V(x, y),
-          r,
-          s,
-          sx: mix(a.sx, s, smooth(u)) * (1 + 0.055 * bounce),
-          sy: mix(a.sy, s, smooth(u)) * (1 - 0.065 * bounce),
-        };
-      };
-
-      const solveArm = (side: 0 | 1, shoulder: Pt, target: Pt, s: number) => {
-        const far = side === 1;
-        const key = far ? "arm_right" : "arm_left";
-        const m = EMBER_RIG_META[key];
-        const nativeLen = dist(local(m, m.shoulder), local(m, m.paw));
-        const restLen = nativeLen * s;
-        const delta = sub(target, shoulder);
-        const distance = len(delta);
-        const dir = distance > 0.0001 ? unit(delta) : V(far ? 1 : -1, 0);
-        const d = clamp(distance, restLen * 0.62, restLen * 1.18);
-        return {
-          side,
-          shoulder,
-          paw: add(shoulder, mul(dir, d)),
-        };
-      };
-
-      const sweepPolar = (
-        shoulder: Pt,
-        v0: Pt,
-        v1: Pt,
-        u: number,
-        forceCW: -1 | 0 | 1,
-        recoil = 0,
-      ) => {
-        const a0 = Math.atan2(v0.y, v0.x);
-        let a1 = Math.atan2(v1.y, v1.x);
-        if (forceCW === 1) {
-          while (a1 < a0) a1 += TAU;
-        } else if (forceCW === -1) {
-          while (a1 > a0) a1 -= TAU;
-        } else {
-          let da = a1 - a0;
-          while (da > PI) da -= TAU;
-          while (da < -PI) da += TAU;
-          a1 = a0 + da;
-        }
-        return add(shoulder, polar(mix(len(v0), len(v1), u), mix(a0, a1, u) + recoil));
-      };
-
-      const restPaw = (p: ReturnType<typeof buildPose>, side: 0 | 1) => {
-        const sign = side ? 1 : -1;
-        const shoulder = p.anchor(side ? "shoulderR" : "shoulderL");
-        return add(shoulder, rot(V(sign * 22 * p.s, 68 * p.s), p.r));
-      };
-
-      const armPose = (p: ReturnType<typeof buildPose>, side: 0 | 1) => {
-        const shoulder = p.anchor(side ? "shoulderR" : "shoulderL");
-        const sign = side ? 1 : -1;
-        const rest = restPaw(p, side);
-        let paw = rest;
-        if (releaseState && ["release", "spin"].includes(phase)) {
-          const startVec = side ? releaseState.farVec : releaseState.nearVec;
-          const u = smooth(releaseElapsed / 0.32);
-          paw = sweepPolar(
-            shoulder,
-            startVec,
-            sub(rest, shoulder),
-            u,
-            0,
-            (side ? -0.1 : 0.12) * Math.sin(PI * u),
-          );
-        } else if (
-          ["reach", "anticipate", "contact", "pull", "drag", "latch", "return"].includes(phase)
-        ) {
-          if (side === 0) {
-            paw = sweepPolar(shoulder, sub(rest, shoulder), sub(p.nearGrip, shoulder), reachWeight, 1);
-          } else {
-            const balanceTarget = add(
-              shoulder,
-              rot(
-                V(
-                  45 * p.s,
-                  (-12 - 18 * mechanicalPull + Math.sin(simTime * 34) * 3.5 * p.effort) * p.s,
-                ),
-                p.r,
-              ),
-            );
-            paw = sweepPolar(shoulder, sub(rest, shoulder), sub(balanceTarget, shoulder), reachWeight, -1);
+        if ((next === "idle" || next === "done") && paperDirty) {
+          paperDirty = false;
+          buildPaper();
+          if (settledItem) {
+            const idx = displaySeq.findIndex((i) => i.id === settledItem?.id);
+            if (idx >= 0) angle = idx * STEP;
           }
-        } else if (phase === "react" || phase === "crouch") {
-          const raised = add(shoulder, rot(V(sign * 43 * p.s, -48 * p.s), p.r));
-          paw = lerpPt(rest, raised, p.joy);
-          paw.y += p.crouch * 8;
         }
-        return solveArm(side, shoulder, paw, p.s);
+        propsRef.current.onPhaseChange?.(PHASE_LABELS[next], isBusy());
       };
 
-      const feetPose = (p: ReturnType<typeof buildPose>) =>
-        ([0, 1] as const).map((side) => {
-          const sign = side ? 1 : -1;
-          const world = p.anchor(side ? "footR" : "footL");
-          let a = p.r + sign * 0.075;
-          if (["pull", "drag", "latch", "contact", "reach"].includes(phase)) {
-            a += sign * 0.22 * mechanicalPull + 0.12 * reachWeight;
-          } else if (releaseState && ["release", "spin"].includes(phase)) {
-            const u = smooth(releaseElapsed / 0.43);
-            a =
-              mix(releaseState.feetAngles[side], sign * 0.075, u) +
-              sign * 0.22 * Math.sin(PI * clamp(releaseElapsed / 0.43));
-          } else if (phase === "react") {
-            a += sign * 0.24 * clamp(p.jump / 70);
-          }
-          return { side, world, angle: a, key: (side ? "foot_right" : "foot_left") as "foot_right" | "foot_left" };
-        });
-
-      const captureRelease = () => {
-        const p = buildPose();
-        const arms = [armPose(p, 0), armPose(p, 1)];
-        const feet = feetPose(p);
-        releaseState = {
-          center: { ...p.center },
-          vel: { ...rootVel },
-          rot: p.r,
-          angVel: rootAngVel,
-          scale: p.s,
-          sx: p.sx,
-          sy: p.sy,
-          scaleVel: rootScaleVel * drawScale,
-          feetAngles: [feet[0].angle, feet[1].angle],
-          nearPaw: { ...arms[0].paw },
-          farPaw: { ...arms[1].paw },
-          nearVec: sub(arms[0].paw, arms[0].shoulder),
-          farVec: sub(arms[1].paw, arms[1].shoulder),
-        };
-        releaseElapsed = 0;
-        releaseP = mechanicalPull;
-      };
-
-      const startSpin = () => {
-        captureRelease();
-        const target = pendingWinner;
-        let idx = target ? displaySeq.findIndex((item) => item.id === target.id) : 0;
-        if (idx < 0) idx = 0;
+      const beginSpin = () => {
+        if (!pendingWinner) pendingWinner = propsRef.current.onRequestWinner();
+        if (!pendingWinner) {
+          setPhase("idle");
+          return;
+        }
+        const idx = displaySeq.findIndex((i) => i.id === pendingWinner?.id);
         spinStart = angle;
-        const current = angle / STEP;
-        const laps = propsRef.current.reduced ? 1 : 3;
-        const travel = mod(idx - current, displaySeq.length) + displaySeq.length * laps;
-        spinEnd = spinStart + travel * STEP;
-        spinSpeed = (spinEnd - spinStart) / (REEL_CRUISE + 0.5 * (REEL_ACCEL + REEL_DECEL));
-        reelTime = 0;
+        const cycle = STEP * displaySeq.length;
+        spinEnd = Math.ceil((spinStart + 2.4 * TAU) / cycle) * cycle + Math.max(0, idx) * STEP;
         lastTickIndex = Math.floor(angle / STEP);
-        setPhase("release");
+        sfx("latch");
+        setPhase("spin");
       };
 
-      const beginReturn = () => {
-        manual = false;
-        manualFinish = false;
-        releaseP = mechanicalPull;
-        releaseState = null;
-        releaseElapsed = Infinity;
-        pendingWinner = null;
-        setPhase("return");
+      const finishSpin = () => {
+        angle = spinEnd;
+        omega = 0;
+        if (pendingWinner) {
+          settledItem = pendingWinner;
+          pendingWinner = null;
+          propsRef.current.onDrawSettled(settledItem);
+        }
+        setPhase("react");
       };
 
-      const finishManual = () => {
-        if (dragCommit) {
-          if (!pendingWinner) pendingWinner = propsRef.current.onRequestWinner();
-          if (!pendingWinner) {
-            beginReturn();
+      controllerRef.current = {
+        triggerDraw: (winnerItem) => {
+          if (isBusy() || propsRef.current.disabled) return false;
+          pendingWinner = winnerItem;
+          settledItem = null;
+          manual = false;
+          stars = [];
+          propsRef.current.onDrawStart?.();
+          sfx("grip");
+          if (propsRef.current.reduced) {
+            reducedTimer = 0.22;
+            setPhase("spin");
+          } else {
+            posePop.set(0.05, 2.0);
+            mechPull = 0;
+            setPhase("pull");
+          }
+          return true;
+        },
+        reset: () => {
+          manual = false;
+          pointerId = null;
+          pendingWinner = null;
+          settledItem = null;
+          mechPull = 0;
+          reducedTimer = 0;
+          stars = [];
+          omega = 0;
+          posePop.set(0, 0);
+          setPhase("idle");
+        },
+        isBusy,
+        rebuildPaper: () => {
+          if (isBusy()) {
+            paperDirty = true;
             return;
           }
-          manualFinish = true;
-          manualStartP = mechanicalPull;
-          manualTime = 0;
-          propsRef.current.onDrawStart?.();
-          setPhase("pull");
-        } else {
-          beginReturn();
-        }
-      };
-
-      const stepPhysics = () => {
-        simTime += DT;
-        phaseTime += DT;
-        const t = phaseTime;
-        const prev = mechanicalPull;
-
-        if (phase === "anticipate") {
-          reachWeight = mechanicalPull = 0;
-          if (t >= 0.09 - 1e-8) setPhase("reach");
-        } else if (phase === "reach") {
-          reachWeight = smoother(t / 0.18);
-          mechanicalPull = 0;
-          if (t >= 0.18 - 1e-8) {
-            reachWeight = 1;
-            setPhase("contact");
+          buildPaper();
+          if (propsRef.current.winner) {
+            settledItem = propsRef.current.winner;
+            const idx = displaySeq.findIndex((i) => i.id === propsRef.current.winner?.id);
+            if (idx >= 0) angle = idx * STEP;
           }
-        } else if (phase === "contact") {
-          reachWeight = 1;
-          mechanicalPull = 0;
-          if (t >= 0.06 - 1e-8) {
-            if (manual) {
-              setPhase("drag");
-              if (dragEnded) finishManual();
-            } else {
-              setPhase("pull");
-            }
-          }
-        } else if (phase === "pull") {
-          reachWeight = 1;
-          if (manualFinish) {
-            manualTime += DT;
-            const T = Math.max(0.1, 0.51 * (1 - manualStartP));
-            mechanicalPull = mix(manualStartP, 1, smoother(manualTime / T));
-            if (manualTime >= T - 1e-8) {
-              mechanicalPull = 1;
-              setPhase("latch");
-            }
-          } else {
-            mechanicalPull = smoother(t / 0.51);
-            if (t >= 0.51 - 1e-8) {
-              mechanicalPull = 1;
-              setPhase("latch");
-            }
-          }
-        } else if (phase === "drag") {
-          reachWeight = 1;
-          dragV += (460 * (dragRequest - mechanicalPull) - 40 * dragV) * DT;
-          dragV = clamp(dragV, -2.7, 2.7);
-          mechanicalPull = clamp(mechanicalPull + dragV * DT);
-          if (dragEnded) finishManual();
-        } else if (phase === "latch") {
-          mechanicalPull = reachWeight = 1;
-          if (t >= 0.11 - 1e-8 && pendingWinner) startSpin();
-        } else if (phase === "release" || phase === "spin") {
-          releaseElapsed += DT;
-          reelTime += DT;
-          reachWeight = 1 - smooth(releaseElapsed / 0.32);
-          mechanicalPull = releaseP * (1 - smoother((releaseElapsed - 0.035) / 0.225));
-          let travel = 0;
-          let v = 0;
-          if (reelTime < REEL_ACCEL) {
-            const u = clamp(reelTime / REEL_ACCEL);
-            v = spinSpeed * smooth(u);
-            travel = spinSpeed * REEL_ACCEL * (u * u * u - 0.5 * u * u * u * u);
-          } else if (reelTime < REEL_ACCEL + REEL_CRUISE) {
-            v = spinSpeed;
-            travel = spinSpeed * (REEL_ACCEL * 0.5 + reelTime - REEL_ACCEL);
-          } else {
-            const u = clamp((reelTime - REEL_ACCEL - REEL_CRUISE) / REEL_DECEL);
-            v = spinSpeed * (1 - smooth(u));
-            travel =
-              spinSpeed * (REEL_ACCEL * 0.5 + REEL_CRUISE + REEL_DECEL * (u - u * u * u + 0.5 * u * u * u * u));
-          }
-          angle = spinStart + travel;
-          omega = v;
-          const tick = Math.floor(angle / STEP);
-          if (tick !== lastTickIndex) {
-            if (omega < 14 || tick % 3 === 0) sfx("tick");
-            lastTickIndex = tick;
-          }
-          if (releaseElapsed - DT < 0.43 && releaseElapsed >= 0.43) sfx("land");
-          if (phase === "release" && t >= 0.26 - 1e-8) setPhase("spin");
-          if (reelTime >= REEL_TOTAL - 1e-8) {
-            angle = spinEnd;
-            omega = 0;
-            mechanicalPull = 0;
-            setPhase("settle");
-          }
-        } else if (phase === "settle") {
-          let a = 0;
-          if (t < 0.125) a = 8 * smooth(t / 0.125);
-          else if (t < 0.245) a = mix(8, -2, smooth((t - 0.125) / 0.12));
-          else a = mix(-2, 0, smooth((t - 0.245) / 0.115));
-          const next = spinEnd + a * RAD;
-          omega = (next - angle) / DT;
-          angle = next;
-          if (t >= 0.36 - 1e-8) {
-            angle = spinEnd;
-            omega = 0;
-            const settled = pendingWinner;
-            pendingWinner = null;
-            if (settled) {
-              localAccent = settled.colorHex;
-              propsRef.current.onDrawSettled(settled);
-            }
-            setPhase("pause");
-          }
-        } else if (phase === "pause") {
-          if (t >= 0.18 - 1e-8) setPhase("crouch");
-        } else if (phase === "crouch") {
-          if (t >= 0.085 - 1e-8) setPhase("react");
-        } else if (phase === "react") {
-          if (t - DT < 0.51 && t >= 0.51) sfx("land");
-          if (t >= 0.93 - 1e-8) setPhase("done");
-        } else if (phase === "return") {
-          mechanicalPull = releaseP * (1 - smoother(t / 0.26));
-          reachWeight = 1 - smooth(t / 0.32);
-          if (t >= 0.34 - 1e-8) {
-            mechanicalPull = reachWeight = 0;
-            setPhase("idle");
-          }
-        }
-
-        leverVel = (mechanicalPull - prev) / DT;
-        const idle = { x: drawCenterX, y: 388, r: 0, scale: 1 };
-        if (!["release", "spin"].includes(phase)) {
-          if (phase === "anticipate") {
-            const u = smooth(phaseTime / 0.09);
-            approachRoot({ x: drawCenterX + 5 * u, y: 388 + 6 * u, r: 0.042 * u, scale: 1 - 0.035 * u }, 1500, 73);
-          } else if (phase === "reach") {
-            const u = smoother(phaseTime / 0.18);
-            const a = rootPlan(0);
-            approachRoot({ x: mix(drawCenterX + 5, a.x, u), y: mix(394, a.y, u), r: mix(0.042, a.r, u), scale: mix(0.965, 1, u) }, 3300, 108);
-          } else if (phase === "contact") {
-            approachRoot(rootPlan(0), 3900, 116);
-          } else if (["pull", "drag", "latch"].includes(phase)) {
-            const a = rootPlan(mechanicalPull);
-            if (phase === "latch") {
-              const u = Math.sin(PI * clamp(phaseTime / 0.11));
-              a.y += 6 * u;
-              a.r += 0.034 * u;
-              a.scale -= 0.032 * u;
-            }
-            approachRoot(a, 2600, 96);
-          } else if (phase === "return") {
-            const a = rootPlan(mechanicalPull);
-            const u = smooth(phaseTime / 0.34);
-            approachRoot({ x: mix(a.x, idle.x, u), y: mix(a.y, idle.y, u), r: mix(a.r, 0, u), scale: 1 }, 1800, 80);
-          } else {
-            approachRoot(idle, 600, 46);
-          }
-        } else if (releaseState) {
-          const q = releaseRoot(releaseElapsed);
-          rootVel = mul(sub(q.center, V(rootX, rootY)), 1 / DT);
-          rootAngVel = (q.r - rootRot) / DT;
-          rootX = q.center.x;
-          rootY = q.center.y;
-          rootRot = q.r;
-          rootScale = q.s / drawScale;
-        }
-
-        const p = buildPose();
-        if (!lastKnot) lastKnot = { ...p.knot };
-        const v = mul(sub(p.knot, lastKnot), 1 / DT);
-        const a = mul(sub(v, knotVelocity), 1 / DT);
-        knotAcceleration = lerpPt(knotAcceleration, a, 0.065);
-        knotVelocity = lerpPt(knotVelocity, v, 0.32);
-        lastKnot = { ...p.knot };
-        const force = clamp(knotAcceleration.x * 0.000065 + knotVelocity.x * 0.00065, -0.8, 0.8);
-        sway.tick(clamp(-leverVel * 0.035, -0.22, 0.22), 95, 15);
-        for (let i = 0; i < 6; i++) {
-          const q = (i + 1) / 6;
-          const parent = i ? cloth[i - 1].x : -0.1;
-          const idleSway = -0.095 - 0.14 * q + Math.sin(simTime * 2.5 - i * 0.26) * 0.018;
-          const target = idleSway * 0.52 + parent * 0.48 + force * q * 0.72 - mechanicalPull * 0.36 * q;
-          cloth[i].tick(clamp(target, -1.2, 1.2), 125 - i * 10, 16 - i * 0.66);
-        }
+        },
       };
 
       const renderBarrel = (a: number) => {
@@ -1156,52 +626,124 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         }
       };
 
-      const drawEllipse = (x: number, y: number, rx: number, ry: number, fill: string) => {
-        ctx.beginPath();
-        ctx.ellipse(x, y, Math.max(0.01, rx), Math.max(0.01, ry), 0, 0, TAU);
-        ctx.fillStyle = fill;
-        ctx.fill();
-      };
-      const drawLine = (pts: Pt[], color = INK, width = 3) => {
-        if (pts.length < 2) return;
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.stroke();
-      };
-      const drawCurve = (x: number, y: number, cx: number, cy: number, ex: number, ey: number, width = 3) => {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(cx, cy, ex, ey);
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = width;
-        ctx.lineCap = "round";
-        ctx.stroke();
-      };
-      const withAlpha = (a: number, fn: () => void) => {
-        if (a <= 0.0001) return;
+      const drawScarfTail = (
+        knotPt: Pt,
+        knotAngle: number,
+        scScale: number,
+        accent: string,
+      ) => {
+        if (!images) return;
+        const scarfImg = getTintedEmberSprite(images, "scarf_tail", accent);
+        const k = local(sm, sm.knot);
+        const split = sm.tailStartY * sm.h;
         ctx.save();
-        ctx.globalAlpha *= clamp(a);
-        fn();
+        ctx.translate(knotPt.x, knotPt.y);
+        ctx.rotate(knotAngle);
+        ctx.scale(scScale, scScale);
+        ctx.translate(-k.x, -k.y);
+        ctx.drawImage(scarfImg, 0, 0, sm.w, split + 0.8, 0, 0, sm.w, split + 0.8);
         ctx.restore();
+
+        const nodes: Pt[] = [add(knotPt, rot(V(0, (split - k.y) * scScale), knotAngle))];
+        const angles: number[] = [];
+        const seg = ((sm.h - split) * scScale) / 6;
+        for (let i = 0; i < 6; i++) {
+          const ang = knotAngle + cloth[i].x;
+          angles.push(ang);
+          nodes.push(add(nodes[i], rot(V(0, seg), ang)));
+        }
+        const halfL = k.x * scScale;
+        const halfR = (sm.w - k.x) * scScale;
+        const edges = nodes.map((node, i) => {
+          const ang =
+            i === 0 ? knotAngle : i === 6 ? angles[5] : (angles[i - 1] + angles[i]) * 0.5;
+          return [add(node, rot(V(-halfL, 0), ang)), add(node, rot(V(halfR, 0), ang))] as const;
+        });
+        for (let i = 0; i < 6; i++) {
+          const y0 = split + ((sm.h - split) * i) / 6;
+          const y1 = split + ((sm.h - split) * (i + 1)) / 6;
+          quad(
+            scarfImg,
+            sm.w,
+            sm.h,
+            0,
+            y0,
+            sm.w,
+            y1,
+            edges[i][0],
+            edges[i][1],
+            edges[i + 1][1],
+            edges[i + 1][0],
+            0.52,
+            ctx,
+          );
+        }
+      };
+
+      const stepPhysics = (dt: number) => {
+        simTime += dt;
+        phaseTime += dt;
+
+        if (propsRef.current.reduced && phase === "spin" && reducedTimer > 0) {
+          reducedTimer -= dt;
+          if (reducedTimer <= 0 && pendingWinner) {
+            const doneWinner = pendingWinner;
+            pendingWinner = null;
+            settledItem = doneWinner;
+            const idx = displaySeq.findIndex((i) => i.id === doneWinner.id);
+            if (idx >= 0) angle = idx * STEP;
+            omega = 0;
+            sfx("win");
+            propsRef.current.onDrawSettled(doneWinner);
+            setPhase("done");
+          }
+          return;
+        }
+
+        if (phase === "pull" && !manual) {
+          mechPull = smooth(phaseTime / 0.56);
+          if (phaseTime >= 0.62) beginSpin();
+        } else if (phase === "spin") {
+          const T = 1.65;
+          const u = clamp(phaseTime / T);
+          const eased = 1 - (1 - u) ** 3;
+          const prev = angle;
+          angle = mix(spinStart, spinEnd, eased);
+          omega = (angle - prev) / dt;
+          mechPull = Math.max(0, mechPull - dt * 2.4);
+          const tickIdx = Math.floor(angle / STEP);
+          if (tickIdx !== lastTickIndex) {
+            lastTickIndex = tickIdx;
+            sfx("tick");
+          }
+          if (phaseTime >= T) finishSpin();
+        } else if (phase === "react") {
+          mechPull = Math.max(0, mechPull - dt * 3.0);
+          if (phaseTime >= 0.95) setPhase("done");
+        } else if (!manual) {
+          mechPull = Math.max(0, mechPull - dt * 3.5);
+        }
+
+        posePop.tick(0, 220, 16, dt);
+        for (let i = 0; i < 6; i++) {
+          const q = (i + 1) / 6;
+          const parent = i ? cloth[i - 1].x : -0.1;
+          const sway = -0.095 - 0.14 * q + Math.sin(simTime * 2.6 - i * 0.26) * 0.022;
+          const pullLag = phase === "pull" ? -0.32 * q * mechPull : 0;
+          cloth[i].tick(clamp(sway * 0.52 + parent * 0.48 + pullLag, -1.2, 1.2), 125 - i * 10, 16 - i * 0.66, dt);
+        }
       };
 
       const render = () => {
-        if (!canvas.width) return;
+        if (!canvas.width || !images) return;
         const dark = propsRef.current.theme === "dark";
         const isTransparent = Boolean(propsRef.current.transparent);
         ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
-        ctx.globalAlpha = 1;
+        ctx.clearRect(0, 0, W, H);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
 
-        if (isTransparent) {
-          ctx.clearRect(0, 0, W, H);
-        } else {
+        if (!isTransparent) {
           const bg = ctx.createRadialGradient(390, 230, 18, 400, 270, 515);
           bg.addColorStop(0, dark ? "#38302b" : "#fffaf1");
           bg.addColorStop(0.67, dark ? "#282426" : "#f6ecdc");
@@ -1210,30 +752,32 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           ctx.fillRect(0, 0, W, H);
         }
 
-        if (!images) return;
-        const activeHex = isBusy() ? localAccent : propsRef.current.winner?.colorHex || propsRef.current.accentHex || localAccent;
-        const p = buildPose();
-        const arms = [armPose(p, 0), armPose(p, 1)];
-        const feet = feetPose(p);
-
-        const drawShadow = (x: number, y: number, rx: number, ry: number, a: number) => {
+        const shadow = (x: number, y: number, rx: number, ry: number, a: number) => {
           ctx.save();
           ctx.translate(x, y);
           ctx.scale(rx, ry);
           const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
           g.addColorStop(0, `rgba(58,32,17,${a})`);
-          g.addColorStop(0.55, `rgba(58,32,17,${a * 0.47})`);
           g.addColorStop(1, "rgba(58,32,17,0)");
           ctx.fillStyle = g;
           ctx.fillRect(-1, -1, 2, 2);
           ctx.restore();
         };
-        drawShadow(machine.x + mb.w * 0.49, FLOOR + 3, 196, 22, 0.27);
-        const elevation = Math.max(0, FLOOR - (p.center.y + (bm.h - bcy) * p.sy));
-        const shadowScale = 1 - clamp(elevation / 300) * 0.4;
-        drawShadow(p.center.x, FLOOR + 5, 134 * p.s * shadowScale, 17 * shadowScale, 0.26 * shadowScale);
+        shadow(machine.x + mb.w * 0.49, FLOOR + 3, 196, 22, 0.27);
 
-        // Machine + cylinder drum
+        // Entire lever axle (silver rod + circular honey-wood boss) rotates smoothly flush against the cabinet wall
+        const drawLeverPart = (key: "lever_rod" | "lever_hub" | "lever_ball") => {
+          ctx.save();
+          ctx.translate(socket.x, socket.y);
+          ctx.rotate(leverAngle(mechPull) - PI / 2 - nativeAngle);
+          ctx.scale(leverScale, leverScale);
+          ctx.drawImage(images![key], -pivot.x, -pivot.y, lm.w, lm.h);
+          ctx.restore();
+        };
+        drawLeverPart("lever_rod");
+        drawLeverPart("lever_hub");
+
+        // Wooden slot machine + curved drum drawn ON TOP of the axle's inner edge
         renderScreen();
         ctx.save();
         ctx.translate(machine.x, machine.y);
@@ -1271,246 +815,141 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
         ctx.drawImage(images.machine_frame, 0, 0, mb.w, mb.h);
         ctx.restore();
 
-        const drawLeverPart = (key: "lever_shaft" | "lever_ball") => {
-          ctx.save();
-          ctx.translate(socket.x, socket.y);
-          ctx.rotate(leverAngle(mechanicalPull) - PI / 2 - nativeAngle);
-          ctx.scale(leverScale, leverScale);
-          ctx.drawImage(images![key], -pivot.x, -pivot.y, lm.w, lm.h);
-          ctx.restore();
-        };
-        drawLeverPart("lever_shaft");
-
-        // Feet
-        for (const f of feet) {
-          const fm = EMBER_RIG_META[f.key];
-          const q = local(fm, fm.ankle);
-          ctx.save();
-          ctx.translate(f.world.x, f.world.y);
-          ctx.rotate(f.angle);
-          ctx.scale(p.s * 0.93, p.s * 0.93);
-          ctx.drawImage(images[f.key], -q.x, -q.y, fm.w, fm.h);
-          ctx.restore();
-        }
-
-        const drawBodyLayer = (key: "ember_body" | "scarf_band") => {
-          const sp = getTintedEmberSprite(images!, key, activeHex);
-          ctx.save();
-          ctx.translate(p.center.x, p.center.y);
-          ctx.rotate(p.r);
-          ctx.scale(p.sx, p.sy);
-          ctx.translate(-bcx, -bcy);
-          ctx.drawImage(sp, 0, 0, bm.w, bm.h);
-          ctx.restore();
-        };
-        drawBodyLayer("ember_body");
         drawLeverPart("lever_ball");
 
-        const paintArm = (a: { side: 0 | 1; shoulder: Pt; paw: Pt }) => {
-          const key = a.side === 1 ? "arm_right" : "arm_left";
-          const m = EMBER_RIG_META[key];
-          const nativeS = local(m, m.shoulder);
-          const nativeP = local(m, m.paw);
-          const src = sub(nativeP, nativeS);
-          const srcAngle = Math.atan2(src.y, src.x);
-          const nativeLen = len(src);
-          const v = sub(a.paw, a.shoulder);
-          const curLen = len(v);
-          if (curLen < 0.01) return;
-          const stretch = clamp(curLen / (nativeLen * p.s), 0.78, 1.22);
-          ctx.save();
-          ctx.translate(a.shoulder.x, a.shoulder.y);
-          ctx.rotate(Math.atan2(v.y, v.x));
-          ctx.scale(curLen / nativeLen, p.s / Math.sqrt(stretch));
-          ctx.rotate(-srcAngle);
-          ctx.translate(-nativeS.x, -nativeS.y);
-          ctx.drawImage(images![key], 0, 0, m.w, m.h);
-          ctx.restore();
-        };
-        paintArm(arms[1]);
-        paintArm(arms[0]);
-        drawBodyLayer("scarf_band");
+        // Scarf color strictly locked to logged-in user's own camp group color
+        const userAccent = propsRef.current.accentHex || "#F97316";
+        const breathe = Math.sin(simTime * 2.4);
+        const isPulling = phase === "pull";
+        const activeWinner = settledItem ?? propsRef.current.winner;
+        const isCheering = (phase === "react" || phase === "done") && Boolean(activeWinner);
+        const poseKey = isPulling ? "ember_pull" : isCheering ? "ember_cheer" : "ember_idle";
+        const pm = EMBER_RIG_META[poseKey];
+        const bodyImg = getTintedEmberSprite(images, poseKey, userAccent);
 
-        // Scarf knot + 6-segment cloth tail
-        const scarfImg = getTintedEmberSprite(images, "scarf_tail", activeHex);
-        const k = local(sm, sm.knot);
-        const split = sm.tailStartY * sm.h;
-        const scScale = p.s * 0.86;
-        ctx.save();
-        ctx.translate(p.knot.x, p.knot.y);
-        ctx.rotate(p.knotAngle);
-        ctx.scale(scScale, scScale);
-        ctx.translate(-k.x, -k.y);
-        ctx.drawImage(scarfImg, 0, 0, sm.w, split + 0.8, 0, 0, sm.w, split + 0.8);
-        ctx.restore();
+        let cx = EMBER_DRAW_X;
+        let cy = FLOOR;
+        let r = 0;
+        const sx = EMBER_SCALE * (1 - 0.008 * breathe - posePop.x * 0.55);
+        const sy = EMBER_SCALE * (1 + 0.01 * breathe + posePop.x * 0.85);
+        let hop = 0;
 
-        const nodes: Pt[] = [add(p.knot, rot(V(0, (split - k.y) * scScale), p.knotAngle))];
-        const angles: number[] = [];
-        const seg = ((sm.h - split) * scScale) / 6;
-        for (let i = 0; i < 6; i++) {
-          const ang = p.knotAngle + cloth[i].x;
-          angles.push(ang);
-          nodes.push(add(nodes[i], rot(V(0, seg), ang)));
-        }
-        const halfL = k.x * scScale;
-        const halfR = (sm.w - k.x) * scScale;
-        const edges = nodes.map((node, i) => {
-          const ang =
-            i === 0 ? p.knotAngle : i === 6 ? angles[5] : (angles[i - 1] + angles[i]) * 0.5;
-          return [add(node, rot(V(-halfL, 0), ang)), add(node, rot(V(halfR, 0), ang))] as const;
-        });
-        for (let i = 0; i < 6; i++) {
-          const y0 = split + ((sm.h - split) * i) / 6;
-          const y1 = split + ((sm.h - split) * (i + 1)) / 6;
-          quad(
-            scarfImg,
-            sm.w,
-            sm.h,
-            0,
-            y0,
-            sm.w,
-            y1,
-            edges[i][0],
-            edges[i][1],
-            edges[i + 1][1],
-            edges[i + 1][0],
-            0.52,
-            ctx,
+        if (isPulling) {
+          const pullMeta = EMBER_RIG_META.ember_pull;
+          const ball = ballAt(mechPull);
+          const targetGrip = add(ball, V(11, 2));
+          r = -0.1 + 0.3 * mechPull;
+          const localGrip = V(
+            (pullMeta.gripHand.x - pullMeta.headCenter.x) * pullMeta.w * sx,
+            (pullMeta.gripHand.y - 1) * pullMeta.h * sy,
           );
+          const baseFoot = sub(targetGrip, rot(localGrip, r));
+          cx = baseFoot.x;
+          cy = baseFoot.y;
+          shadow(cx, FLOOR + 5, 92, 14, 0.22);
+        } else {
+          if (phase === "react") {
+            const u = clamp(phaseTime / 0.56);
+            hop = 4 * u * (1 - u) * 68;
+            r = 0.03 * Math.sin(TAU * u);
+          }
+          cy = FLOOR - hop;
+          shadow(cx, FLOOR + 5, 102 * (1 - hop / 240), 15, 0.26 * (1 - hop / 300));
         }
 
-        // Face
-        const blinkPhase = mod(simTime + 0.37, 3.87);
-        const open = 1 - 0.97 * Math.exp(-((blinkPhase - 0.12) ** 2) / 0.0013);
+        const drawX = -pm.w * pm.headCenter.x;
+        const drawY = -pm.h;
+        const anchor = (pt: Pt) =>
+          add(
+            V(cx, cy),
+            rot(V((pt.x - pm.headCenter.x) * pm.w * sx, (pt.y - 1) * pm.h * sy), r),
+          );
+
         ctx.save();
-        ctx.translate(p.face.x, p.face.y);
-        ctx.rotate(p.r);
-        ctx.scale(p.sx, p.sy);
-        withAlpha(clamp(1 - p.effort - p.joy), () => {
-          drawEllipse(-34, -3, 6.4, Math.max(0.6, 9.7 * open), INK);
-          if (open > 0.35) drawEllipse(-32.2, -3 - 3.6 * open, 1.8, 2.2 * open, "#fff5df");
-          drawEllipse(34, -3, 6.4, Math.max(0.6, 9.7 * open), INK);
-          if (open > 0.35) drawEllipse(35.8, -3 - 3.6 * open, 1.8, 2.2 * open, "#fff5df");
-        });
-        withAlpha(p.effort, () => {
-          for (const sign of [-1, 1]) {
-            const x = sign * 34;
-            drawLine([V(x + sign * 9, -10), V(x - sign * 6, -3), V(x + sign * 8, 1)], INK, 4.5);
-            drawLine([V(x - sign * 3, -20), V(x + sign * 5, -24)], INK, 3);
-          }
-        });
-        withAlpha(p.joy, () => {
-          drawCurve(-45, -2, -34, -20, -23, -2, 4.5);
-          drawCurve(23, -2, 34, -20, 45, -2, 4.5);
-        });
-        withAlpha(clamp(1 - p.joy - p.effort - p.surprise), () => {
-          drawCurve(-10, 7, -5, 15, 0, 8, 3.2);
-          drawCurve(0, 8, 5, 15, 10, 7, 3.2);
-        });
-        withAlpha(p.effort, () => {
-          drawCurve(4, 3, -7, 4, -1, 10, 3.2);
-          drawCurve(-1, 10, -8, 16, 4, 17, 3.2);
-        });
-        withAlpha(p.surprise * (1 - p.effort) * (1 - p.joy), () => {
-          drawEllipse(0, 9, 6.2, 8.2, INK);
-          drawEllipse(0, 11, 3.7, 4.3, "#f58e7c");
-        });
-        withAlpha(p.joy, () => {
-          ctx.beginPath();
-          ctx.moveTo(-13, 5);
-          ctx.quadraticCurveTo(0, 13, 13, 5);
-          ctx.bezierCurveTo(11, 25, -10, 25, -13, 5);
-          ctx.fillStyle = INK;
-          ctx.fill();
-          drawEllipse(0, 16, 7.5, 3.5, "#f58c78");
-        });
-        withAlpha(clamp(p.effort * 0.95 + p.surprise * 0.76), () => {
-          ctx.save();
-          ctx.translate(64, -29 + Math.sin(simTime * 5) * 2);
-          ctx.scale(0.9, 0.9);
-          ctx.beginPath();
-          ctx.moveTo(0, -12);
-          ctx.bezierCurveTo(-2, -5, -10, 1, -5, 7);
-          ctx.bezierCurveTo(0, 12, 8, 7, 6, 1);
-          ctx.closePath();
-          ctx.fillStyle = "#80d8ed";
-          ctx.fill();
-          ctx.strokeStyle = "#4d91ad";
-          ctx.lineWidth = 1.7;
-          ctx.stroke();
-          drawEllipse(1, -1, 1.5, 3, "#eafaff");
-          ctx.restore();
-        });
+        ctx.translate(cx, cy);
+        ctx.rotate(r);
+        ctx.scale(sx, sy);
+        ctx.drawImage(bodyImg, drawX, drawY, pm.w, pm.h);
         ctx.restore();
 
-        // Sparkle stars on react
-        if (phase === "react") {
+        drawScarfTail(anchor(pm.scarfKnot), r, EMBER_SCALE * 0.84, userAccent);
+
+        const facePt = anchor(pm.faceCenter);
+        const expr = isPulling
+          ? "squint"
+          : phase === "spin"
+            ? "curious"
+            : isCheering
+              ? "happy"
+              : "normal";
+        ctx.save();
+        ctx.translate(facePt.x, facePt.y);
+        ctx.rotate(r);
+        ctx.scale(sx * 0.84, sy * 0.84);
+        drawEmberFace(ctx, expr, simTime, isPulling ? -3 : 0, dark);
+        ctx.restore();
+
+        if (phase === "react" || phase === "done") {
           for (const q of stars) {
             const st = phaseTime - q.delay;
             if (st < 0) continue;
-            const op = smooth(st / 0.12) * (1 - smooth((st - 0.52) / 0.29));
-            const rStar = q.r * (0.83 + 0.17 * Math.sin(st * 19 + q.seed));
-            withAlpha(op, () => {
-              ctx.save();
-              ctx.translate(q.x + q.vx * st, q.y - q.vy * st);
-              ctx.beginPath();
-              ctx.moveTo(0, -rStar);
-              ctx.quadraticCurveTo(rStar * 0.11, -rStar * 0.13, rStar * 0.74, 0);
-              ctx.quadraticCurveTo(rStar * 0.11, rStar * 0.13, 0, rStar);
-              ctx.quadraticCurveTo(-rStar * 0.11, rStar * 0.13, -rStar * 0.74, 0);
-              ctx.quadraticCurveTo(-rStar * 0.11, -rStar * 0.13, 0, -rStar);
-              ctx.fillStyle = "#ffe192";
-              ctx.fill();
-              ctx.strokeStyle = "#b98536";
-              ctx.lineWidth = 1.1;
-              ctx.stroke();
-              ctx.restore();
-            });
+            const op = smooth(st / 0.12) * (1 - smooth((st - 0.55) / 0.34));
+            if (op <= 0.01) continue;
+            const sr = q.r * (0.85 + 0.15 * Math.sin(st * 18 + q.seed));
+            ctx.save();
+            ctx.globalAlpha = op;
+            ctx.translate(q.x + q.vx * st, q.y - q.vy * st);
+            ctx.beginPath();
+            ctx.moveTo(0, -sr);
+            ctx.quadraticCurveTo(sr * 0.12, -sr * 0.14, sr * 0.78, 0);
+            ctx.quadraticCurveTo(sr * 0.12, sr * 0.14, 0, sr);
+            ctx.quadraticCurveTo(-sr * 0.12, sr * 0.14, -sr * 0.78, 0);
+            ctx.quadraticCurveTo(-sr * 0.12, -sr * 0.14, 0, -sr);
+            ctx.fillStyle = "#FFE192";
+            ctx.fill();
+            ctx.strokeStyle = "#B98536";
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            ctx.restore();
           }
         }
       };
 
-      const syncSize = () => {
-        const cssW = canvas.clientWidth || canvas.getBoundingClientRect().width;
-        if (cssW <= 0) return;
-        const dpr = Math.min(3, window.devicePixelRatio || 1);
-        const w = Math.max(W, Math.round(cssW * dpr));
-        const h = Math.max(H, Math.round((w * H) / W));
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w;
-          canvas.height = h;
-        }
-        render();
-      };
-
-      const toWorld = (e: PointerEvent): Pt => {
+      const toWorld = (e: PointerEvent) => {
         const r = canvas.getBoundingClientRect();
         return V(((e.clientX - r.left) * W) / r.width, ((e.clientY - r.top) * H) / r.height);
       };
 
       const onPointerDown = (e: PointerEvent) => {
-        if (!images || propsRef.current.disabled || isBusy() || propsRef.current.items.length === 0) return;
-        const pos = toWorld(e);
-        if (dist(pos, ballAt(mechanicalPull)) > 36) return;
-        e.preventDefault();
+        if (propsRef.current.disabled || isBusy()) return;
+        if (phase !== "idle" && phase !== "done") return;
+        const p = toWorld(e);
+        if (dist(p, ballAt(mechPull)) > 64) return;
+        const nextWinner = propsRef.current.onRequestWinner();
+        if (!nextWinner) return;
+
         pointerId = e.pointerId;
-        pointerDownAt = performance.now();
-        pointerDownPos = pos;
+        downPos = p;
+        downAt = performance.now();
         canvas.setPointerCapture?.(e.pointerId);
         manual = true;
-        manualFinish = false;
-        dragEnded = false;
-        dragCommit = false;
-        dragRequest = projectPull(pos);
-        setPhase("anticipate");
+        pendingWinner = nextWinner;
+        settledItem = null;
+        stars = [];
+        propsRef.current.onDrawStart?.();
+        sfx("grip");
+        setPhase("pull");
       };
 
       const onPointerMove = (e: PointerEvent) => {
-        if (pointerId !== e.pointerId) return;
-        dragRequest = projectPull(toWorld(e));
+        if (pointerId !== e.pointerId || !manual) return;
+        const d = sub(toWorld(e), socket);
+        let a = Math.atan2(d.y, d.x) + PI / 2;
+        if (a < -0.5) a += TAU;
+        mechPull = clamp((a - REST) / ARC);
       };
 
-      const onPointerEnd = (e: PointerEvent) => {
+      const onPointerUp = (e: PointerEvent) => {
         if (pointerId !== e.pointerId) return;
         try {
           canvas.releasePointerCapture?.(e.pointerId);
@@ -1518,167 +957,112 @@ export const EmberSlotCanvas = forwardRef<EmberSlotCanvasHandle, EmberSlotCanvas
           // Ignore already-released capture.
         }
         pointerId = null;
-        if (manual) {
-          const isQuickTap =
-            dist(toWorld(e), pointerDownPos) < 10 &&
-            performance.now() - pointerDownAt < 280 &&
-            mechanicalPull < 0.25;
-          if (isQuickTap) {
-            const nextWinner = propsRef.current.onRequestWinner();
-            if (nextWinner) {
-              manual = false;
-              manualFinish = false;
-              dragEnded = false;
-              dragCommit = false;
-              pendingWinner = nextWinner;
-              propsRef.current.onDrawStart?.();
-              if (phase === "drag") setPhase("pull");
-              return;
-            }
+        const quick = dist(toWorld(e), downPos) < 12 && performance.now() - downAt < 280;
+        manual = false;
+        if (quick && pendingWinner) {
+          if (propsRef.current.reduced) {
+            reducedTimer = 0.22;
+            setPhase("spin");
+          } else {
+            setPhase("pull");
           }
-          dragEnded = true;
-          dragCommit = Math.max(mechanicalPull, dragRequest) >= THRESHOLD;
-          if (phase === "drag") finishManual();
+          return;
+        }
+        if (mechPull >= 0.68) {
+          beginSpin();
+        } else {
+          pendingWinner = null;
+          setPhase("idle");
         }
       };
 
-      canvas.addEventListener("pointerdown", onPointerDown);
-      canvas.addEventListener("pointermove", onPointerMove);
-      canvas.addEventListener("pointerup", onPointerEnd);
-      canvas.addEventListener("pointercancel", onPointerEnd);
-
-      const resizeObs = new ResizeObserver(syncSize);
-      resizeObs.observe(canvas);
-
-      controllerRef.current = {
-        rebuildPaper: () => {
-          if (isBusy()) {
-            paperDirty = true;
-            return;
-          }
-          paperDirty = false;
-          buildPaper();
-          reelCacheKey = "";
-          if (propsRef.current.winner) {
-            const idx = displaySeq.findIndex((i) => i.id === propsRef.current.winner?.id);
-            if (idx >= 0) angle = idx * STEP;
-          }
-          render();
-        },
-        triggerDraw: (w) => {
-          if (!images || isBusy()) return false;
-          pendingWinner = w;
-          manual = false;
-          manualFinish = false;
-          propsRef.current.onDrawStart?.();
-          setPhase("anticipate");
-          return true;
-        },
-        reset: () => {
-          pointerId = null;
-          manual = manualFinish = dragEnded = dragCommit = false;
-          dragRequest = dragV = manualStartP = manualTime = 0;
-          mechanicalPull = reachWeight = leverVel = 0;
-          releaseP = 0;
-          releaseState = null;
-          releaseElapsed = Infinity;
-          rootX = drawCenterX;
-          rootY = 388;
-          rootRot = 0;
-          rootVel = V();
-          rootAngVel = 0;
-          rootScale = 1;
-          rootScaleVel = 0;
-          pendingWinner = null;
-          stars = [];
-          omega = 0;
-          reelTime = 0;
-          angle = 0;
-          reelCacheKey = "";
-          sway.set();
-          lastKnot = null;
-          knotVelocity = V();
-          knotAcceleration = V();
-          cloth.forEach((a, i) => a.set(-0.1 - i * 0.018));
-          setPhase("idle");
-          render();
-        },
-        isBusy,
+      const syncSize = () => {
+        const cssW = canvas.clientWidth || W;
+        const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+        const w = Math.max(W, Math.round(cssW * dpr));
+        const h = Math.round((w * H) / W);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
       };
 
-      const tick = (now: number) => {
+      const ro = new ResizeObserver(syncSize);
+      ro.observe(canvas);
+      canvas.addEventListener("pointerdown", onPointerDown);
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerUp);
+
+      buildPaper();
+      if (propsRef.current.winner) {
+        const idx = displaySeq.findIndex((i) => i.id === propsRef.current.winner?.id);
+        if (idx >= 0) angle = idx * STEP;
+      }
+
+      const loop = (now: number) => {
         if (disposed) return;
         const rawDt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 1 / 60;
         lastFrame = now;
-        acc += rawDt * (propsRef.current.slowMo ? 0.25 : 1);
+        const scaledDt = rawDt * (propsRef.current.slowMo ? 0.25 : 1);
+        acc += scaledDt;
         let guard = 0;
         while (acc >= DT && guard++ < 24) {
-          stepPhysics();
+          stepPhysics(DT);
           acc -= DT;
         }
         render();
-        rafId = window.requestAnimationFrame(tick);
+        rafId = window.requestAnimationFrame(loop);
       };
 
-      buildPaper();
+      syncSize();
       loadEmberImages()
         .then((loaded) => {
           if (disposed) return;
           images = loaded;
-          setAssetsReady(true);
-          syncSize();
-          notifyPhase();
-          rafId = window.requestAnimationFrame(tick);
+          setReady(true);
+          propsRef.current.onPhaseChange?.(PHASE_LABELS[phase], isBusy());
+          rafId = window.requestAnimationFrame(loop);
         })
-        .catch(() => {
-          if (!disposed) setLoadError(true);
+        .catch((err) => {
+          if (disposed) return;
+          setLoadError(err instanceof Error ? err.message : "無法載入小炭火拉霸機素材");
         });
 
       return () => {
         disposed = true;
         controllerRef.current = null;
         window.cancelAnimationFrame(rafId);
-        resizeObs.disconnect();
+        ro.disconnect();
         canvas.removeEventListener("pointerdown", onPointerDown);
-        canvas.removeEventListener("pointermove", onPointerMove);
-        canvas.removeEventListener("pointerup", onPointerEnd);
-        canvas.removeEventListener("pointercancel", onPointerEnd);
-        if (audioCtx) void audioCtx.close().catch(() => {});
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerUp);
+        if (audioCtx) {
+          void audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
       };
     }, []);
 
+    if (loadError) {
+      return (
+        <div className="flex aspect-[800/550] w-full items-center justify-center rounded-3xl bg-surface-container p-6 text-center text-sm text-muted-foreground">
+          {loadError}
+        </div>
+      );
+    }
+
     return (
-      <div
-        className={
-          transparent
-            ? "relative w-full"
-            : "relative w-full overflow-hidden rounded-[22px] bg-surface-container ring-1 ring-foreground/[0.06]"
-        }
-      >
+      <div className="relative w-full">
         <canvas
           ref={canvasRef}
-          role="img"
-          aria-label="小炭火拉霸抽籤機：可直接拖曳右側紅球拉桿或按下抽一組按鈕"
-          className={
-            transparent
-              ? "block aspect-[800/550] max-h-[52dvh] w-full touch-none select-none cursor-grab drop-shadow-[0_22px_36px_rgba(24,14,8,0.28)] active:cursor-grabbing dark:drop-shadow-[0_26px_44px_rgba(0,0,0,0.58)]"
-              : "block aspect-[800/550] w-full touch-none select-none cursor-grab active:cursor-grabbing"
-          }
+          aria-label="小炭火木頭拉霸機互動抽籤"
+          data-testid="ember-slot-canvas"
+          className={`block aspect-[800/550] w-full touch-none select-none ${
+            disabled ? "cursor-default" : "cursor-grab active:cursor-grabbing"
+          } ${ready ? "opacity-100" : "opacity-0"} transition-opacity duration-200`}
         />
-        {!assetsReady && !loadError && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="rounded-full bg-popover/95 px-4 py-2 text-sm text-muted-foreground shadow-lg ring-1 ring-foreground/10">
-              小炭火準備中…
-            </span>
-          </div>
-        )}
-        {loadError && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-4">
-            <span className="rounded-full bg-popover/95 px-4 py-2 text-center text-sm text-muted-foreground shadow-lg ring-1 ring-foreground/10">
-              圖片載入失敗，請重新整理再試一次。
-            </span>
-          </div>
-        )}
       </div>
     );
   },

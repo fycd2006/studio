@@ -1,9 +1,12 @@
 import type { Camp } from "@/types/plan";
+import type { MascotId } from "@/lib/mascot/mascot-registry";
 import zh from "@/locales/zh";
 
 export type EmberExpression =
   | "normal"
   | "happy"
+  | "cozy"
+  | "tickle"
   | "squint"
   | "panic"
   | "curious"
@@ -25,6 +28,8 @@ export type EmberInteractionKind =
   | "lateNight"
   | "drawSettled";
 
+export type OtterInteractionKind = EmberInteractionKind | "headPoke";
+
 interface ReactionPool {
   lines: readonly string[];
   expression: EmberExpression;
@@ -34,8 +39,8 @@ interface ReactionPool {
 const REACTION_POOLS: Record<EmberInteractionKind, ReactionPool> = {
   poke: {
     lines: ["欸", "別戳", "會凹下去", "癢欸", "幹嘛戳我", "我不是麻糬", "彈回去了", "再戳要生氣囉"],
-    expression: "squint",
-    durationMs: 2200,
+    expression: "tickle",
+    durationMs: 1600,
   },
   pokePanic: {
     lines: ["好啦投降", "要熄火了", "頭好暈", "不要再戳了", "火苗要歪了", "暈到看不清教案"],
@@ -54,7 +59,7 @@ const REACTION_POOLS: Record<EmberInteractionKind, ReactionPool> = {
   },
   stroke: {
     lines: ["暖暖的", "火旺了", "舒服", "燙燙的喔", "火變亮了"],
-    expression: "happy",
+    expression: "cozy",
     durationMs: 2000,
   },
   wake: {
@@ -74,17 +79,64 @@ const REACTION_POOLS: Record<EmberInteractionKind, ReactionPool> = {
   },
 };
 
+const OTTER_REACTION_POOLS: Record<OtterInteractionKind, ReactionPool> = {
+  poke: {
+    lines: ["肚肚很軟喔", "欸別戳", "癢癢的", "我不是抱枕", "會笑場啦"],
+    expression: "tickle",
+    durationMs: 1600,
+  },
+  headPoke: {
+    lines: ["嗯？找我嗎？", "頭毛亂掉了啦", "怎麼了？", "要抽籤嗎？"],
+    expression: "curious",
+    durationMs: 1600,
+  },
+  pokePanic: {
+    lines: ["好啦投降", "我要掉回水裡了", "頭好暈", "貝殼要甩飛了"],
+    expression: "panic",
+    durationMs: 2200,
+  },
+  lift: {
+    lines: ["我要掉回水裡了", "放我下來啦", "貝殼會歪掉", "輕點抱喔"],
+    expression: "panic",
+    durationMs: 2000,
+  },
+  land: {
+    lines: ["漂穩了", "安全著陸", "呼，差點滾走", "站好囉"],
+    expression: "normal",
+    durationMs: 1500,
+  },
+  stroke: {
+    lines: ["暖暖的", "再摸一下", "舒服", "呼嚕呼嚕"],
+    expression: "cozy",
+    durationMs: 2000,
+  },
+  wake: {
+    lines: ["剛浮好欸…", "嗯？找我嗎？", "差點睡著", "杯子還在嗎？"],
+    expression: "sleepy",
+    durationMs: 2200,
+  },
+  lateNight: {
+    lines: ["還沒睡？", "水溫都涼了", "凌晨還在看教案喔", "這段寫完就休息", "要喝口溫水嗎"],
+    expression: "sleepy",
+    durationMs: 2600,
+  },
+  drawSettled: {
+    lines: ["掉出來了！", "就是這支", "好籤！", "給你們啦", "換這組囉"],
+    expression: "happy",
+    durationMs: 2400,
+  },
+};
+
 export function isDeepNightHour(hour: number): boolean {
   const h = ((hour % 24) + 24) % 24;
   return h >= 0 && h < 5;
 }
 
-export function pickEmberReaction(
-  kind: EmberInteractionKind,
+function pickFromPool(
+  pool: ReactionPool,
   rng: () => number = Math.random,
   exclude?: string,
 ): EmberReaction {
-  const pool = REACTION_POOLS[kind];
   const candidates =
     exclude && pool.lines.length > 1
       ? pool.lines.filter((line) => line !== exclude)
@@ -97,6 +149,43 @@ export function pickEmberReaction(
     expression: pool.expression,
     durationMs: pool.durationMs,
   };
+}
+
+export function pickEmberReaction(
+  kind: EmberInteractionKind,
+  rng: () => number = Math.random,
+  exclude?: string,
+): EmberReaction {
+  return pickFromPool(REACTION_POOLS[kind], rng, exclude);
+}
+
+export function pickOtterReaction(
+  kind: OtterInteractionKind,
+  rng: () => number = Math.random,
+  exclude?: string,
+): EmberReaction {
+  return pickFromPool(OTTER_REACTION_POOLS[kind], rng, exclude);
+}
+
+const EMBER_HEAD_POKE_POOL: ReactionPool = {
+  lines: ["嗯？", "火苗歪掉了", "找我嗎？", "要抽籤嗎？"],
+  expression: "curious",
+  durationMs: 1600,
+};
+
+export function pickMascotReaction(
+  mascotId: MascotId,
+  kind: OtterInteractionKind,
+  rng: () => number = Math.random,
+  exclude?: string,
+): EmberReaction {
+  if (mascotId === "otter") {
+    return pickOtterReaction(kind, rng, exclude);
+  }
+  if (kind === "headPoke") {
+    return pickFromPool(EMBER_HEAD_POKE_POOL, rng, exclude);
+  }
+  return pickEmberReaction(kind, rng, exclude);
 }
 
 type CountdownCampFields = Pick<

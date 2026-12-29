@@ -25,7 +25,7 @@ export const MASCOT_CATALOG: readonly MascotDefinition[] = [
     contraptionZh: "拉霸機",
     contraptionEn: "Slot Machine",
     available: true,
-    previewSrc: "/mascots/ember/ember_body.webp",
+    previewSrc: "/mascots/ember/ember_idle.webp",
     accentHex: "#F97316",
   },
   {
@@ -43,7 +43,8 @@ export const MASCOT_CATALOG: readonly MascotDefinition[] = [
     nameEn: "Otter",
     contraptionZh: "抱籤筒",
     contraptionEn: "Fortune Sticks",
-    available: false,
+    available: true,
+    previewSrc: "/mascots/otter/body_idle.webp",
     accentHex: "#0284C7",
   },
   {
