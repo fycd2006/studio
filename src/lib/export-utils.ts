@@ -1130,20 +1130,24 @@ export async function exportPlansAsZip(
     typeof document === "undefined"
       ? plans
       : await mapWithConcurrency(plans, async (plan) => {
-          if (
-            plan.canvasImage ||
-            !plan.canvasData ||
-            typeof plan.canvasData !== "string" ||
-            !plan.canvasData.trim().startsWith("{")
-          ) {
+          if (plan.canvasImage || !plan.canvasData) {
             return plan;
           }
+          if (typeof plan.canvasData !== "string") {
+            throw new Error(`Invalid canvas data for plan ${plan.id}`);
+          }
+          const data = plan.canvasData.trim();
+          if (!data || data === "null") return plan;
           try {
-            const rendered = await renderCanvasJsonToPng(plan.canvasData, plan.canvasHeight || 500);
+            const parsed = JSON.parse(data);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              throw new Error("Invalid canvas JSON");
+            }
+            const rendered = await renderCanvasJsonToPng(data, plan.canvasHeight || 500);
+            if (!rendered) throw new Error("Empty canvas image");
             return { ...plan, canvasImage: rendered };
-          } catch (e) {
-            console.warn("Failed to render canvas JSON to PNG for batch export", e);
-            return plan;
+          } catch (cause) {
+            throw new Error(`Canvas export failed for plan ${plan.id}`, { cause });
           }
         });
   const response = await requestPlanArchive(preparedPlans, format);

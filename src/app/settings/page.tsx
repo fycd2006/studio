@@ -121,6 +121,9 @@ export default function SettingsPage() {
   const [isDangerModalOpen, setIsDangerModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState<false | "downloading">(false);
   const [deleteInput, setDeleteInput] = useState("");
+  const deletionBusyRef = React.useRef(false);
+  const deletionNoticeRef = React.useRef(false);
+  const pendingPopStateSyncRef = React.useRef(false);
   const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
   const apkUpdate = useApkUpdate();
   const showApkDownload = !isNativeAndroidApp || apkUpdate !== null;
@@ -146,6 +149,34 @@ export default function SettingsPage() {
     return () => { latestSource.current = null; };
   }, [backupSource]);
   const isAdmin = role === "admin";
+  const syncSettingsFromLocation = React.useCallback(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    const openDanger = tab === "danger" && isAdmin;
+    setIsDangerModalOpen(openDanger);
+    setIsVersionHistoryOpen(tab === "versions");
+    if (!openDanger) setDeleteInput("");
+
+    if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
+      setActiveTab(tab);
+      setMobileDetail(tab);
+    } else if (!openDanger && tab !== "versions") {
+      setMobileDetail(null);
+    }
+  }, [isAdmin]);
+
+  const flushPendingPopStateSync = React.useCallback(() => {
+    if (!pendingPopStateSyncRef.current) return;
+    pendingPopStateSyncRef.current = false;
+    if (window.location.pathname.replace(/\/$/, "") === "/settings") {
+      syncSettingsFromLocation();
+    }
+  }, [syncSettingsFromLocation]);
+
+  const finishDeletion = () => {
+    deletionBusyRef.current = false;
+    deletionNoticeRef.current = false;
+    setIsDeleting(false);
+  };
   const displayName = member?.nickname || (isAdmin ? "管理員" : "組員");
   const avatarInitials = (displayName || "?").trim().slice(0, 1).toUpperCase();
 
@@ -161,6 +192,7 @@ export default function SettingsPage() {
   }, [isVersionHistoryOpen, versionHistory.length]);
 
   useEffect(() => {
+    if (deletionBusyRef.current) return;
     const tab = searchParams.get("tab");
     if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
       setActiveTab(tab);
@@ -183,28 +215,30 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const handlePopState = () => {
-      const params = new URLSearchParams(window.location.search);
-      const tab = params.get("tab");
-      if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
-        setActiveTab(tab);
-        setMobileDetail(tab);
-        setIsVersionHistoryOpen(false);
-        setIsDangerModalOpen(false);
-      } else if (tab === "versions") {
-        setIsVersionHistoryOpen(true);
-        setIsDangerModalOpen(false);
-      } else if (tab === "danger" && isAdmin) {
+      if (window.location.pathname.replace(/\/$/, "") !== "/settings") return;
+
+      if (deletionBusyRef.current && isAdmin) {
+        pendingPopStateSyncRef.current = true;
         setIsDangerModalOpen(true);
         setIsVersionHistoryOpen(false);
-      } else {
-        setMobileDetail(null);
-        setIsVersionHistoryOpen(false);
-        setIsDangerModalOpen(false);
+        if (!deletionNoticeRef.current) {
+          deletionNoticeRef.current = true;
+          toast({
+            title:
+              language === "zh"
+                ? "備份或刪除進行中，請稍候。"
+                : "Backup or deletion in progress. Please wait.",
+          });
+        }
+        return;
       }
+
+      pendingPopStateSyncRef.current = false;
+      syncSettingsFromLocation();
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [isAdmin]);
+  }, [isAdmin, language, toast, syncSettingsFromLocation]);
 
   const handleSelectDesktopTab = (tab: SettingsSectionId) => {
     setActiveTab(tab);
@@ -282,7 +316,7 @@ export default function SettingsPage() {
   ];
 
   const handleConfirmDeleteProject = async () => {
-    if (!activeCampId || deleteInput !== "delete" || isDeleting === "downloading") return;
+    if (!activeCampId || deleteInput !== "delete" || deletionBusyRef.current) return;
     const zh = language === "zh";
     if (!activeCamp || !plansReady || !tablesReady || plansError || tablesError) {
       const failed = plansError || tablesError;
@@ -299,6 +333,8 @@ export default function SettingsPage() {
       });
       return;
     }
+    deletionBusyRef.current = true;
+    deletionNoticeRef.current = false;
     setIsDeleting("downloading");
     toast({
       title: language === "zh" ? "備份中" : "Backing up",
@@ -331,13 +367,15 @@ export default function SettingsPage() {
             : "All data is still here. Check your connection, then try deleting again.",
         variant: "destructive",
       });
-      setIsDeleting(false);
+      finishDeletion();
       return;
     }
+    let deleted = false;
     try {
       if (latestSource.current !== backupSource || !(await deleteCamp(activeCampId))) {
         throw new Error("Project changed or deletion failed");
       }
+      deleted = true;
       setIsDangerModalOpen(false);
       setDeleteInput("");
     } catch {
@@ -349,7 +387,8 @@ export default function SettingsPage() {
         variant: "destructive",
       });
     } finally {
-      setIsDeleting(false);
+      finishDeletion();
+      if (deleted) flushPendingPopStateSync();
     }
   };
 
@@ -1013,19 +1052,22 @@ export default function SettingsPage() {
       <Dialog
         open={isDangerModalOpen && isAdmin}
         onOpenChange={(open) => {
-          if (!open && isDeleting) return;
+          if (!open && deletionBusyRef.current) return;
           setIsDangerModalOpen(open);
-          if (!open) setDeleteInput("");
+          if (!open) {
+            setDeleteInput("");
+            flushPendingPopStateSync();
+          }
         }}
       >
         <DialogContent
           aria-busy={isDeleting === "downloading"}
           className="w-[calc(100%-2rem)] max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl"
           onEscapeKeyDown={(e) => {
-            if (isDeleting) e.preventDefault();
+            if (deletionBusyRef.current) e.preventDefault();
           }}
           onPointerDownOutside={(e) => {
-            if (isDeleting) e.preventDefault();
+            if (deletionBusyRef.current) e.preventDefault();
           }}
         >
           <DialogHeader className="space-y-2 pr-8 text-left">
@@ -1074,8 +1116,10 @@ export default function SettingsPage() {
               className="min-h-11 sm:min-h-10"
               disabled={isDeleting === "downloading"}
               onClick={() => {
+                if (deletionBusyRef.current) return;
                 setIsDangerModalOpen(false);
                 setDeleteInput("");
+                flushPendingPopStateSync();
               }}
             >
               {t("CANCEL")}

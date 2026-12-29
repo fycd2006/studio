@@ -124,6 +124,12 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   );
   const [optimisticPropBatches, setOptimisticPropBatches] =
     useState<Record<string, OptimisticPropBatch[]>>({});
+  const optimisticPropBatchesRef = useRef(optimisticPropBatches);
+  optimisticPropBatchesRef.current = optimisticPropBatches;
+  const propScopeRef = useRef(propScope);
+  propScopeRef.current = propScope;
+  const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
+  const itemWrites = useRef(new Map<string, Promise<void>>());
 
   const updatedById = useMemo(
     () => rawPlansData
@@ -349,13 +355,31 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     const camp = camps.find(c => c.id === id);
     if (!db || !user || !camp || id !== activeCampId || !navigator.onLine ||
         !plansQuery || !tablesQuery || !plansReady || !tablesReady) return false;
+
+    const hasPendingEdits = () => {
+      if (itemWrites.current.has(id)) return true;
+      const batchesByPlan = optimisticPropBatchesRef.current;
+      const scope = propScopeRef.current;
+      return (rawPlansData ?? []).some((plan) =>
+        pendingPlanWrites.current.has(plan.id) ||
+        batchesByPlan[plan.id]?.some((batch) =>
+          batch.scope === scope &&
+          (batch.committedUpdatedAt === undefined ||
+            (plan.updatedAt ?? 0) < batch.committedUpdatedAt)
+        )
+      );
+    };
+
+    if (hasPendingEdits()) return false;
+
     try {
       // 首次快照可能來自快取。刪除前再次比對備份使用的兩份原始查詢結果。
       const [plans, tables] = await Promise.all([
         getDocsFromServer(plansQuery),
         getDocsFromServer(tablesQuery),
       ]);
-      if (plans.metadata.hasPendingWrites || tables.metadata.hasPendingWrites ||
+      if (hasPendingEdits() ||
+          plans.metadata.hasPendingWrites || tables.metadata.hasPendingWrites ||
           !sameValue(rawPlansData, plans.docs.map(d => ({ ...d.data(), id: d.id }))) ||
           !sameValue(allTablesData, tables.docs.map(d => ({ ...d.data(), id: d.id })))) return false;
 
@@ -373,6 +397,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   }, [
     db, user, camps, activeCampId, plansQuery, tablesQuery,
     plansReady, tablesReady, rawPlansData, allTablesData,
+    optimisticPropBatches, propScope,
   ]);
 
   // 新增和刪除都等雲端確認才回報成功。離線時 Firestore 會一直等到連上線，
@@ -405,8 +430,6 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     setActivePlanId(planId);
     return true;
   }, [db, user, activeCampId, groups]);
-
-  const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
 
   const writePlan = useCallback((
     id: string,
@@ -589,7 +612,6 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   }, [db, camps]);
 
   // Serialize this tab's edits, but reapply each edit to the latest server array on every retry.
-  const itemWrites = useRef(new Map<string, Promise<void>>());
   const updateCampItems = useCallback((campId: string, edit: CampItemEdit) => {
     if (campId !== activeCampId || !user) return;
     const queue = itemWrites.current;
