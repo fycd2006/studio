@@ -2,19 +2,29 @@
 
 import { useTheme } from "next-themes"
 import { useEffect, useState } from "react"
-import { m, AnimatePresence } from "framer-motion"
+import { m, AnimatePresence, useReducedMotion } from "framer-motion"
 import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion"
 import { cn } from "@/lib/utils"
 
 export function ThemeToggle({ className }: { className?: string }) {
  const { resolvedTheme, setTheme } = useTheme()
  const [mounted, setMounted] = useState(false)
+ const prefersReducedMotion = useReducedMotion()
+ const iconTransition = prefersReducedMotion
+ ? { duration: 0 }
+ : M3_SPRING_FAST_SPATIAL
 
  useEffect(() => setMounted(true), [])
 
  if (!mounted) {
  return (
- <div className={cn("h-9 w-9 rounded-full bg-secondary border-none ", className)} />
+ <div
+ aria-hidden="true"
+ className={cn(
+ "h-11 w-11 shrink-0 rounded-full bg-secondary border-none md:h-9 md:w-9",
+ className
+ )}
+ />
  )
  }
 
@@ -27,27 +37,28 @@ export function ThemeToggle({ className }: { className?: string }) {
 
  return (
  <m.button
+ type="button"
  onClick={toggle}
  className={cn(
- "relative h-9 w-9 rounded-full active:rounded-[11px] flex items-center justify-center cursor-pointer",
+ "relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full md:h-9 md:w-9",
  "bg-secondary hover:bg-tonal-primary/10 dark:bg-secondary dark:hover:bg-tonal-primary/15",
- "border-none",
- "transition-[background-color,border-radius] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none group overflow-hidden",
+ "group overflow-hidden border-none",
+ "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
  className
  )}
- whileHover={{ scale: 1.08 }}
- whileTap={{ scale: 0.9 }}
- transition={M3_SPRING_FAST_SPATIAL}
+ whileHover={prefersReducedMotion ? undefined : { scale: 1.05 }}
+ whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+ transition={iconTransition}
  aria-label={isDark ? "切換為淺色模式" : "切換為深色模式"}
  >
  <AnimatePresence mode="wait" initial={false}>
  {isDark ? (
  <m.div
  key="moon"
- initial={{ rotate: -90, scale: 0, opacity: 0 }}
+ initial={prefersReducedMotion ? false : { rotate: -45, scale: 0.8, opacity: 0 }}
  animate={{ rotate: 0, scale: 1, opacity: 1 }}
- exit={{ rotate: 90, scale: 0, opacity: 0 }}
- transition={M3_SPRING_FAST_SPATIAL}
+ exit={prefersReducedMotion ? { opacity: 0 } : { rotate: 45, scale: 0.8, opacity: 0 }}
+ transition={iconTransition}
  >
  <svg
  xmlns="http://www.w3.org/2000/svg"
@@ -65,10 +76,10 @@ export function ThemeToggle({ className }: { className?: string }) {
  ) : (
  <m.div
  key="sun"
- initial={{ rotate: 90, scale: 0, opacity: 0 }}
+ initial={prefersReducedMotion ? false : { rotate: 45, scale: 0.8, opacity: 0 }}
  animate={{ rotate: 0, scale: 1, opacity: 1 }}
- exit={{ rotate: -90, scale: 0, opacity: 0 }}
- transition={M3_SPRING_FAST_SPATIAL}
+ exit={prefersReducedMotion ? { opacity: 0 } : { rotate: -45, scale: 0.8, opacity: 0 }}
+ transition={iconTransition}
  >
  <svg
  xmlns="http://www.w3.org/2000/svg"

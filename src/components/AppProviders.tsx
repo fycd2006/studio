@@ -2,7 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { dismissSplash } from "@/lib/splash";
 import { FirebaseClientProvider } from "@/firebase/client-provider";
 import { AuthProvider } from "@/lib/auth-context";
 import { I18nProvider } from "@/lib/i18n-context";
@@ -18,7 +19,14 @@ const WhatsNewDialog = dynamic(
 );
 
 export function AppProviders({ children }: { children: ReactNode }) {
-  if (usePathname() === FEEDBACK_PATH) return children;
+  const pathname = usePathname();
+  const isFeedbackPage = pathname === FEEDBACK_PATH;
+
+  useEffect(() => {
+    if (isFeedbackPage) dismissSplash();
+  }, [isFeedbackPage]);
+
+  if (isFeedbackPage) return children;
 
   return (
     <FirebaseClientProvider>

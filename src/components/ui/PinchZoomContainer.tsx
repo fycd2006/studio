@@ -176,7 +176,7 @@ export function PinchZoomContainer({
             disabled={scale <= minScale}
             onClick={() => updateScale(scale - STEP)}
             aria-label={isEn ? "Zoom out table" : "縮小表格"}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-fg-secondary transition-[background-color,color,transform] duration-150 hover:bg-surface-container-hover hover:text-foreground active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:active:scale-100"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-fg-secondary transition-transform duration-150 ease-camp-enter motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary hover:bg-surface-container-hover hover:text-foreground motion-safe:active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:active:scale-100"
           >
             <Minus className="size-3.5" aria-hidden="true" />
           </button>
@@ -187,7 +187,7 @@ export function PinchZoomContainer({
             aria-label={isEn ? "Reset table zoom to 100%" : "重設表格縮放為 100%"}
             title={isEn ? "Reset zoom" : "點擊還原 100%"}
             className={cn(
-              "inline-flex h-7 min-w-[3.25rem] items-center justify-center gap-1 rounded-full px-1.5 text-[11px] font-semibold tabular-nums transition-colors duration-150",
+              "inline-flex h-7 min-w-[3.25rem] items-center justify-center gap-1 rounded-full px-1.5 text-xs font-semibold tabular-nums transition-opacity duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
               isScaled
                 ? "cursor-pointer bg-tonal-primary-soft text-tonal-on-primary-soft hover:opacity-90"
                 : "cursor-default text-muted-foreground",
@@ -201,7 +201,7 @@ export function PinchZoomContainer({
             disabled={scale >= maxScale}
             onClick={() => updateScale(scale + STEP)}
             aria-label={isEn ? "Zoom in table" : "放大表格"}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-fg-secondary transition-[background-color,color,transform] duration-150 hover:bg-surface-container-hover hover:text-foreground active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:active:scale-100"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-fg-secondary transition-transform duration-150 ease-camp-enter motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary hover:bg-surface-container-hover hover:text-foreground motion-safe:active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed disabled:active:scale-100"
           >
             <Plus className="size-3.5" aria-hidden="true" />
           </button>

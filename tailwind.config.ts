@@ -107,6 +107,8 @@ export default {
       transitionTimingFunction: {
         'expo-out': 'cubic-bezier(0.16, 1, 0.3, 1)',
         'gentle-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)',
+        'camp-enter': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'camp-spring': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
       },
       transitionDuration: {
         '400': '400ms',
@@ -120,20 +122,8 @@ export default {
         xl: 'calc(var(--radius) + 2px)',
         '2xl': 'calc(var(--radius) + 4px)',
       },
-      keyframes: {
-        shimmer: {
-          '0%': { backgroundPosition: '-200% 0' },
-          '100%': { backgroundPosition: '200% 0' },
-        },
-        'glow-pulse': {
-          '0%, 100%': { boxShadow: '0 0 15px hsl(var(--primary) / 0.1)' },
-          '50%': { boxShadow: '0 0 25px hsl(var(--primary) / 0.2)' },
-        },
-      },
-      animation: {
-        shimmer: 'shimmer 2s linear infinite',
-        'glow-pulse': 'glow-pulse 2s ease-in-out infinite',
-      },
+      keyframes: {},
+      animation: {},
     },
   },
   plugins: [require('tailwindcss-animate')],

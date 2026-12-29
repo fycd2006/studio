@@ -149,7 +149,7 @@ export function ImageNodeView({
         style={{ width: draftWidth ?? width, maxWidth: "100%" }}
         onClick={selectThisImage}
         className={cn(
-          "group/img relative block scroll-mb-28 scroll-mt-44 transition-shadow",
+          "group/img relative block scroll-mb-28 scroll-mt-44",
           wrapperAlignClass,
           selected && isEditable && "rounded-lg ring-2 ring-orange-500/60 ring-offset-2 ring-offset-background",
         )}

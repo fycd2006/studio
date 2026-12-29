@@ -124,6 +124,26 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   );
   const [optimisticPropBatches, setOptimisticPropBatches] =
     useState<Record<string, OptimisticPropBatch[]>>({});
+  const optimisticPropBatchesRef = useRef(optimisticPropBatches);
+  optimisticPropBatchesRef.current = optimisticPropBatches;
+  const propScopeRef = useRef(propScope);
+  propScopeRef.current = propScope;
+  const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
+  const itemWrites = useRef(new Map<string, Promise<void>>());
+  const activeCampPlanWrites = useRef(new Map<string, number>());
+  const campWriteVersions = useRef(new Map<string, number>());
+  const trackCampWrite = useCallback(<T,>(campId: string | null | undefined, task: Promise<T>): Promise<T> => {
+    if (!campId) return task;
+    const versions = campWriteVersions.current;
+    versions.set(campId, (versions.get(campId) ?? 0) + 1);
+    const map = activeCampPlanWrites.current;
+    map.set(campId, (map.get(campId) ?? 0) + 1);
+    return task.finally(() => {
+      const next = (map.get(campId) ?? 1) - 1;
+      if (next <= 0) map.delete(campId);
+      else map.set(campId, next);
+    });
+  }, []);
 
   const updatedById = useMemo(
     () => rawPlansData
@@ -349,19 +369,41 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     const camp = camps.find(c => c.id === id);
     if (!db || !user || !camp || id !== activeCampId || !navigator.onLine ||
         !plansQuery || !tablesQuery || !plansReady || !tablesReady) return false;
+
+    const startWriteVersion = campWriteVersions.current.get(id) ?? 0;
+    const hasPendingEdits = () => {
+      if (propScopeRef.current !== propScope) return true;
+      if ((campWriteVersions.current.get(id) ?? 0) !== startWriteVersion) return true;
+      if (itemWrites.current.has(id)) return true;
+      if ((activeCampPlanWrites.current.get(id) ?? 0) > 0) return true;
+      const batchesByPlan = optimisticPropBatchesRef.current;
+      return (rawPlansData ?? []).some((plan) =>
+        pendingPlanWrites.current.has(plan.id) ||
+        batchesByPlan[plan.id]?.some((batch) =>
+          batch.scope === propScope &&
+          (batch.committedUpdatedAt === undefined ||
+            (plan.updatedAt ?? 0) < batch.committedUpdatedAt)
+        )
+      );
+    };
+
+    if (hasPendingEdits()) return false;
+
     try {
       // 首次快照可能來自快取。刪除前再次比對備份使用的兩份原始查詢結果。
       const [plans, tables] = await Promise.all([
         getDocsFromServer(plansQuery),
         getDocsFromServer(tablesQuery),
       ]);
-      if (plans.metadata.hasPendingWrites || tables.metadata.hasPendingWrites ||
+      if (hasPendingEdits() ||
+          plans.metadata.hasPendingWrites || tables.metadata.hasPendingWrites ||
           !sameValue(rawPlansData, plans.docs.map(d => ({ ...d.data(), id: d.id }))) ||
           !sameValue(allTablesData, tables.docs.map(d => ({ ...d.data(), id: d.id })))) return false;
 
       const ref = doc(db, 'camps', id);
       return await runTransaction(db, async tx => {
         const snapshot = await tx.get(ref);
+        if (hasPendingEdits()) return false;
         if (!snapshot.exists() || !sameValue(camp, { ...snapshot.data(), id })) return false;
         tx.delete(ref);
         return true;
@@ -373,6 +415,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   }, [
     db, user, camps, activeCampId, plansQuery, tablesQuery,
     plansReady, tablesReady, rawPlansData, allTablesData,
+    optimisticPropBatches, propScope,
   ]);
 
   // 新增和刪除都等雲端確認才回報成功。離線時 Firestore 會一直等到連上線，
@@ -397,16 +440,14 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       openingClosingRemarks: '', remarks: '', googleDocUrl: '', order: 0, updatedAt: Date.now(),
     };
     try {
-      await setDoc(planRef, newPlan);
+      await trackCampWrite(activeCampId, setDoc(planRef, newPlan));
     } catch (error) {
       console.error('Create plan failed', error);
       return false;
     }
     setActivePlanId(planId);
     return true;
-  }, [db, user, activeCampId, groups]);
-
-  const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
+  }, [db, user, activeCampId, groups, trackCampWrite]);
 
   const writePlan = useCallback((
     id: string,
@@ -538,12 +579,13 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       });
       return false;
     });
+    const tracked = trackCampWrite(propScope.campId, result);
     if (transactional || pending) {
-      writes.set(id, result);
-      void result.then(() => { if (writes.get(id) === result) writes.delete(id); });
+      writes.set(id, tracked);
+      void tracked.then(() => { if (writes.get(id) === tracked) writes.delete(id); });
     }
-    return result;
-  }, [db, plansQuery, propScope]);
+    return tracked;
+  }, [db, plansQuery, propScope, trackCampWrite]);
 
   const updatePlan = useCallback((
     id: string,
@@ -562,13 +604,13 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const deletePlan = useCallback(async (id: string): Promise<boolean> => {
     if (!db || !navigator.onLine) return false;
     try {
-      await deleteDoc(doc(db, 'lessonPlans', id));
+      await trackCampWrite(propScopeRef.current.campId, deleteDoc(doc(db, 'lessonPlans', id)));
       return true;
     } catch (error) {
       console.error('Delete plan failed', error);
       return false;
     }
-  }, [db]);
+  }, [db, trackCampWrite]);
 
   const reorderPlans = useCallback((category: PlanCategory, startIndex: number, endIndex: number) => {
     if (!db || !activeCampId) return;
@@ -589,7 +631,6 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   }, [db, camps]);
 
   // Serialize this tab's edits, but reapply each edit to the latest server array on every retry.
-  const itemWrites = useRef(new Map<string, Promise<void>>());
   const updateCampItems = useCallback((campId: string, edit: CampItemEdit) => {
     if (campId !== activeCampId || !user) return;
     const queue = itemWrites.current;
@@ -603,9 +644,10 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         if (next !== items) tx.update(ref, { campItems: next });
       }))
       .catch(() => { toast({ title: '操作失敗', variant: 'destructive' }); });
-    queue.set(campId, result);
-    void result.then(() => { if (queue.get(campId) === result) queue.delete(campId); });
-  }, [db, activeCampId, user]);
+    const tracked = trackCampWrite(campId, result);
+    queue.set(campId, tracked);
+    void tracked.then(() => { if (queue.get(campId) === tracked) queue.delete(campId); });
+  }, [db, activeCampId, user, trackCampWrite]);
 
   const campsPending = campsData === null && !campsError;
   const plansPending =

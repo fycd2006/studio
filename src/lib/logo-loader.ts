@@ -87,12 +87,11 @@ export const LOGO_LOADER_CSS = `
 .ll-wave{animation:ll-wave 2.4s 4s ease-out infinite}
 .ll-wave-2{animation-delay:5.2s}
 }
-@media (prefers-reduced-motion:reduce){.ll-body{animation:ll-dim 3.2s ease-in-out infinite}}
+@media (prefers-reduced-motion:reduce){.ll-body,.ll-name,.dark[data-opening] .ll-page{animation:none}}
 @keyframes ll-fade{from{opacity:0}}
 @keyframes ll-dusk{from{background:${SPLASH_BACKGROUND};color:#1f1b18}}
 @keyframes ll-breathe{50%{transform:scale(1.04)}}
 @keyframes ll-pop{0%,8%{transform:scale(1);animation-timing-function:ease-in}20%{transform:scale(.62);animation-timing-function:cubic-bezier(.2,.9,.3,1.5)}42%,100%{transform:scale(1)}}
 @keyframes ll-wave{0%{transform:scale(.95);opacity:.38}80%,100%{transform:scale(1.75);opacity:0}}
-@keyframes ll-dim{50%{opacity:.6}}
 @keyframes ll-show{to{visibility:visible}}
 `;

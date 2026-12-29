@@ -462,7 +462,11 @@ export function EmberCompanionLayer() {
     if (typingHiddenRef.current) return;
     setShowActions(true);
     if (hideActionsTimerRef.current) clearTimeout(hideActionsTimerRef.current);
-    hideActionsTimerRef.current = setTimeout(() => setShowActions(false), 3800);
+    hideActionsTimerRef.current = setTimeout(() => {
+      const root = rootRef.current;
+      if (root?.contains(document.activeElement)) return;
+      setShowActions(false);
+    }, 3800);
   }, []);
 
   useEffect(() => {
@@ -1782,6 +1786,19 @@ export function EmberCompanionLayer() {
       data-testid="ember-companion"
       data-mascot={selectedMascotId}
       data-typing-hidden={isTypingHidden ? "true" : undefined}
+      inert={!isLoaded || isTypingHidden}
+      aria-hidden={!isLoaded || isTypingHidden ? true : undefined}
+      onFocusCapture={() => {
+        if (hideActionsTimerRef.current) {
+          clearTimeout(hideActionsTimerRef.current);
+          hideActionsTimerRef.current = null;
+        }
+      }}
+      onBlurCapture={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        setShowActions(false);
+      }}
       className={cn(
         "no-print pointer-events-none fixed left-0 top-0 z-[51] select-none transition-opacity duration-200 motion-reduce:transition-none",
         isLoaded && !isTypingHidden ? "opacity-100" : "opacity-0",
@@ -1798,7 +1815,7 @@ export function EmberCompanionLayer() {
             : undefined
         }
         className={cn(
-          "pointer-events-none absolute left-1/2 max-w-[200px] whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md transition-[opacity,transform,top,bottom] duration-200 motion-reduce:transition-none dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]",
+          "pointer-events-none absolute left-1/2 max-w-[200px] whitespace-nowrap rounded-2xl bg-[#FFFEFB]/[0.96] px-3 py-1.5 text-xs font-medium text-foreground shadow-lg ring-1 ring-foreground/[0.09] backdrop-blur-md transition-[opacity,transform] duration-200 motion-reduce:transition-none dark:bg-[#161C20]/[0.95] dark:ring-white/[0.14]",
           nearTop
             ? showActions
               ? "-bottom-[84px]"
@@ -1814,8 +1831,82 @@ export function EmberCompanionLayer() {
         {speech?.text ?? ""}
       </div>
 
+      <canvas ref={canvasRef} aria-hidden="true" className="block" />
+
+      {/* Tight interactive hitbox centered on Ember so surrounding page clicks pass through */}
+      <div
+        data-ember-hitbox
+        role="button"
+        tabIndex={isLoaded && !isTypingHidden ? 0 : -1}
+        aria-controls="ember-companion-actions"
+        aria-expanded={showActions && !isTypingHidden}
+        aria-label={
+          isOtter
+            ? "海獺夥伴：輕點互動、拖曳提起，或按 Enter 打開抱籤筒抽籤"
+            : isShima
+              ? "小雪球夥伴：輕點互動、拖曳飛起來，或按 Enter 打開風鈴籤牌抽籤"
+              : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
+        }
+        onMouseEnter={revealActionsTemporarily}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) {
+            revealActionsTemporarily();
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setShowActions(true);
+            requestAnimationFrame(() => {
+              rootRef.current
+                ?.querySelector<HTMLButtonElement>("#ember-companion-actions button")
+                ?.focus();
+            });
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setShowActions(false);
+            return;
+          }
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            const rect = rootRef.current?.getBoundingClientRect();
+            const origin = rect
+              ? { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.55 }
+              : null;
+            openDraw("all", origin);
+          }
+        }}
+        className={cn(
+          "absolute bottom-[8%] left-[16%] h-[68%] w-[68%] cursor-grab touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing",
+          isTypingHidden ? "pointer-events-none" : "pointer-events-auto",
+        )}
+      />
+
       {/* Floating fortune-stick cylinder (籤筒) & hide icons shown on tap / hover */}
       <div
+        id="ember-companion-actions"
+        role="group"
+        aria-label="營隊夥伴操作"
+        inert={!showActions || isTypingHidden || !isLoaded}
+        aria-hidden={!showActions || isTypingHidden || !isLoaded}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Escape" ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          rootRef.current
+            ?.querySelector<HTMLElement>("[data-ember-hitbox]")
+            ?.focus({ preventScroll: true });
+          setShowActions(false);
+        }}
         className={cn(
           "pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
           nearTop ? "-bottom-12" : "-top-12",
@@ -1837,7 +1928,7 @@ export function EmberCompanionLayer() {
             setShowActions(false);
             openDraw("all", origin);
           }}
-          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-tonal-primary-soft text-tonal-on-primary-soft shadow-[0_8px_20px_-4px_rgba(194,65,12,0.35)] ring-1 ring-tonal-primary/30 transition-[transform,opacity,background-color] duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:w-10"
+          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-tonal-primary-soft text-tonal-on-primary-soft shadow-[0_8px_20px_-4px_rgba(194,65,12,0.35)] ring-1 ring-tonal-primary/30 transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:hover:scale-105 motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:w-10"
         >
           <FortuneCylinderIcon className="h-5 w-5" />
         </button>
@@ -1849,42 +1940,11 @@ export function EmberCompanionLayer() {
             setShowActions(false);
             setEnabled(false);
           }}
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-popover/95 text-muted-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-md transition-[background-color,color,transform] duration-150 hover:bg-surface-container-high hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          className="inline-flex h-11 w-11 md:h-8 md:w-8 cursor-pointer items-center justify-center rounded-full bg-popover/95 text-muted-foreground shadow-md ring-1 ring-foreground/10 backdrop-blur-md transition-transform duration-150 ease-camp-enter hover:bg-surface-container-high hover:text-foreground motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         >
           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
-
-      <canvas ref={canvasRef} aria-hidden="true" className="block" />
-
-      {/* Tight interactive hitbox centered on Ember so surrounding page clicks pass through */}
-      <div
-        data-ember-hitbox
-        role="button"
-        tabIndex={0}
-        aria-label={
-          isOtter
-            ? "海獺夥伴：輕點互動、拖曳提起，或按 Enter 打開抱籤筒抽籤"
-            : isShima
-              ? "小雪球夥伴：輕點互動、拖曳飛起來，或按 Enter 打開風鈴籤牌抽籤"
-              : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
-        }
-        onMouseEnter={revealActionsTemporarily}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            const rect = rootRef.current?.getBoundingClientRect();
-            const origin = rect
-              ? { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.55 }
-              : null;
-            openDraw("all", origin);
-          }
-        }}
-        className={cn(
-          "absolute bottom-[8%] left-[16%] h-[68%] w-[68%] cursor-grab touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing",
-          isTypingHidden ? "pointer-events-none" : "pointer-events-auto",
-        )}
-      />
     </div>
   );
 }

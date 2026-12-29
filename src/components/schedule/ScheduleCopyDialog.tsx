@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Copy, Loader2 } from "lucide-react";
 import type { Camp } from "@/types/plan";
 import type { CampSchedule } from "@/types/schedule";
@@ -36,6 +36,7 @@ export function ScheduleCopyDialog({
   const [sourceSchedule, setSourceSchedule] = useState<CampSchedule | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
+  const sourceSelectId = useId();
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"overwrite" | "merge">("merge");
   const applyRequestIdRef = useRef(0);
@@ -170,11 +171,15 @@ export function ScheduleCopyDialog({
     >
       <div className="space-y-4 pb-2" data-testid="schedule-copy-dialog">
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-muted-foreground">
+          <label
+            htmlFor={sourceSelectId}
+            className="text-xs font-semibold text-muted-foreground"
+          >
             {isEn ? "Source camp" : "來源營隊"}
           </label>
           {candidateCamps.length > 0 ? (
             <select
+              id={sourceSelectId}
               value={sourceCampId}
               disabled={isApplying}
               onChange={(e) => {
@@ -199,21 +204,34 @@ export function ScheduleCopyDialog({
         </div>
 
         {isLoading && (
-          <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <div
+            role="status"
+            className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground"
+          >
+            <Loader2
+              className="h-4 w-4 motion-safe:animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
             <span>{isEn ? "Loading..." : "讀取中…"}</span>
           </div>
         )}
 
         {error && !isLoading && (
-          <div className="flex items-start gap-2 rounded-2xl bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+          >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
 
         {preview && !isLoading && preview.days.length > 0 && (
-          <div className="space-y-3" data-testid="schedule-copy-preview">
+          <div
+            className="camp-tab-panel space-y-3 motion-reduce:animate-none"
+            data-state="active"
+            data-testid="schedule-copy-preview"
+          >
             <p className="text-xs font-semibold text-muted-foreground">
               {isEn ? "Preview shifted dates:" : "日期平移預覽："}
             </p>
@@ -259,9 +277,10 @@ export function ScheduleCopyDialog({
                   key={opt.value}
                   type="button"
                   disabled={isApplying}
+                  aria-pressed={mode === opt.value}
                   onClick={() => setMode(opt.value)}
                   className={cn(
-                    "min-h-10 cursor-pointer rounded-xl px-3 text-xs font-semibold transition-colors",
+                    "min-h-11 cursor-pointer rounded-xl px-3 text-xs font-semibold transition-[transform,opacity] duration-150 ease-camp-enter enabled:active:opacity-80 motion-safe:enabled:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none md:min-h-10",
                     mode === opt.value
                       ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
                       : "bg-surface-container text-fg-secondary hover:bg-surface-container-high",
@@ -287,12 +306,16 @@ export function ScheduleCopyDialog({
             variant="primary"
             size="md"
             data-testid="schedule-copy-confirm"
+            aria-busy={isApplying}
             disabled={!preview || preview.days.length === 0 || isLoading || isApplying}
             onClick={() => void handleConfirm()}
             className="min-h-11"
           >
             {isApplying ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Loader2
+                className="h-4 w-4 motion-safe:animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
             ) : (
               <Copy className="h-4 w-4" aria-hidden="true" />
             )}

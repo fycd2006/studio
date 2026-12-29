@@ -60,7 +60,7 @@ export function ApkUpdatePrompt({ suppressed = false }: { suppressed?: boolean }
                   setDismissed(true);
                   snoozeApkUpdate(version);
                 }}
-                className="-mr-2 -mt-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                className="-mr-2 -mt-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -73,7 +73,7 @@ export function ApkUpdatePrompt({ suppressed = false }: { suppressed?: boolean }
                 triggerHaptic(10);
                 setStarted(true);
               }}
-              className="mt-3 flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-sm font-semibold text-tonal-on-primary transition-[background-color,transform] duration-150 hover:bg-tonal-primary/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none"
+              className="mt-3 flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-sm font-semibold text-tonal-on-primary transition-transform duration-150 ease-camp-enter hover:bg-tonal-primary/90 motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none"
             >
               <Download className="size-4 shrink-0" aria-hidden="true" />
               {started ? (isEn ? "Download again" : "重新下載") : isEn ? "Update" : "更新"}

@@ -73,7 +73,7 @@ function Tool({ label, icon: Icon, keys, active, disabled, large, onClick }: Too
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-lg text-stone-700 transition-colors disabled:opacity-35 dark:text-stone-200",
+        "flex shrink-0 items-center justify-center rounded-lg text-stone-700 transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.96] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:text-stone-200",
         large ? "size-11" : "size-8", hoverClass, focusClass, active && activeClass,
       )}
     >
@@ -154,7 +154,7 @@ function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void 
               onFocus={() => setSize({ rows, cols })}
               onClick={() => onPick(rows, cols)}
               className={cn(
-                "size-7 rounded border border-stone-300 focus-visible:outline-none max-md:size-11 dark:border-white/20",
+                "size-7 rounded border border-stone-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary max-md:size-11 dark:border-white/20",
                 rows <= size.rows && cols <= size.cols && "border-orange-500 bg-orange-200 dark:bg-orange-400/40",
               )}
             />

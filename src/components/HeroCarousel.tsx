@@ -65,12 +65,12 @@ export function HeroCarousel() {
   }, []);
 
   useEffect(() => {
-    if (images.length <= 1 || !isTabVisible) return;
+    if (images.length <= 1 || !isTabVisible || prefersReducedMotion) return;
     const timer = window.setTimeout(() => {
       setActiveIndex((prev) => (prev + 1) % images.length);
     }, AUTOPLAY_INTERVAL_MS);
     return () => window.clearTimeout(timer);
-  }, [images.length, activeIndex, isTabVisible]);
+  }, [images.length, activeIndex, isTabVisible, prefersReducedMotion]);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -124,7 +124,7 @@ export function HeroCarousel() {
             key={url}
             aria-hidden={!isActive}
             className={cn(
-              "w-full h-full absolute inset-0 overflow-hidden bg-stone-200 dark:bg-slate-800 transition-opacity duration-1000 ease-in-out",
+              "w-full h-full absolute inset-0 overflow-hidden bg-stone-200 dark:bg-slate-800 transition-opacity duration-300 ease-in-out motion-reduce:transition-none",
               isActive ? "opacity-100 z-[1]" : "opacity-0 pointer-events-none z-0",
             )}
           >

@@ -82,7 +82,7 @@ export function TonalCard({
   return (
     <Component
       className={cn(
-        "rounded-[28px] transition-[background-color,box-shadow,transform] duration-200 motion-reduce:transition-none",
+        "rounded-[28px] transition-transform duration-200 ease-camp-enter motion-reduce:transition-none",
         tone === "alert"
           ? "bg-tonal-alert-soft text-tonal-on-alert-soft shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,180,171,0.18)]"
           : "bg-white text-foreground ring-1 ring-foreground/[0.05] shadow-[0_1px_2px_rgba(37,30,25,0.05),0_10px_28px_-18px_rgba(37,30,25,0.14)] dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_40px_-24px_rgba(0,0,0,0.78)]",
@@ -104,16 +104,16 @@ export interface TonalPillButtonProps
 }
 
 const PILL_VARIANT_CLASS: Record<NonNullable<TonalPillButtonProps["variant"]>, string> = {
-  primary: "bg-tonal-primary text-tonal-on-primary hover:opacity-90",
-  tonal: "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
-  soft: "bg-tonal-primary-soft text-tonal-on-primary-soft hover:opacity-90",
-  ok: "bg-tonal-ok-soft text-tonal-on-ok-soft hover:opacity-90",
-  ghost: "bg-transparent text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
+  primary: "bg-tonal-primary text-tonal-on-primary enabled:hover:opacity-90",
+  tonal: "bg-surface-container-high text-foreground enabled:hover:bg-surface-container-hover",
+  soft: "bg-tonal-primary-soft text-tonal-on-primary-soft enabled:hover:opacity-90",
+  ok: "bg-tonal-ok-soft text-tonal-on-ok-soft enabled:hover:opacity-90",
+  ghost: "bg-transparent text-muted-foreground enabled:hover:bg-surface-container-high enabled:hover:text-foreground",
 };
 
 const PILL_SIZE_CLASS: Record<NonNullable<TonalPillButtonProps["size"]>, string> = {
   sm: "relative h-9 px-3 text-xs rounded-full after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] md:after:hidden",
-  md: "h-10 px-4 text-sm rounded-full",
+  md: "relative h-10 px-4 text-sm rounded-full after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
   lg: "h-[54px] px-6 text-[15px] rounded-full",
   icon: "relative h-9 w-9 p-0 rounded-full after:absolute after:-inset-1 after:content-[''] md:after:hidden",
 };
@@ -136,10 +136,10 @@ export const TonalPillButton = React.forwardRef<HTMLButtonElement, TonalPillButt
         type={type}
         className={cn(
           "inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap cursor-pointer select-none",
-          "transition-[background-color,color,opacity,transform,box-shadow,filter] duration-150 ease-out",
-          "active:scale-[0.97] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none motion-reduce:active:scale-100",
+          "transition-[transform,opacity] duration-150 ease-camp-enter motion-reduce:transition-none",
+          "motion-safe:enabled:active:scale-[0.97] enabled:active:opacity-85",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          "disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 disabled:active:brightness-100",
+          "disabled:opacity-40 dark:disabled:opacity-60 disabled:cursor-not-allowed",
           PILL_VARIANT_CLASS[variant],
           PILL_SIZE_CLASS[size],
           className,
@@ -278,27 +278,46 @@ export function BottomSheet({
   }, []);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted || !isMobile) return;
+
+    const sheet = sheetRef.current;
+    if (!sheet || sheet.getClientRects().length === 0) return;
+
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing
+      ) return;
+
+      const active = document.activeElement;
+      const layer = active?.closest(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      );
+
+      if (layer && layer !== sheet) return;
+      if (active && active !== document.body && !sheet.contains(active)) return;
+
+      event.preventDefault();
+      onClose();
     };
-    window.addEventListener("keydown", handleKeyDown, { capture: true });
+
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, mounted, isMobile, onClose]);
 
   // 開著時焦點留在抽屜裡，關掉後還給原本的按鈕。電腦版的抽屜是藏起來的
   // （外層 md:hidden，但 open 可能仍是 true），那時不能搶焦點。
   React.useEffect(() => {
     const sheet = sheetRef.current;
-    if (!open || !mounted || !sheet || sheet.getClientRects().length === 0) return;
+    if (!open || !mounted || !isMobile || !sheet || sheet.getClientRects().length === 0) return;
     const activeAtOpen = document.activeElement;
     const previous =
       openerRef.current && !sheet.contains(openerRef.current)
@@ -310,12 +329,24 @@ export function BottomSheet({
     if (!sheet.contains(activeAtOpen)) sheet.focus({ preventScroll: true });
 
     const handleTab = (event: KeyboardEvent) => {
-      if (event.key !== "Tab" || sheet.getClientRects().length === 0) return;
+      if (event.key !== "Tab" || event.defaultPrevented || sheet.getClientRects().length === 0) return;
       const active = document.activeElement;
       // 從抽屜裡再開的選單、對話框有自己的焦點管理
-      if (active && active !== document.body && !sheet.contains(active) && active.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (
+        active &&
+        active !== document.body &&
+        !sheet.contains(active) &&
+        active.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+      ) return;
+
       const items = Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-        .filter((element) => element.getClientRects().length > 0);
+        .filter((element) =>
+          element.tabIndex >= 0 &&
+          !element.matches(":disabled") &&
+          !element.closest('[inert], [hidden], [aria-hidden="true"]') &&
+          element.getClientRects().length > 0 &&
+          window.getComputedStyle(element).visibility !== "hidden",
+        );
       const first = items[0];
       const last = items[items.length - 1];
       if (!first || !last) {
@@ -341,7 +372,7 @@ export function BottomSheet({
       openerRef.current = null;
       if (!focusMoved && previous?.isConnected) previous.focus({ preventScroll: true });
     };
-  }, [open, mounted]);
+  }, [open, mounted, isMobile]);
 
   React.useEffect(() => {
     if (sheetRef.current) sheetRef.current.style.transform = "";
@@ -379,7 +410,12 @@ export function BottomSheet({
   }, [open, isMobile, avoidKeyboard]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!open) return;
+    if (
+      !open ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      dragRef.current
+    ) return;
     dragRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
@@ -402,6 +438,16 @@ export function BottomSheet({
       const ratio = Math.max(0, 1 - dy / 360);
       scrimRef.current.style.opacity = String(ratio);
     }
+  };
+
+  const cancelDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+
+    dragRef.current = null;
+    setIsDragging(false);
+
+    if (sheetRef.current) sheetRef.current.style.transform = "";
+    if (scrimRef.current) scrimRef.current.style.opacity = "";
   };
 
   const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -430,7 +476,7 @@ export function BottomSheet({
         onClick={onClose}
         className={cn(
           "fixed inset-0 z-[75] bg-black/45 backdrop-blur-[2px]",
-          !isDragging && "transition-opacity duration-200 ease-out motion-reduce:transition-none",
+          !isDragging && "transition-opacity duration-200 ease-camp-enter motion-reduce:transition-none",
           open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none",
         )}
       />
@@ -454,15 +500,12 @@ export function BottomSheet({
             : {}),
         }}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] dark:bg-surface-container dark:ring-0 flex flex-col overflow-hidden outline-none will-change-transform",
-          // 僅在關閉時過渡 visibility，開啟時立刻可見，確保子元件在點擊當下能同步 focus() 喚起鍵盤
+          "fixed inset-x-0 bottom-0 z-[80] max-h-[92dvh] rounded-t-[30px] bg-white text-foreground ring-1 ring-foreground/[0.06] dark:bg-surface-container dark:ring-0 flex flex-col overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
           !isDragging &&
-            (open
-              ? "transition-[transform,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-              : "transition-[transform,opacity,box-shadow,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"),
+            "transition-[transform,opacity] duration-200 ease-camp-enter motion-reduce:transition-none",
           open
             ? "translate-y-0 opacity-100 visible pointer-events-auto shadow-[0_-14px_38px_rgba(37,30,25,0.14)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.11),0_-18px_44px_rgba(0,0,0,0.65)]"
-            : "translate-y-full opacity-0 invisible pointer-events-none shadow-none",
+            : "translate-y-full opacity-0 pointer-events-none shadow-none",
           className,
         )}
       >
@@ -470,7 +513,8 @@ export function BottomSheet({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishDrag}
-          onPointerCancel={finishDrag}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
           title="往下滑收合"
           className="pt-3 pb-2 px-5 shrink-0 flex flex-col items-center touch-none cursor-grab active:cursor-grabbing select-none"
         >
@@ -531,7 +575,7 @@ export function ResponsiveSheetDialog({
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="關閉"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.96] active:opacity-80 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <X className="size-4" aria-hidden="true" />
             </button>

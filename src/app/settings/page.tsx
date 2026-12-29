@@ -90,6 +90,26 @@ export default function SettingsPage() {
 
   const [activeTab, setActiveTab] = useState<SettingsSectionId>("account");
   const [mobileDetail, setMobileDetail] = useState<SettingsSectionId | null>(null);
+  const previousDetail = React.useRef<SettingsSectionId | null>(null);
+  const detailTitleRef = React.useRef<HTMLHeadingElement>(null);
+  const mobileTabRefs = React.useRef<
+    Partial<Record<SettingsSectionId, HTMLButtonElement | null>>
+  >({});
+
+  useEffect(() => {
+    if (isDesktop !== false) return;
+
+    const previous = previousDetail.current;
+    previousDetail.current = mobileDetail;
+
+    if (mobileDetail && mobileDetail !== previous) {
+      if (searchParams.get("createProject") !== "1") {
+        detailTitleRef.current?.focus();
+      }
+    } else if (!mobileDetail && previous) {
+      mobileTabRefs.current[previous]?.focus();
+    }
+  }, [isDesktop, mobileDetail, searchParams]);
   const [isAddingProject, setIsAddingProject] = useState(false);
 
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
@@ -101,6 +121,12 @@ export default function SettingsPage() {
   const [isDangerModalOpen, setIsDangerModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState<false | "downloading">(false);
   const [deleteInput, setDeleteInput] = useState("");
+  React.useLayoutEffect(() => {
+    setDeleteInput("");
+  }, [activeCampId]);
+  const deletionBusyRef = React.useRef(false);
+  const deletionNoticeRef = React.useRef(false);
+  const pendingPopStateSyncRef = React.useRef(false);
   const [isNativeAndroidApp, setIsNativeAndroidApp] = useState(false);
   const apkUpdate = useApkUpdate();
   const showApkDownload = !isNativeAndroidApp || apkUpdate !== null;
@@ -126,6 +152,34 @@ export default function SettingsPage() {
     return () => { latestSource.current = null; };
   }, [backupSource]);
   const isAdmin = role === "admin";
+  const syncSettingsFromLocation = React.useCallback(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    const openDanger = tab === "danger" && isAdmin;
+    setIsDangerModalOpen(openDanger);
+    setIsVersionHistoryOpen(tab === "versions");
+    if (!openDanger) setDeleteInput("");
+
+    if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
+      setActiveTab(tab);
+      setMobileDetail(tab);
+    } else if (!openDanger && tab !== "versions") {
+      setMobileDetail(null);
+    }
+  }, [isAdmin]);
+
+  const flushPendingPopStateSync = React.useCallback(() => {
+    if (!pendingPopStateSyncRef.current) return;
+    pendingPopStateSyncRef.current = false;
+    if (window.location.pathname.replace(/\/$/, "") === "/settings") {
+      syncSettingsFromLocation();
+    }
+  }, [syncSettingsFromLocation]);
+
+  const finishDeletion = () => {
+    deletionBusyRef.current = false;
+    deletionNoticeRef.current = false;
+    setIsDeleting(false);
+  };
   const displayName = member?.nickname || (isAdmin ? "管理員" : "組員");
   const avatarInitials = (displayName || "?").trim().slice(0, 1).toUpperCase();
 
@@ -141,6 +195,7 @@ export default function SettingsPage() {
   }, [isVersionHistoryOpen, versionHistory.length]);
 
   useEffect(() => {
+    if (deletionBusyRef.current) return;
     const tab = searchParams.get("tab");
     if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
       setActiveTab(tab);
@@ -163,28 +218,30 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const handlePopState = () => {
-      const params = new URLSearchParams(window.location.search);
-      const tab = params.get("tab");
-      if (tab === "account" || tab === "workspace" || tab === "preferences" || tab === "feedback") {
-        setActiveTab(tab);
-        setMobileDetail(tab);
-        setIsVersionHistoryOpen(false);
-        setIsDangerModalOpen(false);
-      } else if (tab === "versions") {
-        setIsVersionHistoryOpen(true);
-        setIsDangerModalOpen(false);
-      } else if (tab === "danger" && isAdmin) {
+      if (window.location.pathname.replace(/\/$/, "") !== "/settings") return;
+
+      if (deletionBusyRef.current && isAdmin) {
+        pendingPopStateSyncRef.current = true;
         setIsDangerModalOpen(true);
         setIsVersionHistoryOpen(false);
-      } else {
-        setMobileDetail(null);
-        setIsVersionHistoryOpen(false);
-        setIsDangerModalOpen(false);
+        if (!deletionNoticeRef.current) {
+          deletionNoticeRef.current = true;
+          toast({
+            title:
+              language === "zh"
+                ? "備份或刪除進行中，請稍候。"
+                : "Backup or deletion in progress. Please wait.",
+          });
+        }
+        return;
       }
+
+      pendingPopStateSyncRef.current = false;
+      syncSettingsFromLocation();
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [isAdmin]);
+  }, [isAdmin, language, toast, syncSettingsFromLocation]);
 
   const handleSelectDesktopTab = (tab: SettingsSectionId) => {
     setActiveTab(tab);
@@ -262,7 +319,7 @@ export default function SettingsPage() {
   ];
 
   const handleConfirmDeleteProject = async () => {
-    if (!activeCampId || deleteInput !== "delete" || isDeleting === "downloading") return;
+    if (!activeCampId || deleteInput !== "delete" || deletionBusyRef.current) return;
     const zh = language === "zh";
     if (!activeCamp || !plansReady || !tablesReady || plansError || tablesError) {
       const failed = plansError || tablesError;
@@ -279,6 +336,8 @@ export default function SettingsPage() {
       });
       return;
     }
+    deletionBusyRef.current = true;
+    deletionNoticeRef.current = false;
     setIsDeleting("downloading");
     toast({
       title: language === "zh" ? "備份中" : "Backing up",
@@ -311,13 +370,15 @@ export default function SettingsPage() {
             : "All data is still here. Check your connection, then try deleting again.",
         variant: "destructive",
       });
-      setIsDeleting(false);
+      finishDeletion();
       return;
     }
+    let deleted = false;
     try {
       if (latestSource.current !== backupSource || !(await deleteCamp(activeCampId))) {
         throw new Error("Project changed or deletion failed");
       }
+      deleted = true;
       setIsDangerModalOpen(false);
       setDeleteInput("");
     } catch {
@@ -329,7 +390,8 @@ export default function SettingsPage() {
         variant: "destructive",
       });
     } finally {
-      setIsDeleting(false);
+      finishDeletion();
+      if (deleted) flushPendingPopStateSync();
     }
   };
 
@@ -370,7 +432,7 @@ export default function SettingsPage() {
                 onClick={() => setTheme("light")}
                 aria-pressed={theme !== "dark"}
                 className={cn(
-                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-[box-shadow,transform,background-color] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                   theme !== "dark"
                     ? "ring-2 ring-tonal-primary"
                     : "ring-1 ring-foreground/[0.08] hover:bg-surface-container",
@@ -412,7 +474,7 @@ export default function SettingsPage() {
                 onClick={() => setTheme("dark")}
                 aria-pressed={theme === "dark"}
                 className={cn(
-                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-[box-shadow,transform,background-color] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                  "group cursor-pointer overflow-hidden rounded-2xl bg-surface-container/60 p-2 text-left transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                   theme === "dark"
                     ? "ring-2 ring-tonal-primary"
                     : "ring-1 ring-foreground/[0.08] hover:bg-surface-container",
@@ -463,7 +525,7 @@ export default function SettingsPage() {
                 onClick={() => setLanguage("zh")}
                 aria-pressed={language === "zh"}
                 className={cn(
-                  "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
+                  "min-h-11 min-w-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-8 md:min-h-8 md:px-3.5",
                   language === "zh"
                     ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                     : "text-fg-secondary hover:text-foreground",
@@ -476,7 +538,7 @@ export default function SettingsPage() {
                 onClick={() => setLanguage("en")}
                 aria-pressed={language === "en"}
                 className={cn(
-                  "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
+                  "min-h-11 min-w-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-8 md:min-h-8 md:px-3.5",
                   language === "en"
                     ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                     : "text-fg-secondary hover:text-foreground",
@@ -514,7 +576,7 @@ export default function SettingsPage() {
                   onClick={() => setMascotEnabled(true)}
                   aria-pressed={mascotEnabled}
                   className={cn(
-                    "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
+                    "min-h-11 min-w-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-8 md:min-h-8 md:px-3.5",
                     mascotEnabled
                       ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                       : "text-fg-secondary hover:text-foreground",
@@ -528,7 +590,7 @@ export default function SettingsPage() {
                   onClick={() => setMascotEnabled(false)}
                   aria-pressed={!mascotEnabled}
                   className={cn(
-                    "min-h-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-colors sm:h-8 sm:min-h-8 sm:px-3.5",
+                    "min-h-11 min-w-11 cursor-pointer whitespace-nowrap rounded-full px-4 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-8 md:min-h-8 md:px-3.5",
                     !mascotEnabled
                       ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                       : "text-fg-secondary hover:text-foreground",
@@ -555,15 +617,55 @@ export default function SettingsPage() {
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
+                    tabIndex={
+                      isSelected ||
+                      (!MASCOT_CATALOG.some(
+                        (item) => item.available && item.id === selectedMascotId,
+                      ) &&
+                        mascot.id === MASCOT_CATALOG.find((item) => item.available)?.id)
+                        ? 0
+                        : -1
+                    }
                     disabled={!mascot.available || !mascotEnabled}
                     data-testid={`settings-mascot-option-${mascot.id}`}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      const keys = [
+                        "ArrowRight",
+                        "ArrowDown",
+                        "ArrowLeft",
+                        "ArrowUp",
+                        "Home",
+                        "End",
+                      ];
+                      if (!keys.includes(event.key)) return;
+                      const group = event.currentTarget.closest('[role="radiogroup"]');
+                      if (!group) return;
+                      const options = Array.from(
+                        group.querySelectorAll<HTMLButtonElement>(
+                          'button[role="radio"]:not(:disabled)',
+                        ),
+                      );
+                      if (!options.length) return;
+                      event.preventDefault();
+                      const current = options.indexOf(event.currentTarget);
+                      const step = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+                      const next =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? options.length - 1
+                            : (current + step + options.length) % options.length;
+                      options[next]?.focus();
+                      options[next]?.click();
+                    }}
                     onClick={() => {
                       if (mascot.available) setSelectedMascotId(mascot.id);
                     }}
                     className={cn(
-                      "flex flex-col items-center gap-2 rounded-2xl bg-surface-container/60 p-3 text-center transition-[box-shadow,transform,background-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                      "flex flex-col items-center gap-2 rounded-2xl bg-surface-container/60 p-3 text-center transition-transform duration-150 ease-camp-enter motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                       mascot.available
-                        ? "cursor-pointer hover:bg-surface-container active:scale-[0.98]"
+                        ? "cursor-pointer hover:bg-surface-container motion-safe:active:scale-[0.98]"
                         : "cursor-not-allowed opacity-60",
                       isSelected
                         ? "ring-2 ring-tonal-primary"
@@ -632,7 +734,7 @@ export default function SettingsPage() {
                   href={ANDROID_APK_DOWNLOAD_URL}
                   download={isNativeAndroidApp ? undefined : "NTUT-CD-Camp-android.apk"}
                   data-testid="settings-android-apk-download"
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-[background-color,transform] duration-150 hover:bg-tonal-primary/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:h-9 sm:min-h-9"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-transform duration-150 ease-camp-enter hover:bg-tonal-primary/90 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-9 sm:min-h-9"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{apkUpdate
@@ -650,7 +752,7 @@ export default function SettingsPage() {
               href={ANDROID_APK_RELEASES_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-tonal-primary hover:underline"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-medium text-tonal-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9"
             >
               <span>{language === "en" ? "View GitHub Releases" : "檢視 GitHub 開源建置版本"}</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -666,8 +768,8 @@ export default function SettingsPage() {
   const mobileSectionMeta = sections.find((s) => s.key === mobileDetail) || sections[0];
 
   return (
-    <div className="min-h-screen bg-background font-sans text-foreground transition-colors selection:bg-tonal-primary/20">
-      <div className="mx-auto max-w-[1040px] px-4 pb-28 pt-20 sm:px-6 md:px-8 md:pt-24">
+    <div className="min-h-screen bg-background font-sans text-foreground selection:bg-tonal-primary/20">
+      <div className="mx-auto max-w-[1040px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-20 sm:px-6 md:px-8 md:pb-28 md:pt-24">
         {isDesktop === null ? (
           <div
             className="min-h-[240px] rounded-[26px] bg-surface-container/60"
@@ -700,7 +802,7 @@ export default function SettingsPage() {
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => handleSelectDesktopTab(section.key)}
                       className={cn(
-                        "relative flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-colors",
+                        "relative flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
                         isActive
                           ? "font-semibold text-tonal-on-primary-soft"
                           : "font-medium text-muted-foreground hover:bg-surface-container hover:text-foreground",
@@ -728,7 +830,7 @@ export default function SettingsPage() {
                   type="button"
                   data-testid="settings-tab-versions"
                   onClick={() => setIsVersionHistoryOpen(true)}
-                  className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-container hover:text-foreground"
+                  className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-transform duration-150 ease-camp-enter hover:bg-surface-container hover:text-foreground motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <span className="inline-flex items-center gap-2.5">
                     <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -747,7 +849,7 @@ export default function SettingsPage() {
                       setDeleteInput("");
                       setIsDangerModalOpen(true);
                     }}
-                    className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-tonal-alert transition-colors hover:bg-tonal-alert-soft/60"
+                    className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-tonal-alert transition-transform duration-150 ease-camp-enter hover:bg-tonal-alert-soft/60 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   >
                     <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{t("TAB_DANGER")}</span>
@@ -757,7 +859,7 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={logout}
-                  className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-surface-container hover:text-foreground"
+                  className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-muted-foreground transition-transform duration-150 ease-camp-enter hover:bg-surface-container hover:text-foreground motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>登出系統</span>
@@ -795,7 +897,11 @@ export default function SettingsPage() {
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </TonalPillButton>
-              <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-foreground">
+              <h1
+                ref={detailTitleRef}
+                tabIndex={-1}
+                className="scroll-mt-24 rounded-md text-[19px] font-semibold tracking-[-0.015em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              >
                 {mobileSectionMeta.label}
               </h1>
             </div>
@@ -816,8 +922,11 @@ export default function SettingsPage() {
                     key={section.key}
                     type="button"
                     data-testid={`settings-tab-${section.key}`}
+                    ref={(node) => {
+                      mobileTabRefs.current[section.key] = node;
+                    }}
                     onClick={() => handleSelectMobileTab(section.key)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-opacity duration-150 motion-safe:active:opacity-80 motion-reduce:transition-none hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
                   >
                     <span className="inline-flex min-w-0 items-center gap-3">
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-foreground">
@@ -841,7 +950,7 @@ export default function SettingsPage() {
                 type="button"
                 data-testid="settings-tab-versions"
                 onClick={() => setIsVersionHistoryOpen(true)}
-                className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-opacity duration-150 motion-safe:active:opacity-80 motion-reduce:transition-none hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
               >
                 <span className="inline-flex min-w-0 items-center gap-3">
                   <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-foreground">
@@ -862,7 +971,7 @@ export default function SettingsPage() {
                   href={ANDROID_APK_DOWNLOAD_URL}
                   download={isNativeAndroidApp ? undefined : "NTUT-CD-Camp-android.apk"}
                   data-testid="settings-mobile-apk-download"
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-opacity duration-150 motion-safe:active:opacity-80 motion-reduce:transition-none hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
                 >
                   <span className="inline-flex min-w-0 items-center gap-3">
                     <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-tonal-primary-soft text-tonal-on-primary-soft">
@@ -893,7 +1002,7 @@ export default function SettingsPage() {
                     setDeleteInput("");
                     setIsDangerModalOpen(true);
                   }}
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-container-high"
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-opacity duration-150 motion-safe:active:opacity-80 motion-reduce:transition-none hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
                 >
                   <span className="inline-flex min-w-0 items-center gap-3 text-rose-600 dark:text-rose-400">
                     <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-tonal-alert-soft text-tonal-on-alert-soft">
@@ -910,7 +1019,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={logout}
-                className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground"
+                className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left text-muted-foreground transition-opacity duration-150 motion-safe:active:opacity-80 motion-reduce:transition-none hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary hover:text-foreground"
               >
                 <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-container-high">
                   <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -924,7 +1033,7 @@ export default function SettingsPage() {
 
       {/* ── VERSION HISTORY DIALOG ── */}
       <Dialog open={isVersionHistoryOpen} onOpenChange={setIsVersionHistoryOpen}>
-        <DialogContent className="flex max-h-[84vh] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-[28px] bg-surface-container p-0 shadow-2xl">
+        <DialogContent className="flex max-h-[min(84dvh,calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-[28px] bg-surface-container p-0 shadow-2xl">
           <DialogHeader className="border-b border-foreground/[0.08] px-6 py-5 pr-14 text-left">
             <DialogTitle className="text-lg font-semibold text-foreground">
               {language === "zh" ? "版本歷程時間軸" : "Version History"}
@@ -934,7 +1043,7 @@ export default function SettingsPage() {
               {currentVersion}
             </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 space-y-5 overflow-y-auto p-5 sm:p-6">
+          <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">
             {versionHistory.map((entry) => (
               <VersionReleaseNotes key={entry.id} entry={entry} />
             ))}
@@ -946,18 +1055,22 @@ export default function SettingsPage() {
       <Dialog
         open={isDangerModalOpen && isAdmin}
         onOpenChange={(open) => {
-          if (!open && isDeleting) return;
+          if (!open && deletionBusyRef.current) return;
           setIsDangerModalOpen(open);
-          if (!open) setDeleteInput("");
+          if (!open) {
+            setDeleteInput("");
+            flushPendingPopStateSync();
+          }
         }}
       >
         <DialogContent
+          aria-busy={isDeleting === "downloading"}
           className="w-[calc(100%-2rem)] max-w-sm space-y-5 rounded-[28px] bg-surface-container p-6 shadow-2xl"
           onEscapeKeyDown={(e) => {
-            if (isDeleting) e.preventDefault();
+            if (deletionBusyRef.current) e.preventDefault();
           }}
           onPointerDownOutside={(e) => {
-            if (isDeleting) e.preventDefault();
+            if (deletionBusyRef.current) e.preventDefault();
           }}
         >
           <DialogHeader className="space-y-2 pr-8 text-left">
@@ -990,19 +1103,26 @@ export default function SettingsPage() {
               value={deleteInput}
               onChange={(e) => setDeleteInput(e.target.value)}
               placeholder="delete"
-              className="h-11 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-rose-500"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              readOnly={isDeleting === "downloading"}
+              aria-invalid={deleteInput.length > 0 && deleteInput !== "delete"}
+              className="camp-field h-11 w-full rounded-full border border-input bg-surface-container-high px-4 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-alert md:text-sm"
             />
           </div>
 
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <TonalPillButton
               variant="ghost"
               size="md"
               className="min-h-11 sm:min-h-10"
               disabled={isDeleting === "downloading"}
               onClick={() => {
+                if (deletionBusyRef.current) return;
                 setIsDangerModalOpen(false);
                 setDeleteInput("");
+                flushPendingPopStateSync();
               }}
             >
               {t("CANCEL")}
@@ -1012,9 +1132,11 @@ export default function SettingsPage() {
               size="md"
               disabled={deleteInput !== "delete" || isDeleting === "downloading"}
               onClick={() => void handleConfirmDeleteProject()}
-              className="min-h-11 bg-tonal-alert text-white hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100 sm:min-h-10"
+              className="min-h-11 bg-tonal-alert text-white dark:text-background hover:opacity-90 disabled:bg-tonal-alert-soft disabled:text-tonal-on-alert-soft/80 disabled:opacity-100 sm:min-h-10"
             >
-              {isDeleting === "downloading" ? "備份中..." : t("CONFIRM_PURGE")}
+              <span aria-live="polite" aria-atomic="true">
+                {isDeleting === "downloading" ? "備份中..." : t("CONFIRM_PURGE")}
+              </span>
             </TonalPillButton>
           </div>
         </DialogContent>

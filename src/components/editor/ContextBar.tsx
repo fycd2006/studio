@@ -21,7 +21,7 @@ export interface BarItem {
 }
 
 const buttonClass =
-  "flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg px-2 text-sm tabular-nums hover:bg-stone-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-35 dark:hover:bg-white/10 max-md:h-11 max-md:min-w-11";
+  "flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg px-2 text-sm tabular-nums hover:bg-stone-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-500 transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.96] enabled:active:opacity-80 motion-reduce:transition-none disabled:opacity-35 dark:hover:bg-white/10 max-md:h-11 max-md:min-w-11";
 const activeClass = "bg-orange-500/15 text-orange-700 dark:text-orange-300";
 const dangerClass = "text-rose-700 dark:text-rose-400";
 
@@ -41,7 +41,7 @@ export function ContextBar({ label, items, className }: { label: string; items: 
     if (!open) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent) {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
         event.stopPropagation();
       } else if (event.target instanceof Node && root.current?.contains(event.target)) return;
       setOpen(null);
@@ -92,7 +92,14 @@ export function ContextBar({ label, items, className }: { label: string; items: 
                 {Icon ? <Icon className="size-[18px]" aria-hidden="true" /> : content}
               </button>
               {expanded && (
-                <div ref={keepOnScreen} className={cn("absolute left-0 z-10 min-w-36 p-1", panelClass, open.up ? "bottom-full mb-2" : "top-full mt-2")}>
+                <div
+  ref={keepOnScreen}
+  className={cn(
+    "absolute left-0 z-10 min-w-36 p-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-safe:ease-camp-enter motion-reduce:animate-none",
+    panelClass,
+    open.up ? "bottom-full mb-2" : "top-full mt-2",
+  )}
+>
                   {panel?.(() => setOpen(null))}
                   {menu?.map((entry) => (
                     <button
@@ -103,7 +110,7 @@ export function ContextBar({ label, items, className }: { label: string; items: 
                       disabled={entry.disabled}
                       onClick={() => { setOpen(null); entry.run?.(); }}
                       className={cn(
-                        "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 disabled:opacity-40 dark:hover:bg-white/10 max-md:min-h-11",
+                        "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary enabled:active:opacity-80 disabled:opacity-40 dark:hover:bg-white/10 dark:focus-visible:bg-white/10 max-md:min-h-11",
                         entry.gap && "mt-1 border-t border-stone-200/80 dark:border-white/10",
                         entry.active && activeClass, entry.danger && dangerClass,
                       )}

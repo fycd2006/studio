@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/i18n-context";
 import { withPersonnelNames } from "@/lib/plan-personnel";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LayoutGrid, List, History, ArrowLeft, Search, X } from "lucide-react";
 import { PageHeader, TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
@@ -41,6 +41,7 @@ export default function HistoryOverview() {
 
   const [viewType, setViewType] = useState<"grid" | "list">("list");
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const recentPlans = useMemo(() => {
     const now = Date.now();
@@ -98,8 +99,8 @@ export default function HistoryOverview() {
   }, [enrichedRecentPlans, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-background font-sans text-foreground transition-colors">
-      <div className="mx-auto max-w-[1060px] px-4 pb-28 pt-20 sm:px-8 md:pt-24">
+    <div className="min-h-screen bg-background font-sans text-foreground">
+      <div className="mx-auto max-w-[1060px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-20 sm:px-8 md:pb-28 md:pt-24">
         <div className="mb-6">
           <PageHeader
             title={isEn ? "Recent Activity" : "近期異動紀錄"}
@@ -120,16 +121,16 @@ export default function HistoryOverview() {
               <div
                 className="inline-flex items-center gap-0.5 rounded-full bg-surface-container p-1"
                 role="group"
-                aria-label="檢視版型"
+                aria-label={isEn ? "View layout" : "檢視版型"}
               >
                 <button
                   type="button"
                   onClick={() => setViewType("list")}
                   aria-pressed={viewType === "list"}
-                  aria-label="清單視圖"
-                  title="清單視圖"
+                  aria-label={isEn ? "List view" : "清單視圖"}
+                  title={isEn ? "List view" : "清單視圖"}
                   className={cn(
-                    "relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8",
+                    "relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8",
                     viewType === "list"
                       ? "text-tonal-on-primary"
                       : "text-muted-foreground hover:text-foreground",
@@ -153,10 +154,10 @@ export default function HistoryOverview() {
                   type="button"
                   onClick={() => setViewType("grid")}
                   aria-pressed={viewType === "grid"}
-                  aria-label="網格視圖"
-                  title="網格視圖"
+                  aria-label={isEn ? "Grid view" : "網格視圖"}
+                  title={isEn ? "Grid view" : "網格視圖"}
                   className={cn(
-                    "relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8",
+                    "relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8",
                     viewType === "grid"
                       ? "text-tonal-on-primary"
                       : "text-muted-foreground hover:text-foreground",
@@ -189,25 +190,29 @@ export default function HistoryOverview() {
                 aria-hidden="true"
               />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isEn ? "Search title, type, group, or member…" : "搜尋標題、分類、組別或成員…"}
                 aria-label={isEn ? "Search recent activity" : "搜尋近期異動紀錄"}
-                className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10"
+                className="h-11 w-full rounded-full bg-surface-container pl-10 pr-11 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-10 md:text-sm"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="清除搜尋"
-                  className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-9 md:w-9"
+                  onClick={() => {
+                    setSearchQuery("");
+                    searchInputRef.current?.focus({ preventScroll: true });
+                  }}
+                  aria-label={isEn ? "Clear search" : "清除搜尋"}
+                  className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-opacity duration-150 hover:text-foreground active:opacity-70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-9 md:w-9"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
             </div>
-            <p className="text-xs tabular-nums text-muted-foreground">
+            <p role="status" aria-atomic="true" className="text-xs tabular-nums text-muted-foreground">
               {searchQuery.trim()
                 ? (isEn ? `${filteredPlans.length} / ${recentPlans.length} matched` : `符合 ${filteredPlans.length} / ${recentPlans.length} 筆`)
                 : (isEn ? `${recentPlans.length} updates` : `共 ${recentPlans.length} 筆異動`)}
@@ -238,7 +243,10 @@ export default function HistoryOverview() {
               variant="tonal"
               size="sm"
               className="min-h-11 px-4 md:min-h-9"
-              onClick={() => setSearchQuery("")}
+              onClick={() => {
+                setSearchQuery("");
+                searchInputRef.current?.focus({ preventScroll: true });
+              }}
             >
               {isEn ? "Clear search" : "清除搜尋"}
             </TonalPillButton>
@@ -268,7 +276,7 @@ export default function HistoryOverview() {
                   >
                     <TonalCard
                       as="article"
-                      className="flex h-full flex-col justify-between gap-4 rounded-[24px] p-5 transition-colors duration-150 hover:bg-surface-container-high motion-reduce:transition-none"
+                      className="flex h-full flex-col justify-between gap-4 rounded-[24px] p-5 transition-transform duration-150 ease-camp-enter motion-safe:hover:-translate-y-0.5 hover:bg-surface-container-high motion-reduce:transition-none"
                     >
                       <span className="inline-flex items-center gap-2 text-[13px] font-medium text-foreground">
                         <span
@@ -330,7 +338,7 @@ export default function HistoryOverview() {
                     key={plan.id}
                     href={`/plans/${encodeURIComponent(plan.id)}`}
                     onClick={() => setActivePlanId(plan.id)}
-                    className="block transition-colors duration-150 hover:bg-surface-container/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary dark:hover:bg-tonal-primary/[0.06] motion-reduce:transition-none"
+                    className="block hover:bg-surface-container/60 active:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary dark:hover:bg-tonal-primary/[0.06]"
                   >
                     {/* Desktop 5-col row */}
                     <div className="hidden grid-cols-[28px_minmax(0,1.8fr)_104px_minmax(0,1fr)_164px] items-center gap-4 px-2 py-4 dark:px-6 md:grid">

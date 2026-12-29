@@ -15,16 +15,36 @@ let releasedAt = 0;
  * 各播各的就會每換一段重頭播一次。讓它們共用同一個開始時間，看起來就是同一段動畫。
  */
 function joinLoop(element: HTMLElement) {
-  if (!element.getAnimations) return;
-  const now = Number(document.timeline.currentTime ?? performance.now());
-  const animations = element.getAnimations({ subtree: true });
-  if (loopStart === undefined) {
-    const running = document.getElementById("app-splash")?.getAnimations({ subtree: true })[0] ?? animations[0];
-    loopStart = Number(running?.startTime ?? now);
-  } else if (!mounted && now - releasedAt > 500) {
-    loopStart = now;
+  if (typeof element.getAnimations !== "function") return;
+
+  try {
+    const now = Number(
+      document.timeline?.currentTime ?? performance.now(),
+    );
+    const animations = element.getAnimations({ subtree: true });
+
+    if (loopStart === undefined) {
+      const running =
+        document
+          .getElementById("app-splash")
+          ?.getAnimations?.({ subtree: true })[0] ?? animations[0];
+
+      const start = Number(running?.startTime ?? now);
+      loopStart = Number.isFinite(start) ? start : now;
+    } else if (!mounted && now - releasedAt > 500) {
+      loopStart = now;
+    }
+
+    for (const animation of animations) {
+      try {
+        animation.startTime = loopStart;
+      } catch {
+        // 個別動畫無法同步時，保留瀏覽器原生時間軸。
+      }
+    }
+  } catch {
+    // 動畫同步失敗不應阻斷載入畫面。
   }
-  for (const animation of animations) animation.startTime = loopStart;
 }
 
 /**
@@ -41,7 +61,9 @@ export function LogoLoader({ page = false, fill = false, showSlow = page, label,
     mounted += 1;
     return () => {
       mounted -= 1;
-      releasedAt = Number(document.timeline.currentTime ?? performance.now());
+      releasedAt = Number(
+        document.timeline?.currentTime ?? performance.now(),
+      );
     };
   }, []);
 
@@ -52,7 +74,7 @@ export function LogoLoader({ page = false, fill = false, showSlow = page, label,
       aria-live="polite"
       data-testid="logo-loader"
       data-loader={fill ? "fill" : undefined}
-      className={cn(page ? "ll-page" : "flex flex-col items-center justify-center gap-4", fill && "min-h-screen bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground", className)}
+      className={cn(page ? "ll-page" : "flex flex-col items-center justify-center gap-4", fill && "min-h-[100dvh] bg-[#FAF8F5] dark:bg-[#0B1012] text-foreground", className)}
     >
       <div className="ll-mark" dangerouslySetInnerHTML={{ __html: logoLoaderHtml(id) }} />
       {label ? <p className={page ? "ll-label" : "text-sm text-fg-muted"}>{label}</p> : <span className="sr-only">載入中</span>}

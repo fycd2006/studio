@@ -176,6 +176,7 @@ interface SlashState {
   range: { from: number; to: number };
   top: number;
   left: number;
+  maxHeight: number;
 }
 
 export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
@@ -253,13 +254,38 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
         const vv = window.visualViewport;
         const vvTop = vv?.offsetTop ?? 0;
         const vvHeight = vv?.height ?? window.innerHeight;
-        const menuHeight = 300;
-        const left = Math.round(Math.max(12, Math.min(window.innerWidth - 276, coords.left)));
-        const spaceBelow = vvTop + vvHeight - coords.bottom;
+        const gap = 8;
+        const margin = 12;
+        const preferredHeight = 288;
+        const viewportLeft = vv?.offsetLeft ?? 0;
+        const viewportWidth = vv?.width ?? window.innerWidth;
+        const minTop = vvTop + margin;
+        const maxBottom = vvTop + vvHeight - margin;
+        const spaceBelow = Math.max(0, maxBottom - coords.bottom - gap);
+        const spaceAbove = Math.max(0, coords.top - minTop - gap);
+        const placeBelow = spaceBelow >= preferredHeight || spaceBelow >= spaceAbove;
+        const maxHeight = Math.max(
+          1,
+          Math.floor(Math.min(
+            preferredHeight,
+            placeBelow ? spaceBelow : spaceAbove,
+            Math.max(1, maxBottom - minTop),
+          )),
+        );
         const top = Math.round(
-          spaceBelow > menuHeight
-            ? coords.bottom + 8
-            : Math.max(vvTop + 12, coords.top - menuHeight - 8),
+          Math.max(
+            minTop,
+            Math.min(
+              maxBottom - maxHeight,
+              placeBelow ? coords.bottom + gap : coords.top - gap - maxHeight,
+            ),
+          ),
+        );
+        const left = Math.round(
+          Math.max(
+            viewportLeft + margin,
+            Math.min(viewportLeft + viewportWidth - 256 - margin, coords.left),
+          ),
         );
         setSlash((prev) => {
           if (
@@ -268,11 +294,12 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
             prev.range.from === from &&
             prev.range.to === to &&
             prev.top === top &&
-            prev.left === left
+            prev.left === left &&
+            prev.maxHeight === maxHeight
           ) {
             return prev;
           }
-          return { query: parsed.query, range: { from, to }, top, left };
+          return { query: parsed.query, range: { from, to }, top, left, maxHeight };
         });
       } catch {
         setSlash(null);
@@ -298,11 +325,14 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
     const onSelection = () => {
       if (menuRef.current) evaluate();
     };
+    const viewport = window.visualViewport;
     editor.on("update", evaluate);
     editor.on("selectionUpdate", onSelection);
     editor.on("blur", onBlur);
     window.addEventListener("scroll", onSelection, true);
     window.addEventListener("resize", onSelection);
+    viewport?.addEventListener("resize", onSelection);
+    viewport?.addEventListener("scroll", onSelection);
 
     return () => {
       editor.off("update", evaluate);
@@ -310,6 +340,8 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
       editor.off("blur", onBlur);
       window.removeEventListener("scroll", onSelection, true);
       window.removeEventListener("resize", onSelection);
+      viewport?.removeEventListener("resize", onSelection);
+      viewport?.removeEventListener("scroll", onSelection);
     };
   }, [editor]);
 
@@ -318,6 +350,7 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
     const dom = editor.view.dom;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229 || editor.view.composing) return;
       if (!filteredItems.length) {
         // 沒有符合的項目時選單沒有顯示，按鍵照平常處理
         return;
@@ -364,12 +397,17 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
       data-editor-format-control=""
       role="listbox"
       aria-label="插入區塊指令"
-      style={{ top: slash.top, left: slash.left }}
+      style={{
+  top: slash.top,
+  left: slash.left,
+  maxHeight: slash.maxHeight,
+  maxWidth: Math.max(1, (window.visualViewport?.width ?? window.innerWidth) - 24),
+}}
       onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-[120] max-h-72 w-64 overflow-y-auto rounded-xl border border-stone-200/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-[#14191C]/95"
+      className="fixed z-[120] w-64 overflow-y-auto overscroll-contain rounded-xl border border-stone-200/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 motion-safe:ease-camp-enter motion-reduce:animate-none dark:border-white/15 dark:bg-[#14191C]/95"
     >
-      <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+      <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
         插入區塊
       </div>
       <div className="space-y-0.5">
@@ -388,7 +426,7 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
                 setSlash(null);
               }}
               className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+                "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary active:opacity-80",
                 active
                   ? "bg-orange-500/10 text-orange-700 dark:text-orange-300"
                   : "text-foreground hover:bg-stone-100 dark:hover:bg-white/5",
@@ -406,7 +444,7 @@ export function SlashCommandMenu({ editor }: { editor: Editor | null }) {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium">{item.label}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{item.description}</p>
+                <p className="truncate text-xs text-muted-foreground">{item.description}</p>
               </div>
             </button>
           );

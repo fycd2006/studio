@@ -132,7 +132,7 @@ export function LinkTools({ editor }: { editor: Editor }) {
   }
 
   if (!card) return null;
-  const iconButton = "size-9 shrink-0";
+  const iconButton = "size-9 shrink-0 max-md:size-11";
   return (
     <Floating
       data-link-card=""

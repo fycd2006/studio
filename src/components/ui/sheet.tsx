@@ -7,6 +7,7 @@ import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { useOverlayScrim } from "@/lib/theme-color"
+import { useDialogFocusReturn } from "@/components/ui/dialog"
 
 const Sheet = SheetPrimitive.Root
 
@@ -24,7 +25,7 @@ const SheetOverlay = React.forwardRef<
  return (
  <SheetPrimitive.Overlay
  className={cn(
- "fixed inset-0 z-[100] bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+ "camp-scrim fixed inset-0 z-[100]",
  className
  )}
  {...props}
@@ -35,16 +36,16 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName
 
 const sheetVariants = cva(
- "fixed z-[100] gap-4 bg-background p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
+ "fixed z-[100] gap-4 bg-card text-card-foreground p-6 shadow-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-200 data-[state=closed]:duration-[160ms] data-[state=open]:ease-camp-enter data-[state=closed]:ease-in motion-reduce:!animate-none motion-reduce:transition-none",
  {
  variants: {
  side: {
- top: "inset-x-0 top-0 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
+ top: "inset-x-0 top-0 max-h-[92dvh] overflow-y-auto overscroll-contain pt-[max(1.5rem,env(safe-area-inset-top))] data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
  bottom:
- "inset-x-0 bottom-0 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
- left: "inset-y-0 left-0 h-full w-3/4 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
+ "inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-[30px] pb-[max(1.5rem,env(safe-area-inset-bottom))] data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+ left: "inset-y-0 left-0 h-full w-3/4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
  right:
- "inset-y-0 right-0 h-full w-3/4 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
+ "inset-y-0 right-0 h-full w-3/4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
  },
  },
  defaultVariants: {
@@ -62,6 +63,7 @@ const SheetContent = React.forwardRef<
  SheetContentProps
 >(({ side = "right", className, children, ...props }, ref) => {
  const contentRef = React.useRef<HTMLDivElement>(null)
+ const focusReturn = useDialogFocusReturn(props)
  return (
  <SheetPortal>
  <SheetOverlay surfaceRef={side === "bottom" ? contentRef : undefined} />
@@ -73,9 +75,10 @@ const SheetContent = React.forwardRef<
  }}
  className={cn(sheetVariants({ side }), className)}
  {...props}
+ {...focusReturn}
  >
  {children}
- <SheetPrimitive.Close className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none data-[state=open]:bg-secondary border-none sm:right-2.5 sm:top-2.5 sm:h-10 sm:w-10">
+ <SheetPrimitive.Close className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg opacity-70 transition-[transform,opacity] duration-150 ease-camp-enter hover:opacity-100 motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none data-[state=open]:bg-secondary border-none sm:right-2.5 sm:top-2.5 sm:h-10 sm:w-10">
  <X className="h-4 w-4" aria-hidden="true" />
  <span className="sr-only">關閉</span>
  </SheetPrimitive.Close>

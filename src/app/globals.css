@@ -2,6 +2,226 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .camp-floating {
+    @apply rounded-2xl border-none bg-popover text-popover-foreground shadow-xl;
+    transform-origin: var(--camp-origin, center);
+  }
+
+  .camp-menu-item {
+    @apply rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary;
+    @apply data-[disabled]:pointer-events-none data-[disabled]:opacity-50 dark:data-[disabled]:opacity-60;
+  }
+
+  .camp-menu-item[data-highlighted] {
+    background-color: hsl(var(--tonal-primary-soft));
+    color: hsl(var(--tonal-on-primary-soft));
+  }
+
+  .camp-menu-item:not([data-disabled]):active {
+    opacity: 0.85;
+  }
+
+  .camp-dialog-surface {
+    @apply rounded-[28px] border-none bg-popover text-popover-foreground shadow-2xl;
+  }
+
+  .camp-scrim {
+    @apply bg-black/80 backdrop-blur-[2px];
+  }
+
+  .camp-field {
+    @apply disabled:cursor-not-allowed disabled:opacity-50 dark:disabled:opacity-60;
+  }
+
+  .camp-field:not(:disabled):not([readonly]):hover {
+    border-color: hsl(var(--tonal-primary));
+  }
+
+  .camp-field[readonly]:not(:disabled) {
+    border-color: transparent;
+    background-color: hsl(var(--surface-container));
+    color: hsl(var(--foreground));
+    cursor: text;
+  }
+
+  .camp-field[aria-invalid="true"]:not(:disabled) {
+    border-color: hsl(var(--tonal-alert));
+  }
+
+  .camp-field[aria-invalid="true"]:focus-visible {
+    --tw-ring-color: hsl(var(--tonal-alert));
+  }
+
+  @media (max-width: 767px) {
+    .camp-menu-item {
+      min-height: 2.75rem;
+    }
+  }
+}
+
+@keyframes camp-floating-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes camp-floating-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes camp-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes camp-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes camp-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes camp-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -49%) scale(0.98);
+  }
+}
+
+@keyframes camp-disclosure-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes camp-disclosure-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes camp-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--camp-toast-offset, -12px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes camp-toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes camp-toast-swipe-out {
+  from {
+    transform: translateX(var(--radix-toast-swipe-end-x, 0px));
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc(100% + 1rem));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .camp-floating:is(
+    [data-state="open"],
+    [data-state="instant-open"],
+    [data-state="delayed-open"]
+  ) {
+    animation: camp-floating-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-floating[data-state="closed"] {
+    animation: camp-floating-out 120ms ease-in;
+  }
+
+  .camp-scrim[data-state="open"] {
+    animation: camp-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-scrim[data-state="closed"] {
+    animation: camp-fade-out 160ms ease-in;
+  }
+
+  .camp-dialog-surface[data-state="open"] {
+    animation: camp-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-dialog-surface[data-state="closed"] {
+    animation: camp-dialog-out 160ms ease-in;
+  }
+
+  .camp-disclosure[data-state="open"] {
+    animation: camp-disclosure-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-disclosure[data-state="closed"] {
+    animation: camp-disclosure-out 120ms ease-in;
+  }
+
+  .camp-tab-panel[data-state="active"]:not(.route-enter) {
+    animation: camp-fade-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-toast[data-state="open"]:not([data-swipe]) {
+    animation: camp-toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-toast[data-state="closed"]:not([data-swipe="end"]) {
+    animation: camp-toast-out 160ms ease-in;
+  }
+
+  .camp-toast[data-swipe="cancel"] {
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camp-toast[data-swipe="end"] {
+    animation: camp-toast-swipe-out 160ms ease-out;
+  }
+}
+
 @layer base {
   /* ═══════════════════════════════════════════════
      🌞 LIGHT MODE — Warm Cream Craft Paper (Fluid Glass inspired)
@@ -204,10 +424,9 @@
 }
 
 .fluid-meta {
-  font-size: clamp(0.6875rem, 0.8vw, 0.75rem);
+  font-size: 0.75rem;
   line-height: 1.4;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: normal;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -271,14 +490,21 @@
 }
 
 /* Tactile Spring Interaction */
-.btn-tactile {
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .btn-tactile {
+    transition:
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms ease-out;
+  }
+
+  .btn-tactile:not(:disabled):active {
+    transform: scale(0.97);
+  }
 }
-.btn-tactile:hover {
-  transform: translateY(-1px);
-}
-.btn-tactile:active {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .btn-tactile:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
 }
 
 /* ═══════════════════════════════════════════════
@@ -318,21 +544,28 @@
 .btn-shimmer::after {
   content: '';
   position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(-100%);
   background: linear-gradient(90deg, transparent, hsl(0 0% 100% / 0.2), transparent);
-  transition: left 0.5s ease;
 }
-.btn-shimmer:hover::after {
-  left: 100%;
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn-shimmer::after {
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .btn-shimmer:not(:disabled):hover::after {
+    transform: translateX(100%);
+  }
 }
 
 /* Active press animation for primary buttons */
-.btn-press:active {
-  transform: scale(0.97);
-  transition: transform 0.1s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .btn-press {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .btn-press:not(:disabled):active {
+    transform: scale(0.97);
+  }
 }
 
 /* ═══════════════════════════════════════════════
@@ -351,30 +584,27 @@
 /* ═══════════════════════════════════════════════
    Glow Pulse Animation (Dark Mode cards)
    ═══════════════════════════════════════════════ */
-@keyframes glow-pulse {
-  0%, 100% { box-shadow: 0 0 15px hsl(var(--primary) / 0.1); }
-  50% { box-shadow: 0 0 25px hsl(var(--primary) / 0.2); }
-}
-
-.dark .glow-card:hover {
-  animation: glow-pulse 2s ease-in-out infinite;
+@media (hover: hover) and (pointer: fine) {
+  .dark .glow-card:hover {
+    box-shadow: 0 0 20px hsl(var(--primary) / 0.15);
+  }
 }
 
 /* ═══════════════════════════════════════════════
    Page Transition (Fade-in + Slide-up)
    ═══════════════════════════════════════════════ */
 .page-enter {
-  animation: page-enter 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: page-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes page-enter {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -419,7 +649,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-primary/20 rounded-sm hover:bg-primary/40 transition-colors;
+  @apply bg-primary/20 rounded-sm hover:bg-primary/40;
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -481,8 +711,23 @@ dialog.alarm-modal::backdrop {
     display: none;
   }
   .page-enter,
-  .route-enter {
+  .route-enter,
+  .camp-floating,
+  .camp-scrim,
+  .camp-dialog-surface,
+  .camp-disclosure,
+  .camp-tab-panel,
+  .camp-toast,
+  [class~="data-[state=open]:animate-in"],
+  [class~="data-[state=closed]:animate-out"],
+  [class~="data-[swipe=end]:animate-out"] {
     animation: none !important;
+    transition: none !important;
+  }
+  .btn-tactile,
+  .btn-press,
+  .gradient-border::before {
+    transition: none !important;
   }
 }
 
@@ -632,13 +877,7 @@ dialog.alarm-modal::backdrop {
 .dark [contenteditable] font[color="#a855f7"] { color: #c084fc !important; }
 .dark [contenteditable] font[color="#06b6d4"] { color: #22d3ee !important; }
 
-/* Ensure contentEditable children transition smoothly */
-[contenteditable] div,
-[contenteditable] p,
-[contenteditable] span,
-[contenteditable] li {
-  transition: color 0.2s ease, background-color 0.2s ease;
-}
+/* Editor formatting changes should be reflected immediately. */
 
 /* Hide scrollbar for Chrome, Safari and Opera */
 .no-scrollbar::-webkit-scrollbar {
@@ -877,7 +1116,6 @@ dialog.alarm-modal::backdrop {
   vertical-align: top;
   position: relative;
   box-sizing: border-box;
-  transition: background-color 0.15s ease;
 }
 .dark .tiptap table td,
 .dark .tiptap table th {
@@ -930,7 +1168,6 @@ html[data-splash="done"] .app-splash {
 html[data-splash="leaving"] .app-splash.ll-page {
   pointer-events: none;
   background: transparent;
-  transition: background-color 0.3s ease-out;
 }
 html[data-splash="leaving"] .app-splash .ll-name,
 html[data-splash="leaving"] .app-splash .ll-slow {
@@ -952,7 +1189,7 @@ html[data-splash="done"] [data-splash-target] {
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-splash="leaving"] .app-splash.ll-page {
-    transition: background-color 0.15s ease-out;
+    transition: none;
   }
   html[data-splash="leaving"] .app-splash .ll-name,
   html[data-splash="leaving"] .app-splash .ll-slow {

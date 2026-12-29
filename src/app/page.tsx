@@ -458,7 +458,7 @@ export default function Home() {
             )}
             <Link
               href="/admin?tab=timer"
-              className="group inline-flex items-center gap-1 text-[13px] font-medium text-tonal-primary transition-opacity hover:opacity-80"
+              className="group inline-flex items-center gap-1 text-[13px] font-medium text-tonal-primary transition-opacity duration-150 hover:opacity-80 motion-reduce:transition-none"
             >
               <span>{language === "zh" ? `當前進行：${timeline[currentFocusedIdx]?.label}` : `Current: ${timeline[currentFocusedIdx]?.label}`}</span>
               <ArrowRight
@@ -516,9 +516,9 @@ export default function Home() {
                 }
                 className={cn(
                   "relative min-w-[74px] overflow-hidden rounded-[26px] text-left",
-                  "transition-[flex-grow,background-color,box-shadow,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                  "transition-transform duration-150 ease-camp-enter motion-reduce:transition-none",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
-                  isExpanded ? "flex-[4.3] cursor-default" : "flex-1 cursor-pointer hover:flex-[1.35]",
+                  isExpanded ? "flex-[4.3] cursor-default" : "flex-1 cursor-pointer motion-safe:active:scale-[0.98]",
                   st === "current"
                     ? "bg-gradient-to-br from-tonal-primary-soft via-tonal-primary-soft to-tonal-primary/20 text-tonal-on-primary-soft ring-1 ring-tonal-primary/15 shadow-[0_10px_28px_-16px_rgba(194,65,12,0.28)] dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,210,180,0.18),0_18px_40px_-20px_rgba(0,0,0,0.7)]"
                     : st === "past"
@@ -529,7 +529,7 @@ export default function Home() {
                 {/* Expanded content */}
                 <div
                   className={cn(
-                    "absolute inset-0 flex flex-col justify-between p-7 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                    "absolute inset-0 flex flex-col justify-between p-7 transition-[opacity,transform] duration-200 ease-camp-enter motion-reduce:transition-none",
                     isExpanded
                       ? "pointer-events-auto translate-y-0 opacity-100 delay-75"
                       : "pointer-events-none translate-y-3 opacity-0",
@@ -589,7 +589,7 @@ export default function Home() {
                 {/* Collapsed content */}
                 <div
                   className={cn(
-                    "absolute inset-0 flex flex-col items-center justify-between px-2 py-6 text-center transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                    "absolute inset-0 flex flex-col items-center justify-between px-2 py-6 text-center transition-[opacity,transform] duration-200 ease-camp-enter motion-reduce:transition-none",
                     isExpanded
                       ? "pointer-events-none scale-95 opacity-0"
                       : "pointer-events-auto scale-100 opacity-100 delay-75",
@@ -655,7 +655,7 @@ export default function Home() {
                       : { delay: i * 0.04, duration: 0.22, ease: [0.22, 1, 0.36, 1] }
                   }
                   className={cn(
-                    "inline-flex min-h-11 cursor-pointer items-center justify-center break-words rounded-full px-1.5 py-1 text-center text-[11px] font-medium leading-tight transition-colors duration-150 motion-reduce:transition-none sm:text-xs md:h-9 md:min-h-0",
+                    "inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center break-words rounded-full px-1 py-1 text-center text-xs font-medium leading-tight transition-transform duration-150 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-9 md:min-h-0",
                     isSelected
                       ? "bg-tonal-primary font-semibold text-tonal-on-primary"
                       : isCurrent
@@ -676,7 +676,7 @@ export default function Home() {
             role="tabpanel"
             aria-labelledby={`mobile-milestone-tab-${activeNode.code}`}
             className={cn(
-              "relative flex min-h-[178px] flex-col justify-between overflow-hidden rounded-[28px] p-6 transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none",
+              "relative flex min-h-[178px] flex-col justify-between overflow-hidden rounded-[28px] p-6",
               activeNodeState === "current"
                 ? "bg-gradient-to-br from-tonal-primary-soft via-tonal-primary-soft to-tonal-primary/20 text-tonal-on-primary-soft ring-1 ring-tonal-primary/15 shadow-[0_10px_28px_-16px_rgba(194,65,12,0.28)] dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,210,180,0.18),0_18px_40px_-20px_rgba(0,0,0,0.7)]"
                 : activeNodeState === "past"
@@ -740,7 +740,7 @@ export default function Home() {
             </h2>
             <Link
               href="/plans"
-              className="group inline-flex items-center gap-1 text-[13px] font-medium text-tonal-primary transition-opacity hover:opacity-80"
+              className="group inline-flex items-center gap-1 text-[13px] font-medium text-tonal-primary transition-opacity duration-150 hover:opacity-80 motion-reduce:transition-none"
             >
               <span>{t("HOME_BTN_PLANS")}</span>
               <ArrowRight
@@ -782,7 +782,7 @@ export default function Home() {
                       <RollingNumber value={count} />
                     </span>
                     <ArrowRight
-                      className="h-4 w-4 text-muted-foreground transition-[transform,color] duration-150 group-hover:translate-x-1 group-hover:text-tonal-primary motion-reduce:transition-none"
+                      className="h-4 w-4 text-muted-foreground transition-transform duration-150 motion-safe:group-hover:translate-x-1 group-hover:text-tonal-primary group-focus-visible:text-tonal-primary motion-reduce:transition-none"
                       aria-hidden="true"
                     />
                   </div>
@@ -798,7 +798,7 @@ export default function Home() {
             <h2 className="text-base font-semibold text-foreground">{language === "zh" ? "即時動態" : "Recent Activity"}</h2>
             <Link
               href="/history"
-              className="text-[13px] font-medium text-tonal-primary transition-opacity hover:opacity-80"
+              className="text-[13px] font-medium text-tonal-primary transition-opacity duration-150 hover:opacity-80 motion-reduce:transition-none"
             >
               {language === "zh" ? "近期修改紀錄" : "View all"}
             </Link>

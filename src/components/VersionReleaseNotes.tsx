@@ -18,7 +18,7 @@ export function VersionReleaseNotes({ entry, defaultOpen = false }: { entry: Ver
         <span className="rounded-full bg-tonal-primary-soft px-2.5 py-0.5 text-xs font-semibold tabular-nums text-tonal-on-primary-soft">
           v{entry.version}
         </span>
-        <time dateTime={entry.date} className="text-xs text-muted-foreground">{date}</time>
+        <time dateTime={entry.date} className="text-xs tabular-nums text-muted-foreground">{date}</time>
       </div>
       <div className="space-y-3 rounded-2xl bg-surface-container-high/70 px-4 py-3.5 text-card-foreground">
         <h4 className="text-base font-semibold tracking-tight">{entry.title}</h4>
@@ -35,7 +35,7 @@ export function VersionReleaseNotes({ entry, defaultOpen = false }: { entry: Ver
                       <span className={`size-2 rounded-full ${sectionDot[key]}`} aria-hidden="true" />
                       {label}
                       <span className="text-xs tabular-nums text-muted-foreground">({items.length})</span>
-                      <ChevronDown aria-hidden="true" className="ml-auto size-4 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
+                      <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-camp-enter group-open:rotate-180 motion-reduce:transition-none" />
                     </summary>
                     <ul className="list-disc space-y-1.5 border-t border-foreground/[0.08] py-3 pl-8 pr-3 text-sm leading-relaxed">
                       {items.map(item => <li key={item}>{item}</li>)}

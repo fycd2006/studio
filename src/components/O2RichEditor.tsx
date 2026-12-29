@@ -239,7 +239,7 @@ function O2RichEditorImpl({
         "data-rich-text-editor": "true",
         ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
         class:
-          "tiptap w-full max-w-none outline-none focus:outline-none focus-visible:outline-none px-3 py-2 text-base md:text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)] scroll-mb-24",
+          "tiptap w-full max-w-none rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary px-3 py-2 text-base md:text-[15px] leading-relaxed text-foreground break-words min-h-[var(--editor-min-height,140px)] scroll-mb-24",
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved || readOnlyRef.current) return false;
@@ -522,7 +522,7 @@ function O2RichEditorImpl({
       <div
         style={{ "--editor-min-height": minHeight } as React.CSSProperties}
         className={cn(
-          "group relative overflow-visible rounded-xl border transition-colors duration-150",
+          "group relative overflow-visible rounded-xl border",
           readOnly
             ? "border-transparent bg-transparent"
             : isFocused
@@ -577,7 +577,7 @@ function O2RichEditorImpl({
                   {isUploadingImage ? "正在壓縮處理圖片…" : "從裝置選擇圖片"}
                 </Button>
 
-                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span className="h-px flex-1 bg-border" />
                   或貼上網址
                   <span className="h-px flex-1 bg-border" />

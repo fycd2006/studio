@@ -9,22 +9,28 @@ export const dynamic = "force-static";
  * 十秒內又回到這一頁，代表瀏覽器的重新載入沒被 sw.js 認出來：關掉這個功能，避免一直重載。
  */
 const SCRIPT = `(function(){
-var d=document.documentElement,s=sessionStorage,sw=navigator.serviceWorker;
 ${THEME_SCRIPT}
 ${ALIGN_SCRIPT}
 function go(){location.reload()}
 try{
-var a=document.getAnimations()[0],now=Date.now(),last=+s.getItem('launch_at');
+var s=sessionStorage,sw=navigator.serviceWorker;
+var a=typeof document.getAnimations==='function'?document.getAnimations()[0]:null;
+var now=Date.now(),last=+s.getItem('launch_at');
 s.setItem('${LOOP_START_KEY}',String(performance.timeOrigin+(a&&a.startTime!==null?+a.startTime:performance.now())));
 s.setItem('launch_at',String(now));
 if(now-last<1e4){caches.delete('launch-enabled').then(go,go);return}
 if(sw&&sw.controller)sw.controller.postMessage({type:'LAUNCH_READY'});
-}catch(e){}
+}catch(e){
+try{
+caches.delete('launch-enabled').then(go,go);
+return;
+}catch(ignore){}
+}
 go();
 })()`;
 
 const HTML = `<!DOCTYPE html><html lang="zh-TW" data-opening><head><meta charset="utf-8"><title>NTUT CD Camp</title>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#F7F4F0"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0B1012">
 <style>${LOGO_LOADER_CSS}body{margin:0;font-family:system-ui,sans-serif}html{color-scheme:light;background:#f7f4f0}html.dark{color-scheme:dark;background:#0b1012}

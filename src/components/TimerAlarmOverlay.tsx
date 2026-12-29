@@ -73,11 +73,11 @@ export function TimerAlarmOverlay() {
       onClose={() => {
         if (alert) stopAlarm();
       }}
-      className="alarm-modal fixed inset-0 m-0 h-[100dvh] w-screen max-h-none max-w-none border-0 bg-[#120909] p-0 text-[#FFF5F3] overflow-hidden backdrop:bg-[#120909]/95"
+      className="alarm-modal fixed inset-0 m-0 h-[100dvh] w-full max-h-none max-w-none overflow-x-hidden overflow-y-auto overscroll-contain border-0 bg-[#120909] p-0 text-[#FFF5F3] backdrop:bg-[#120909]/95"
     >
       {alert && (
         <div
-          className="relative flex h-full w-full flex-col items-center justify-between px-6 py-8 select-none"
+          className="relative flex min-h-full w-full select-none flex-col items-center justify-between gap-6 px-6 py-8"
           style={{
             backgroundImage:
               "radial-gradient(ellipse 80% 55% at 50% 42%, rgba(220, 38, 38, 0.24), transparent 72%)",
@@ -97,7 +97,7 @@ export function TimerAlarmOverlay() {
 
           {/* Center readout */}
           <div className="flex flex-col items-center text-center max-w-md w-full my-auto">
-            <div className="tabular-nums font-bold leading-none tracking-[-0.04em] text-[#FFB4AB] timer-finished-alert text-[clamp(4.5rem,20vw,7.5rem)]">
+            <div className="tabular-nums font-bold leading-none tracking-[-0.04em] text-[#FFB4AB] timer-finished-alert text-[clamp(3.5rem,min(20vw,22dvh),7.5rem)]">
               00:00
             </div>
             <h1
@@ -125,13 +125,13 @@ export function TimerAlarmOverlay() {
           </div>
 
           {/* Actions */}
-          <div className="flex w-full max-w-sm flex-col gap-3">
+          <div className="flex w-full max-w-sm shrink-0 flex-col gap-3">
             <button
               type="button"
               autoFocus
               data-testid="timer-fullscreen-stop"
               onClick={handleStop}
-              className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full bg-[#FFB4AB] px-6 text-base font-bold text-[#560C0C] shadow-[0_10px_30px_-8px_rgba(255,180,171,0.45)] transition-[transform,opacity] duration-150 hover:opacity-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#120909] motion-reduce:transition-none"
+              className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full bg-[#FFB4AB] px-6 text-base font-bold text-[#560C0C] shadow-[0_10px_30px_-8px_rgba(255,180,171,0.45)] transition-[transform,opacity] duration-150 hover:opacity-95 motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#120909] motion-reduce:transition-none"
             >
               <BellOff className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>{t("TIMER_STOP_ALARM")}</span>
@@ -142,7 +142,7 @@ export function TimerAlarmOverlay() {
                 type="button"
                 data-testid="timer-fullscreen-open-timer"
                 onClick={handleStopAndOpenTimer}
-                className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#2A1818] px-5 text-sm font-semibold text-[#FFF5F3] transition-[background-color,transform] duration-150 hover:bg-[#3A2222] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB4AB] motion-reduce:transition-none"
+                className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#2A1818] px-5 text-sm font-semibold text-[#FFF5F3] transition-transform duration-150 ease-camp-enter hover:bg-[#3A2222] motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB4AB] motion-reduce:transition-none"
               >
                 <span>{t("TIMER_STOP_AND_OPEN")}</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

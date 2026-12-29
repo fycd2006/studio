@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Check, ChevronDown, CircleCheck, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { FirebaseError } from "firebase/app";
 import {
@@ -40,6 +40,7 @@ export function MemberPasswordSettings({ user }: { user: User }) {
   const { auth } = useFirebase();
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [passwordAdded, setPasswordAdded] = useState(false);
   const [showPasswords, setShowPasswords] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -47,6 +48,12 @@ export function MemberPasswordSettings({ user }: { user: User }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
+
+  useEffect(() => {
+    if (!expanded && feedback && !feedback.error) {
+      toggleRef.current?.focus({ preventScroll: true });
+    }
+  }, [expanded, feedback]);
 
   useEffect(() => {
     if (!feedback || feedback.error) return;
@@ -150,14 +157,14 @@ export function MemberPasswordSettings({ user }: { user: User }) {
             </h3>
             <div className="flex flex-wrap items-center gap-1.5">
               {google && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   <Check className="size-3" aria-hidden="true" />
                   Google 登入已連結
                 </span>
               )}
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium",
                   hasPassword
                     ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                     : "border-stone-200/80 bg-stone-100/80 text-muted-foreground dark:border-white/10 dark:bg-white/5",
@@ -170,23 +177,31 @@ export function MemberPasswordSettings({ user }: { user: User }) {
           </div>
         </div>
         <Button
+          ref={toggleRef}
           type="button"
           variant="outline"
           size="sm"
           aria-expanded={expanded}
+          aria-controls={expanded ? "member-password-panel" : undefined}
           onClick={() => setExpanded(prev => !prev)}
           className="min-h-11 gap-1.5 rounded-lg sm:h-9 sm:min-h-9"
         >
           <span>{expanded ? "收合" : heading}</span>
           <ChevronDown
             aria-hidden="true"
-            className={cn("size-3.5 transition-transform duration-200", expanded && "rotate-180")}
+            className={cn(
+              "size-3.5 transition-transform duration-200 ease-camp-enter motion-reduce:transition-none",
+              expanded && "rotate-180",
+            )}
           />
         </Button>
       </div>
 
       {expanded && (
-        <div className="space-y-4 border-t border-stone-200/60 dark:border-white/5 px-4 py-5 sm:px-6">
+        <div
+          id="member-password-panel"
+          className="route-enter space-y-4 border-t border-stone-200/60 px-4 py-5 dark:border-white/5 sm:px-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               {hasPassword
@@ -197,7 +212,7 @@ export function MemberPasswordSettings({ user }: { user: User }) {
               type="button"
               onClick={() => setShowPasswords(prev => !prev)}
               aria-pressed={showPasswords}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-transform duration-150 ease-camp-enter hover:bg-muted/60 hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9"
             >
               {showPasswords ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
               <span>{showPasswords ? "隱藏密碼" : "顯示密碼"}</span>
@@ -230,6 +245,8 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                     type={showPasswords ? "text" : "password"}
                     autoComplete="new-password"
                     minLength={6}
+                    aria-invalid={newPassword.length > 0 && !lengthOk}
+                    aria-describedby="password-length-rule"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     required
@@ -242,6 +259,8 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                     type={showPasswords ? "text" : "password"}
                     autoComplete="new-password"
                     minLength={6}
+                    aria-invalid={confirmPassword.length > 0 && !matchOk}
+                    aria-describedby="password-match-rule"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required
@@ -249,11 +268,33 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                 </label>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-                <span className={cn("inline-flex items-center gap-1.5", lengthOk ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>
+                <span
+                  id="password-length-rule"
+                  className={cn(
+                    "inline-flex items-center gap-1.5",
+                    lengthOk
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : newPassword.length > 0
+                        ? "text-tonal-alert"
+                        : "text-muted-foreground",
+                  )}
+                >
+                  <span className="sr-only">{lengthOk ? "已符合，" : "尚未符合，"}</span>
                   {lengthOk ? <Check className="size-3.5" aria-hidden="true" /> : <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
                   至少 6 個字元
                 </span>
-                <span className={cn("inline-flex items-center gap-1.5", matchOk ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>
+                <span
+                  id="password-match-rule"
+                  className={cn(
+                    "inline-flex items-center gap-1.5",
+                    matchOk
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : confirmPassword.length > 0
+                        ? "text-tonal-alert"
+                        : "text-muted-foreground",
+                  )}
+                >
+                  <span className="sr-only">{matchOk ? "已符合，" : "尚未符合，"}</span>
                   {matchOk ? <Check className="size-3.5" aria-hidden="true" /> : <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
                   兩次輸入的新密碼一致
                 </span>
@@ -263,11 +304,11 @@ export function MemberPasswordSettings({ user }: { user: User }) {
                 variant={canSubmit ? "default" : "outline"}
                 className={cn(
                   "min-h-11 gap-1.5 sm:h-10 sm:min-h-10",
-                  canSubmit && "bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:from-orange-600 hover:to-orange-700",
+                  canSubmit && "bg-tonal-primary text-tonal-on-primary hover:bg-tonal-primary/90",
                 )}
                 disabled={!canSubmit}
               >
-                {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                {busy && <Loader2 className="size-3.5 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                 <span>{busy ? "處理中…" : hasPassword ? "儲存新密碼" : "驗證 Google 並設定密碼"}</span>
               </Button>
             </fieldset>

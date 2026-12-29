@@ -3,7 +3,7 @@
 import { PropItem } from "@/types/plan";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2 } from "lucide-react";
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useLayoutEffect, useState, useCallback } from "react";
 import { m, useReducedMotion } from "framer-motion";
 import { PinchZoomContainer } from "@/components/ui/PinchZoomContainer";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ function CellTextarea({
 }) {
   const [localValue, setLocalValue] = useState(value || "");
   const [isFocused, setIsFocused] = useState(false);
+  const focusValueRef = useRef(value || "");
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -43,25 +44,46 @@ function CellTextarea({
     }
   }, []);
 
-  useEffect(resize, [localValue, resize]);
+  useLayoutEffect(resize, [localValue, resize]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resize]);
 
   return (
     <textarea
       ref={ref}
       value={localValue}
-      onFocus={() => setIsFocused(true)}
-      onBlur={() => { setIsFocused(false); onChange(localValue); }}
+      onFocus={(e) => {
+        focusValueRef.current = e.currentTarget.value;
+        setIsFocused(true);
+      }}
+      onBlur={(e) => {
+        const next = e.currentTarget.value;
+        setIsFocused(false);
+        if (next !== focusValueRef.current && next !== (value || "")) {
+          onChange(next);
+        }
+      }}
       onChange={(e) => setLocalValue(e.target.value)}
-      onInput={resize}
       readOnly={readOnly}
       disabled={readOnly}
       placeholder={placeholder}
       aria-label={ariaLabel}
       className={cn(
-        "w-full resize-none bg-transparent py-2.5 px-3 text-[13px] text-foreground leading-relaxed",
+        "w-full resize-none bg-transparent py-2.5 px-3 text-base md:text-[13px] text-foreground leading-relaxed",
         "placeholder:text-fg-muted/40",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary focus:bg-amber-500/5",
-        "min-h-[40px] overflow-hidden transition-colors",
+        "min-h-11 md:min-h-10 overflow-hidden",
         className,
       )}
     />
@@ -88,6 +110,7 @@ function CellInput({
 }) {
   const [localValue, setLocalValue] = useState(value || "");
   const [isFocused, setIsFocused] = useState(false);
+  const focusValueRef = useRef(value || "");
 
   useEffect(() => {
     if (!isFocused) setLocalValue(value || "");
@@ -96,19 +119,32 @@ function CellInput({
   return (
     <input
       value={localValue}
-      onFocus={() => setIsFocused(true)}
+      onFocus={(e) => {
+        focusValueRef.current = e.currentTarget.value;
+        setIsFocused(true);
+      }}
       onChange={(e) => setLocalValue(e.target.value)}
-      onBlur={() => { setIsFocused(false); onChange(localValue); }}
-      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+      onBlur={(e) => {
+        const next = e.currentTarget.value;
+        setIsFocused(false);
+        if (next !== focusValueRef.current && next !== (value || "")) {
+          onChange(next);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        e.currentTarget.blur();
+      }}
       readOnly={readOnly}
       disabled={readOnly}
       placeholder={placeholder}
       aria-label={ariaLabel}
       className={cn(
-        "w-full h-[40px] bg-transparent text-center text-[13px] text-foreground",
+        "w-full h-11 md:h-10 bg-transparent text-center text-base md:text-[13px] text-foreground",
         "placeholder:text-fg-muted/40",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary focus:bg-amber-500/5",
-        "transition-colors",
         className,
       )}
     />
@@ -194,7 +230,7 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
         controlsClassName="md:hidden"
         className={cn("w-full rounded-2xl bg-surface-container transition-colors", readOnly && "opacity-90")}
         headerLeft={
-          <p className="truncate text-[11px] text-muted-foreground select-none">
+          <p className="min-w-0 break-words text-xs leading-4 text-muted-foreground select-none">
             {canScrollRight
               ? (language === "zh" ? "可左右滑動或兩指縮放 →" : "Swipe or pinch to zoom →")
               : (language === "zh" ? "可兩指縮放表格" : "Pinch table to zoom")}
@@ -301,7 +337,7 @@ export function PropsTable({ label, value = [], onChange, onFocus, onBlur, readO
                         disabled={readOnly}
                         aria-label={row.name?.trim() ? `刪除 ${row.name.trim()}` : "刪除此列"}
                         title={row.name?.trim() ? `刪除 ${row.name.trim()}` : "刪除此列"}
-                        className="h-9 w-9 text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-rose-500 dark:hover:text-rose-400 transition-[opacity,color]"
+                        className="h-11 w-11 md:h-9 md:w-9 text-muted-foreground md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-rose-500 dark:hover:text-rose-400 transition-opacity duration-150 motion-reduce:transition-none"
                         onClick={() => handleRemoveRow(row.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

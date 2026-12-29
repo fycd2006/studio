@@ -283,9 +283,10 @@ export function ScheduleImportDialog({
           <button
             type="button"
             disabled={isApplying}
+            aria-pressed={sourceMode === "file"}
             onClick={() => handleSourceChange("file")}
             className={cn(
-              "inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors",
+              "inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-[transform,opacity] duration-150 ease-camp-enter enabled:active:opacity-80 motion-safe:enabled:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none md:min-h-10",
               sourceMode === "file"
                 ? "bg-white text-foreground shadow-sm dark:bg-surface-container-high"
                 : "text-muted-foreground hover:text-foreground",
@@ -297,9 +298,10 @@ export function ScheduleImportDialog({
           <button
             type="button"
             disabled={isApplying}
+            aria-pressed={sourceMode === "google"}
             onClick={() => handleSourceChange("google")}
             className={cn(
-              "inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors",
+              "inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-[transform,opacity] duration-150 ease-camp-enter enabled:active:opacity-80 motion-safe:enabled:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none md:min-h-10",
               sourceMode === "google"
                 ? "bg-white text-foreground shadow-sm dark:bg-surface-container-high"
                 : "text-muted-foreground hover:text-foreground",
@@ -312,9 +314,17 @@ export function ScheduleImportDialog({
 
         {/* Input area */}
         {sourceMode === "file" ? (
-          <label className="flex min-h-[120px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/20 bg-surface-container/60 px-4 py-6 text-center transition-colors hover:bg-surface-container">
+          <label
+            aria-busy={isParsing}
+            className={cn(
+              "flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/20 bg-surface-container/60 px-4 py-6 text-center transition-opacity duration-150 focus-within:ring-2 focus-within:ring-tonal-primary motion-reduce:transition-none",
+              isParsing || isApplying
+                ? "cursor-not-allowed opacity-70"
+                : "cursor-pointer hover:bg-surface-container active:opacity-80",
+            )}
+          >
             {isParsing ? (
-              <Loader2 className="h-6 w-6 animate-spin text-tonal-primary" aria-hidden="true" />
+              <Loader2 className="h-6 w-6 motion-safe:animate-spin motion-reduce:animate-none text-tonal-primary" aria-hidden="true" />
             ) : (
               <FileUp className="h-6 w-6 text-tonal-primary" aria-hidden="true" />
             )}
@@ -346,6 +356,7 @@ export function ScheduleImportDialog({
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="url"
+                aria-label={isEn ? "Google Link" : "Google 連結"}
                 value={googleUrl}
                 disabled={isApplying}
                 onChange={(e) => {
@@ -354,16 +365,17 @@ export function ScheduleImportDialog({
                 }}
                 data-testid="schedule-import-google-input"
                 placeholder="https://docs.google.com/document/d/... 或 spreadsheets/d/..."
-                className="h-11 min-w-0 flex-1 rounded-xl bg-surface-container px-3.5 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
+                className="h-11 min-h-11 min-w-0 flex-1 rounded-xl bg-surface-container px-3.5 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
               />
               <TonalPillButton
                 variant="primary"
                 size="md"
+                aria-busy={isParsing}
                 disabled={isParsing || isApplying || !googleUrl.trim()}
                 onClick={() => void handleGoogleImport()}
                 className="min-h-11 shrink-0"
               >
-                {isParsing && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {isParsing && <Loader2 className="h-4 w-4 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                 <span>{isEn ? "Fetch" : "讀取解析"}</span>
               </TonalPillButton>
             </div>
@@ -376,7 +388,10 @@ export function ScheduleImportDialog({
         )}
 
         {error && (
-          <div className="flex items-start gap-2 rounded-2xl bg-tonal-alert-soft px-3.5 py-2.5 text-xs text-tonal-on-alert-soft">
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl bg-tonal-alert-soft px-3.5 py-2.5 text-xs text-tonal-on-alert-soft"
+          >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{error}</span>
           </div>
@@ -385,7 +400,8 @@ export function ScheduleImportDialog({
         {/* Preview */}
         {parsed && (
           <div
-            className="space-y-3"
+            className="camp-tab-panel space-y-3 motion-reduce:animate-none"
+            data-state="active"
             data-testid="schedule-import-preview"
             inert={isApplying}
           >
@@ -429,7 +445,7 @@ export function ScheduleImportDialog({
                     <label
                       key={day.id}
                       className={cn(
-                        "flex min-h-11 cursor-pointer items-start justify-between gap-2 rounded-xl px-3 py-2 text-sm transition-colors",
+                        "flex min-h-11 cursor-pointer items-start justify-between gap-2 rounded-xl px-3 py-2 text-sm transition-opacity duration-150 active:opacity-80 focus-within:ring-2 focus-within:ring-inset focus-within:ring-tonal-primary motion-reduce:transition-none",
                         checked
                           ? "bg-tonal-primary-soft/60 text-foreground"
                           : "bg-surface-container/60 text-fg-secondary hover:bg-surface-container",
@@ -469,7 +485,7 @@ export function ScheduleImportDialog({
 
             {/* Import mode */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-medium text-foreground">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-medium text-foreground focus-within:ring-2 focus-within:ring-tonal-primary">
                 <input
                   type="radio"
                   name="import-day-mode"
@@ -479,7 +495,7 @@ export function ScheduleImportDialog({
                 />
                 <span>{isEn ? "Merge (keep unselected)" : "合併保留其他既有日期"}</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-medium text-foreground">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-surface-container px-3 py-2.5 text-xs font-medium text-foreground focus-within:ring-2 focus-within:ring-tonal-primary">
                 <input
                   type="radio"
                   name="import-day-mode"
@@ -510,9 +526,10 @@ export function ScheduleImportDialog({
                     <button
                       key={opt.value}
                       type="button"
+                      aria-pressed={notesMode === opt.value}
                       onClick={() => setNotesMode(opt.value)}
                       className={cn(
-                        "min-h-9 cursor-pointer rounded-full px-3 text-xs font-semibold transition-colors",
+                        "min-h-11 cursor-pointer rounded-full px-3 text-xs font-semibold transition-[transform,opacity] duration-150 active:opacity-80 motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none md:min-h-9",
                         notesMode === opt.value
                           ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
                           : "bg-surface-container text-fg-secondary hover:bg-surface-container-high",
@@ -540,11 +557,12 @@ export function ScheduleImportDialog({
             variant="primary"
             size="md"
             data-testid="schedule-import-confirm"
+            aria-busy={isApplying}
             disabled={!parsed || selectedDayIds.size === 0 || isParsing || isApplying}
             onClick={() => void handleConfirm()}
             className="min-h-11"
           >
-            {isApplying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            {isApplying && <Loader2 className="h-4 w-4 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />}
             <span>{isEn ? "Apply Import" : "套用匯入"}</span>
           </TonalPillButton>
         </div>

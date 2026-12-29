@@ -113,7 +113,6 @@ JSON.stringify({ fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: 
 | 字距、字體覆寫 | `tailwind.config.ts` 的 `letterSpacing` / `fontFamily`（**本專案覆寫過 `tracking-widest`**） |
 | 版面寬度與 padding | 各 `page.tsx` 的 `max-w-*` / `px-*`（本專案用 `max-w-[1720px]`，不是 `max-w-7xl`） |
 | navbar 行為 | `src/components/TransparentNavbar.tsx`（`fixed` + 透明 + `pointer-events-none`） |
-| 操作列主題 | `src/lib/actionbar-theme.ts` |
 | 某個區塊在哪些分頁才渲染 | `src/components/AdminSection.tsx`（例如計時分頁**不渲染**操作列） |
 
 ### C. 比對需要資料

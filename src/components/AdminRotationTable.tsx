@@ -694,7 +694,7 @@ export function AdminRotationTable({
       onClick={() => setIssuesOpen(true)}
       aria-label={`待確認 ${health.issues.length} 項`}
       className={cn(
-        "relative inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold tabular-nums whitespace-nowrap select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
+        "relative inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold tabular-nums whitespace-nowrap select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
         hasErrorIssue
           ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
           : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
@@ -711,7 +711,7 @@ export function AdminRotationTable({
       aria-pressed={swapMode}
       onClick={toggleSwapMode}
       className={cn(
-        "relative inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold whitespace-nowrap select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
+        "relative inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold whitespace-nowrap select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-[''] md:after:hidden",
         swapMode
           ? "bg-tonal-primary text-tonal-on-primary"
           : "bg-surface-container text-foreground hover:bg-surface-container-high",
@@ -734,7 +734,7 @@ export function AdminRotationTable({
     return (
       <span
         className={cn(
-          "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+          "shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none",
           issue.severity === "error"
             ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
             : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
@@ -772,7 +772,7 @@ export function AdminRotationTable({
                     triggerHaptic(6);
                   }}
                   className={cn(
-                    "relative h-8 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    "relative h-8 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     active ? "text-tonal-on-primary-soft font-semibold" : "text-fg-secondary font-medium",
                   )}
                 >
@@ -854,7 +854,7 @@ export function AdminRotationTable({
                   aria-pressed={active}
                   onClick={() => setMode(value)}
                   className={cn(
-                    "relative h-7 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    "relative h-7 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     active ? "text-tonal-on-primary-soft font-semibold" : "text-muted-foreground hover:text-foreground font-medium",
                   )}
                 >
@@ -885,7 +885,7 @@ export function AdminRotationTable({
                   aria-pressed={!traceTeamId}
                   onClick={() => setTraceTeamId(null)}
                   className={cn(
-                    "h-8 shrink-0 rounded-full px-3 text-xs font-medium select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    "h-8 shrink-0 rounded-full px-3 text-xs font-medium select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     !traceTeamId
                       ? "bg-tonal-primary text-tonal-on-primary"
                       : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
@@ -903,7 +903,7 @@ export function AdminRotationTable({
                       aria-pressed={active}
                       onClick={() => setTraceTeamId(active ? null : team.id)}
                       className={cn(
-                        "h-8 min-w-[32px] shrink-0 rounded-full px-2.5 text-xs font-medium tabular-nums select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                        "h-8 min-w-[32px] shrink-0 rounded-full px-2.5 text-xs font-medium tabular-nums select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                         active
                           ? "bg-tonal-primary text-tonal-on-primary"
                           : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",
@@ -991,10 +991,11 @@ export function AdminRotationTable({
                       key={rIdx}
                       type="button"
                       data-round-idx={rIdx}
-                      aria-pressed={isNow}
+                      aria-pressed={swapMode ? isPicked : isNow}
+                      aria-current={isNow ? "step" : undefined}
                       onClick={() => handleRoundTap(rIdx)}
                       className={cn(
-                        "relative inline-flex h-10 min-w-[52px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,background-color,color,box-shadow,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
+                        "relative inline-flex h-10 min-w-[52px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
                         isNow
                           ? "bg-tonal-primary text-tonal-on-primary"
                           : "bg-surface-container text-foreground",
@@ -1051,8 +1052,9 @@ export function AdminRotationTable({
                 <TonalCard
                   key={station.id}
                   className={cn(
-                    "p-4 space-y-2.5 transition-shadow duration-200",
-                    (isPicked || isHighlighted) && "ring-2 ring-tonal-primary",
+                    "p-4 space-y-2.5",
+                    isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
+                    !isPicked && isHighlighted && "ring-2 ring-tonal-primary",
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1067,7 +1069,7 @@ export function AdminRotationTable({
                         type="button"
                         aria-label={`編輯${station.name || "關卡"}`}
                         onClick={() => openStationEditor(sIdx)}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                       >
                         <Pencil className="size-3.5" aria-hidden="true" />
                       </button>
@@ -1077,11 +1079,12 @@ export function AdminRotationTable({
                   <button
                     type="button"
                     disabled={isReadOnly && !canUnlock}
+                    aria-pressed={swapMode && !isReadOnly ? isPicked : undefined}
                     onClick={() => handleCellTap(activeRoundIdx, sIdx)}
                     className={cn(
-                      "flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 text-left select-none transition-[transform,background-color,color,filter] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                      "flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 text-left select-none transition-[transform,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                       !isReadOnly
-                        ? "cursor-pointer active:scale-[0.985] active:brightness-95 dark:active:brightness-110"
+                        ? "cursor-pointer motion-safe:active:scale-[0.985] active:brightness-95 dark:active:brightness-110"
                         : canUnlock
                           ? "cursor-pointer active:opacity-85"
                           : "cursor-default",
@@ -1129,7 +1132,7 @@ export function AdminRotationTable({
             isEn={isEn}
             headerLeft={
               matrixScroll.hasOverflow ? (
-                <p className="truncate text-[11px] text-muted-foreground select-none">
+                <p className="truncate text-xs text-muted-foreground select-none">
                   {matrixScroll.canLeft && matrixScroll.canRight
                     ? (isEn ? "← Swipe or pinch table →" : "← 左右滑動或兩指縮放表格 →")
                     : matrixScroll.canLeft
@@ -1137,7 +1140,7 @@ export function AdminRotationTable({
                       : (isEn ? "Swipe or pinch to zoom →" : "可左右滑動或兩指縮放表格 →")}
                 </p>
               ) : (
-                <p className="truncate text-[11px] text-muted-foreground/80 select-none md:hidden">
+                <p className="truncate text-xs text-muted-foreground select-none md:hidden">
                   {isEn ? "Pinch table to zoom" : "可兩指縮放表格"}
                 </p>
               )
@@ -1156,13 +1159,13 @@ export function AdminRotationTable({
                         <button
                           type="button"
                           onClick={() => openStationEditor(idx)}
-                          className="w-full rounded-xl p-1 -m-1 text-left hover:bg-surface-container-high transition-[background-color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
+                          className="w-full rounded-xl p-1 -m-1 text-left hover:bg-surface-container-high transition-[transform,opacity] duration-150 motion-safe:active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
                         >
                           <div className="flex items-center gap-1 text-xs sm:text-sm font-semibold text-foreground">
                             <span className="truncate">{station.name || "未命名關卡"}</span>
                             <Pencil className="no-print size-3 shrink-0 text-tonal-primary" aria-hidden="true" />
                           </div>
-                          <div className="truncate text-[11px] font-normal text-fg-secondary">
+                          <div className="truncate text-xs font-normal text-fg-secondary">
                             {stripHtml(station.location) || "地點待填"}
                           </div>
                         </button>
@@ -1171,7 +1174,7 @@ export function AdminRotationTable({
                           <div className="truncate text-xs sm:text-sm font-semibold text-foreground">
                             {station.name || "未命名關卡"}
                           </div>
-                          <div className="truncate text-[11px] font-normal text-fg-secondary">
+                          <div className="truncate text-xs font-normal text-fg-secondary">
                             {stripHtml(station.location) || "地點待填"}
                           </div>
                         </>
@@ -1196,9 +1199,10 @@ export function AdminRotationTable({
                       <td className={cn("px-2 py-1.5 rounded-l-xl whitespace-nowrap", rowBg)}>
                         <button
                           type="button"
+                          aria-pressed={swapMode ? isRoundPicked : isNow}
                           onClick={() => handleRoundTap(rIdx)}
                           className={cn(
-                            "inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,background-color,color,box-shadow,filter] duration-150 ease-out active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                            "inline-flex min-h-[36px] items-center rounded-full px-2.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                             isNow ? "bg-tonal-primary-soft text-tonal-on-primary-soft" : "text-fg-secondary hover:bg-surface-container-high hover:text-foreground",
                             isRoundPicked && "ring-2 ring-tonal-primary",
                           )}
@@ -1233,21 +1237,25 @@ export function AdminRotationTable({
                             <button
                               type="button"
                               disabled={isReadOnly && !canUnlock}
+                              aria-pressed={swapMode && !isReadOnly ? isPicked : undefined}
                               onClick={() => handleCellTap(rIdx, sIdx)}
                               className={cn(
-                                "flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-center text-xs sm:text-sm font-medium select-none transition-[transform,background-color,color,opacity,box-shadow,filter] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                                "relative flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-center text-xs sm:text-sm font-medium select-none transition-[transform,opacity] duration-150 ease-camp-enter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary motion-reduce:transition-none",
                                 !isReadOnly
-                                  ? "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.97] active:brightness-95 dark:active:brightness-110"
+                                  ? "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 motion-safe:active:scale-[0.97] active:opacity-90"
                                   : canUnlock
                                     ? "cursor-pointer active:opacity-85"
                                     : "cursor-default",
-                                dimmed && "opacity-25",
-                                (isPicked || isHighlighted) && "ring-2 ring-tonal-primary",
+                                dimmed && !isPicked && !isHighlighted && "opacity-50 focus-visible:opacity-100",
+                                isPicked && "z-10 ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
+                                !isPicked && isHighlighted && "ring-2 ring-tonal-primary",
                                 hasTrace
-                                  ? "bg-tonal-primary text-tonal-on-primary"
-                                  : isRest
-                                    ? "text-muted-foreground/75 font-normal"
-                                    : "bg-surface-container-high text-foreground",
+                                  ? "bg-tonal-primary text-tonal-on-primary focus-visible:ring-tonal-on-primary"
+                                  : isPicked
+                                    ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
+                                    : isRest
+                                      ? "text-muted-foreground font-normal"
+                                      : "bg-surface-container-high text-foreground",
                               )}
                             >
                               <span>{labelText}</span>
@@ -1263,7 +1271,7 @@ export function AdminRotationTable({
                             title="刪除輪次"
                             aria-label={`刪除第 ${rIdx + 1} 輪`}
                             onClick={() => setPendingDelete({ kind: "round", idx: rIdx })}
-                            className="no-print inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 active:scale-[0.94] active:bg-rose-500/15 transition-[background-color,color,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 motion-reduce:transition-none cursor-pointer"
+                            className="no-print inline-flex h-10 w-10 md:h-9 md:w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500 motion-safe:active:scale-[0.94] active:bg-rose-500/15 transition-[transform,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 motion-reduce:transition-none cursor-pointer"
                           >
                             <Trash2 className="size-4 md:size-3.5" aria-hidden="true" />
                           </button>
@@ -1337,9 +1345,9 @@ export function AdminRotationTable({
                                 setTeamSlotEditor({ teamId: team.id, roundIdx: rIdx });
                               }}
                               className={cn(
-                                "min-h-[44px] w-full rounded-xl px-2 py-2 text-center select-none transition-[transform,background-color,box-shadow,filter] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                                "min-h-[44px] w-full rounded-xl px-2 py-2 text-center select-none transition-[transform,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                                 !isReadOnly
-                                  ? "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 active:scale-[0.97] active:brightness-95 dark:active:brightness-110"
+                                  ? "cursor-pointer hover:ring-1 hover:ring-tonal-primary/50 motion-safe:active:scale-[0.97] active:brightness-95 dark:active:brightness-110"
                                   : canUnlock
                                     ? "cursor-pointer active:opacity-85"
                                     : "cursor-default",
@@ -1354,7 +1362,7 @@ export function AdminRotationTable({
                                 <>
                                   <div className="truncate text-xs font-semibold text-foreground">{stop.label}</div>
                                   {oppText && (
-                                    <div className="text-[11px] tabular-nums text-muted-foreground">
+                                    <div className="text-xs tabular-nums text-muted-foreground">
                                       vs {shortTeamLabel(oppText)}
                                     </div>
                                   )}
@@ -1420,12 +1428,12 @@ export function AdminRotationTable({
               key={`${issue.type}-${issue.roundIdx}-${issue.stationIdx ?? "x"}-${idx}`}
               type="button"
               onClick={() => jumpToIssue(issue.roundIdx, issue.stationIdx)}
-              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl bg-surface-container-high px-3.5 py-2 text-left select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out hover:bg-surface-container-hover active:scale-[0.985] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl bg-surface-container-high px-3.5 py-2 text-left select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out hover:bg-surface-container-hover motion-safe:active:scale-[0.985] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
             >
               <span className="min-w-0 truncate text-xs font-semibold text-foreground">{issue.label}</span>
               <span
                 className={cn(
-                  "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                  "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
                   issue.severity === "error"
                     ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
                     : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
@@ -1482,7 +1490,7 @@ export function AdminRotationTable({
                   saveStationDraft();
                 }
               }}
-              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-base md:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             />
             {stationSuggestionsOpen && stationCandidates.length > 0 && (
               <div
@@ -1498,20 +1506,20 @@ export function AdminRotationTable({
                     aria-selected={stationDraft.linkedPlanId === plan.id}
                     onClick={() => applyStationCandidate(plan)}
                     className={cn(
-                      "flex min-h-[44px] md:min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left cursor-pointer transition-[transform,background-color] duration-150 hover:bg-background/80 active:scale-[0.98] motion-reduce:transition-none",
+                      "flex min-h-[44px] md:min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left cursor-pointer transition-[transform,opacity] duration-150 hover:bg-background/80 motion-safe:active:scale-[0.98] motion-reduce:transition-none",
                       alreadyUsed && "opacity-60",
                     )}
                   >
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold text-foreground">{name}</div>
                       {(scheduled || location) && (
-                        <div className="truncate text-[11px] text-fg-secondary">
+                        <div className="truncate text-xs text-fg-secondary">
                           {[scheduled, location].filter(Boolean).join(" · ")}
                         </div>
                       )}
                     </div>
                     {alreadyUsed && (
-                      <span className="shrink-0 rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[11px] font-medium text-fg-secondary">
+                      <span className="shrink-0 rounded-full bg-foreground/[0.08] px-2 py-0.5 text-xs font-medium text-fg-secondary">
                         已在表中
                       </span>
                     )}
@@ -1534,7 +1542,7 @@ export function AdminRotationTable({
                   saveStationDraft();
                 }
               }}
-              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-base md:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             />
           </label>
 
@@ -1654,7 +1662,7 @@ export function AdminRotationTable({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => toggleTeamInEditingCell(team)}
-                      className="flex min-h-[54px] flex-1 min-w-0 flex-col justify-center gap-0.5 px-3.5 text-left cursor-pointer transition-[transform,opacity] duration-150 active:scale-[0.96] motion-reduce:transition-none"
+                      className="flex min-h-[54px] flex-1 min-w-0 flex-col justify-center gap-0.5 px-3.5 text-left cursor-pointer transition-[transform,opacity] duration-150 motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
                     >
                       <div className="flex items-center gap-1.5 text-xs font-semibold">
                         <span className="truncate">{shortTeamLabel(team.name)}</span>
@@ -1666,9 +1674,9 @@ export function AdminRotationTable({
                             <span
                               key={badge.text}
                               className={cn(
-                                "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+                                "rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none",
                                 selected
-                                  ? "bg-white/20 text-white"
+                                  ? "bg-tonal-on-primary/10 text-tonal-on-primary"
                                   : badge.tone === "err"
                                     ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
                                     : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
@@ -1678,7 +1686,12 @@ export function AdminRotationTable({
                             </span>
                           ))}
                           {currentStationLabel && (
-                            <span className="text-[11px] font-medium leading-none text-fg-secondary">
+                            <span
+                              className={cn(
+                                "text-xs font-medium leading-none",
+                                selected ? "text-tonal-on-primary" : "text-fg-secondary",
+                              )}
+                            >
                               {currentStationLabel}
                             </span>
                           )}
@@ -1704,7 +1717,7 @@ export function AdminRotationTable({
                           setCellEditor(null);
                           triggerHaptic(10);
                         }}
-                        className="flex w-11 shrink-0 items-center justify-center border-l border-foreground/[0.08] text-tonal-primary hover:bg-tonal-primary-soft/60 cursor-pointer transition-[transform,background-color] duration-150 active:scale-[0.92] motion-reduce:transition-none"
+                        className="flex w-11 shrink-0 items-center justify-center border-l border-foreground/[0.08] text-tonal-primary hover:bg-tonal-primary-soft/60 cursor-pointer transition-[transform,opacity] duration-150 motion-safe:active:scale-[0.92] motion-reduce:transition-none"
                       >
                         <ArrowLeftRight className="size-3.5" aria-hidden="true" />
                       </button>
@@ -1733,7 +1746,7 @@ export function AdminRotationTable({
                 }
               }}
               placeholder="自訂文字"
-              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-base md:text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             />
 
             <div className="flex items-center justify-between pt-1">
@@ -1788,7 +1801,7 @@ export function AdminRotationTable({
                     triggerHaptic(6);
                   }}
                   className={cn(
-                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     active
                       ? "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold"
                       : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
@@ -1812,7 +1825,7 @@ export function AdminRotationTable({
                     triggerHaptic(6);
                   }}
                   className={cn(
-                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium select-none cursor-pointer transition-[transform,background-color,color,filter] duration-150 ease-out active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    "flex h-11 w-full items-center justify-between rounded-full px-4 text-left text-xs font-medium select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.98] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     active
                       ? "bg-tonal-primary text-tonal-on-primary"
                       : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
@@ -1852,7 +1865,7 @@ export function AdminRotationTable({
               setEditingTeam(null);
             }
           }}
-          className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+          className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-base md:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         />
         <div className="flex items-center justify-between pt-3">
           <TonalPillButton
@@ -1909,7 +1922,7 @@ export function AdminRotationTable({
                   setSettingsOpen(false);
                 }
               }}
-              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary"
+              className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-base md:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             />
           </label>
           <div className="space-y-1.5">
@@ -1922,7 +1935,7 @@ export function AdminRotationTable({
                   aria-pressed={dayDraft === d}
                   onClick={() => setDayDraft(d)}
                   className={cn(
-                    "min-h-10 md:min-h-9 w-full rounded-full px-1.5 text-center text-xs font-medium tabular-nums cursor-pointer select-none transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    "min-h-10 md:min-h-9 w-full rounded-full px-1.5 text-center text-xs font-medium tabular-nums cursor-pointer select-none transition-transform duration-150 motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                     dayDraft === d
                       ? "bg-tonal-primary text-tonal-on-primary"
                       : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 const DIGITS = Array.from({ length: 10 }, (_, digit) => digit);
@@ -29,8 +30,15 @@ function afterSplash(run: () => void): () => void {
 
 /** 每一位數各自上下滾動的數字：第一次出現從 0 滾到定位，之後數值一變就滾到新的數字。 */
 export function RollingNumber({ value, className, testId }: { value: number; className?: string; testId?: string }) {
+  const prefersReducedMotion = useReducedMotion();
   const [ready, setReady] = useState(false);
-  useEffect(() => afterSplash(() => setReady(true)), []);
+
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+    return afterSplash(() => setReady(true));
+  }, [prefersReducedMotion]);
+
+  const showValue = ready || prefersReducedMotion;
 
   const digits = String(Math.max(0, Math.round(value))).split("").map(Number);
   return (
@@ -44,8 +52,13 @@ export function RollingNumber({ value, className, testId }: { value: number; cla
             <span key={place} className="relative inline-block [clip-path:inset(0)]">
               <span className="invisible">0</span>
               <span
-                className="absolute inset-x-0 top-0 flex flex-col text-center transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-                style={{ transform: `translateY(-${(ready ? digit : 0) * 10}%)`, transitionDelay: `${(place - 1) * 70}ms` }}
+                className="absolute inset-x-0 top-0 flex flex-col text-center transition-transform duration-200 ease-camp-enter motion-reduce:transition-none"
+                style={{
+                  transform: `translateY(-${(showValue ? digit : 0) * 10}%)`,
+                  transitionDelay: prefersReducedMotion
+                    ? "0ms"
+                    : `${Math.min(place - 1, 3) * 20}ms`,
+                }}
               >
                 {DIGITS.map((n) => <span key={n} className="block h-[1em]">{n}</span>)}
               </span>

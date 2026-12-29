@@ -62,7 +62,7 @@ function MenuGroups({ groups, onDone, className }: { groups: MenuItem[][]; onDon
           disabled={disabled}
           onClick={() => { run(); onDone(); }}
           className={cn(
-            "flex min-h-9 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 disabled:opacity-40 dark:hover:bg-white/10 dark:focus-visible:bg-white/10 max-md:min-h-11",
+            "flex min-h-9 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary enabled:active:opacity-80 disabled:opacity-40 dark:hover:bg-white/10 dark:focus-visible:bg-white/10 max-md:min-h-11",
             danger && "text-rose-700 dark:text-rose-400",
           )}
         >
@@ -210,7 +210,7 @@ function AddStrip({ label, side, getRect, onAdd }: { label: string; side: "right
       title={label}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onAdd}
-      className="fixed z-30 hidden items-center justify-center rounded-md border border-dashed border-stone-300 text-stone-500 hover:border-orange-500 hover:bg-orange-500/10 hover:text-orange-700 md:flex dark:border-white/20 dark:text-stone-400 dark:hover:text-orange-300"
+      className="fixed z-30 hidden items-center justify-center rounded-md border border-dashed border-stone-300 text-stone-500 hover:border-orange-500 hover:bg-orange-500/10 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 active:opacity-80 md:flex dark:border-white/20 dark:text-stone-400 dark:hover:text-orange-300"
     >
       <Plus className="size-3.5" aria-hidden="true" />
     </button>,

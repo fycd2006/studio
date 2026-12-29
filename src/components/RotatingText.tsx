@@ -26,13 +26,17 @@ export function RotatingText({ items, intervalMs = 5000, className }: RotatingTe
 
  return (
  <div className={cn("relative grid min-h-[3em] w-full", className)}>
- <AnimatePresence mode="wait">
+ <AnimatePresence mode="wait" initial={false}>
  <m.div
  key={currentIndex}
- initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10, filter: 'blur(4px)' }}
- animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
- exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -10, filter: 'blur(4px)' }}
- transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.8, ease: "easeInOut" }}
+ initial={prefersReducedMotion ? false : { opacity: 0, y: 5 }}
+ animate={{ opacity: 1, y: 0 }}
+ exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -5 }}
+ transition={
+ prefersReducedMotion
+ ? { duration: 0 }
+ : { duration: 0.13, ease: [0.22, 1, 0.36, 1] }
+ }
  className="col-start-1 row-start-1 break-words"
  >
  {items[currentIndex]}

@@ -25,9 +25,24 @@ const RULES = [
     pattern: /\barchitectural-tag\b/g,
   },
   {
-    name: "micro-text-sub11",
+    name: "bare-outline-none",
     max: 0,
-    pattern: /\btext-\[(?:[0-9]|10)px\]/g,
+    pattern: /(?<![\w:-])outline-none(?![\w-])/g,
+  },
+  {
+    name: "layout-transition",
+    max: 0,
+    pattern: /\btransition-\[[^\]]*\b(?:width|height|top|right|bottom|left|margin|padding|grid-template-columns|grid-template-rows)\b[^\]]*\]/g,
+  },
+  {
+    name: "nonstandard-color-opacity",
+    max: 0,
+    pattern: /(?<![\w-])(?:text-(?!(?:xs|sm|base|lg|xl|[2-9]xl)\/)|(?:bg|border|ring|from|via|to|fill|stroke|shadow)-)(?:[\w-]+|\[(?:#[\da-fA-F]+|(?:rgba?|hsla?|oklch|oklab)\([^\]]+\)|color:[^\]]+)\])\/(?!(?:100|[1-9]?[05])(?![\w.-]))\d+(?:\.\d+)?(?![\w.-])/g,
+  },
+  {
+    name: "micro-text-sub12",
+    max: 0,
+    pattern: /\btext-\[(?:[0-9]|1[01])(?:\.\d+)?px\]/g,
   },
   {
     name: "uppercase-tracked",
@@ -36,8 +51,8 @@ const RULES = [
   },
   {
     name: "idle-pulse",
-    max: 3,
-    pattern: /\b(?:animate-pulse|animate-bounce|animate-ping)\b/g,
+    max: 0,
+    pattern: /(?<![.\w-])animate-(?:pulse|bounce|ping)(?![\w-])/g,
     exclude: new Set(["src/components/ui/skeleton.tsx"]),
   },
 ];
@@ -52,7 +67,7 @@ const gitFiles = execFileSync(
     (file) =>
       file &&
       existsSync(file) &&
-      /^src\/(?:app|components)\/.*\.(?:ts|tsx|css)$/.test(file),
+      /^src\/(?:app|components|lib|pages)\/.*\.(?:js|jsx|ts|tsx|css|mdx)$/.test(file),
   );
 
 let failed = false;

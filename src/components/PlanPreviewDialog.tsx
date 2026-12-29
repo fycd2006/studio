@@ -15,7 +15,7 @@ import { withPersonnelNames } from "@/lib/plan-personnel";
 import type { Group, LessonPlan } from "@/types/plan";
 
 const actionClass =
-  "inline-flex size-11 md:size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "inline-flex size-11 md:size-9 items-center justify-center rounded-md text-muted-foreground transition-transform duration-150 hover:bg-muted hover:text-foreground motion-safe:active:scale-[0.94] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
