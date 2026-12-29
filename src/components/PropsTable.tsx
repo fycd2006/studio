@@ -3,7 +3,7 @@
 import { PropItem } from "@/types/plan";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2 } from "lucide-react";
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useLayoutEffect, useState, useCallback } from "react";
 import { m, useReducedMotion } from "framer-motion";
 import { PinchZoomContainer } from "@/components/ui/PinchZoomContainer";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ function CellTextarea({
 }) {
   const [localValue, setLocalValue] = useState(value || "");
   const [isFocused, setIsFocused] = useState(false);
+  const focusValueRef = useRef(value || "");
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -43,16 +44,24 @@ function CellTextarea({
     }
   }, []);
 
-  useEffect(resize, [localValue, resize]);
+  useLayoutEffect(resize, [localValue, resize]);
 
   return (
     <textarea
       ref={ref}
       value={localValue}
-      onFocus={() => setIsFocused(true)}
-      onBlur={() => { setIsFocused(false); onChange(localValue); }}
+      onFocus={(e) => {
+        focusValueRef.current = e.currentTarget.value;
+        setIsFocused(true);
+      }}
+      onBlur={(e) => {
+        const next = e.currentTarget.value;
+        setIsFocused(false);
+        if (next !== focusValueRef.current && next !== (value || "")) {
+          onChange(next);
+        }
+      }}
       onChange={(e) => setLocalValue(e.target.value)}
-      onInput={resize}
       readOnly={readOnly}
       disabled={readOnly}
       placeholder={placeholder}
@@ -88,6 +97,7 @@ function CellInput({
 }) {
   const [localValue, setLocalValue] = useState(value || "");
   const [isFocused, setIsFocused] = useState(false);
+  const focusValueRef = useRef(value || "");
 
   useEffect(() => {
     if (!isFocused) setLocalValue(value || "");
@@ -96,10 +106,24 @@ function CellInput({
   return (
     <input
       value={localValue}
-      onFocus={() => setIsFocused(true)}
+      onFocus={(e) => {
+        focusValueRef.current = e.currentTarget.value;
+        setIsFocused(true);
+      }}
       onChange={(e) => setLocalValue(e.target.value)}
-      onBlur={() => { setIsFocused(false); onChange(localValue); }}
-      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+      onBlur={(e) => {
+        const next = e.currentTarget.value;
+        setIsFocused(false);
+        if (next !== focusValueRef.current && next !== (value || "")) {
+          onChange(next);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        e.currentTarget.blur();
+      }}
       readOnly={readOnly}
       disabled={readOnly}
       placeholder={placeholder}

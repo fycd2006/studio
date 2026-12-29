@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /** 鎖定（div）與解鎖（textarea）共用同一套尺寸，切換時文字才不會移位。 */
@@ -24,6 +24,7 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
   const [localValue, setLocalValue] = useState(value);
   const [isFocused, setIsFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const focusValueRef = useRef(value);
 
   useEffect(() => {
     if (!isFocused) setLocalValue(value);
@@ -41,7 +42,7 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
     }
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!disabled) resize();
   }, [localValue, disabled, resize]);
 
@@ -74,13 +75,18 @@ export function PropInput({ value, onChange, disabled, placeholder, className, t
       value={localValue}
       placeholder={placeholder}
       aria-label={ariaLabel ?? placeholder}
-      onFocus={() => setIsFocused(true)}
-      onChange={(e) => setLocalValue(e.target.value)}
-      onBlur={() => {
-        setIsFocused(false);
-        if (localValue !== value) onChange(localValue);
+      onFocus={(e) => {
+        focusValueRef.current = e.currentTarget.value;
+        setIsFocused(true);
       }}
-      onInput={resize}
+      onChange={(e) => setLocalValue(e.target.value)}
+      onBlur={(e) => {
+        const next = e.currentTarget.value;
+        setIsFocused(false);
+        if (next !== focusValueRef.current && next !== value) {
+          onChange(next);
+        }
+      }}
       rows={1}
       className={cn(
         FIELD_CLASS,
