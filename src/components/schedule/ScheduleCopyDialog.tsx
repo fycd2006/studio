@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Copy, Loader2 } from "lucide-react";
 import type { Camp } from "@/types/plan";
 import type { CampSchedule } from "@/types/schedule";
@@ -20,7 +20,7 @@ interface ScheduleCopyDialogProps {
   camps: Camp[];
   targetCamp: Camp | null;
   isEn: boolean;
-  onApplyCopy: (shifted: CampSchedule, mode: "overwrite" | "merge") => Promise<void>;
+  onApplyCopy: (shifted: CampSchedule, mode: "overwrite" | "merge") => Promise<boolean>;
 }
 
 export function ScheduleCopyDialog({
@@ -38,6 +38,27 @@ export function ScheduleCopyDialog({
   const [isApplying, setIsApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"overwrite" | "merge">("merge");
+  const applyRequestIdRef = useRef(0);
+  const applyingRef = useRef(false);
+
+  useLayoutEffect(() => {
+    applyingRef.current = false;
+    setIsApplying(false);
+
+    return () => {
+      applyRequestIdRef.current += 1;
+      applyingRef.current = false;
+    };
+  }, [open, targetCamp?.id]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      applyRequestIdRef.current += 1;
+      applyingRef.current = false;
+      setIsApplying(false);
+    }
+    onOpenChange(nextOpen);
+  };
 
   const candidateCamps = useMemo(
     () => camps.filter((camp) => camp.id !== targetCamp?.id),
@@ -59,9 +80,11 @@ export function ScheduleCopyDialog({
   useEffect(() => {
     if (!open || !sourceCampId) {
       setSourceSchedule(null);
+      setIsLoading(false);
       return;
     }
     let cancelled = false;
+    setSourceSchedule(null);
     setIsLoading(true);
     setError(null);
     loadCampScheduleOnce(firestore, sourceCampId)
@@ -94,25 +117,49 @@ export function ScheduleCopyDialog({
   }, [open, sourceCampId, firestore, isEn]);
 
   const preview = useMemo(() => {
-    if (!sourceSchedule || !targetCamp) return null;
+    if (
+      !open ||
+      isLoading ||
+      !sourceSchedule ||
+      !targetCamp ||
+      sourceSchedule.campId !== sourceCampId ||
+      sourceCampId === targetCamp.id
+    ) return null;
+
     return shiftScheduleDatesForCamp(sourceSchedule, targetCamp);
-  }, [sourceSchedule, targetCamp]);
+  }, [open, isLoading, sourceSchedule, sourceCampId, targetCamp]);
 
   const handleConfirm = async () => {
-    if (!preview) return;
+    if (
+      !open ||
+      !preview ||
+      preview.days.length === 0 ||
+      isLoading ||
+      isApplying ||
+      applyingRef.current
+    ) return;
+
+    const requestId = ++applyRequestIdRef.current;
+    applyingRef.current = true;
     setIsApplying(true);
+
     try {
-      await onApplyCopy(preview, mode);
-      onOpenChange(false);
+      const ok = await onApplyCopy(preview, mode);
+      if (requestId !== applyRequestIdRef.current || !ok) return;
+
+      handleOpenChange(false);
     } finally {
-      setIsApplying(false);
+      if (requestId === applyRequestIdRef.current) {
+        applyingRef.current = false;
+        setIsApplying(false);
+      }
     }
   };
 
   return (
     <ResponsiveSheetDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       title={isEn ? "Copy Schedule From Camp" : "從其他營隊複製流程"}
       description={
         isEn
@@ -129,7 +176,12 @@ export function ScheduleCopyDialog({
           {candidateCamps.length > 0 ? (
             <select
               value={sourceCampId}
-              onChange={(e) => setSourceCampId(e.target.value)}
+              disabled={isApplying}
+              onChange={(e) => {
+                setSourceSchedule(null);
+                setError(null);
+                setSourceCampId(e.target.value);
+              }}
               data-testid="schedule-copy-source-select"
               className="h-11 w-full rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
             >
@@ -206,6 +258,7 @@ export function ScheduleCopyDialog({
                 <button
                   key={opt.value}
                   type="button"
+                  disabled={isApplying}
                   onClick={() => setMode(opt.value)}
                   className={cn(
                     "min-h-10 cursor-pointer rounded-xl px-3 text-xs font-semibold transition-colors",
@@ -225,7 +278,7 @@ export function ScheduleCopyDialog({
           <TonalPillButton
             variant="tonal"
             size="md"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             className="min-h-11"
           >
             {isEn ? "Cancel" : "取消"}
@@ -234,7 +287,7 @@ export function ScheduleCopyDialog({
             variant="primary"
             size="md"
             data-testid="schedule-copy-confirm"
-            disabled={!preview || preview.days.length === 0 || isApplying}
+            disabled={!preview || preview.days.length === 0 || isLoading || isApplying}
             onClick={() => void handleConfirm()}
             className="min-h-11"
           >

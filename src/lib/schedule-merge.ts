@@ -7,6 +7,51 @@ import type {
   ScheduleSubItem,
 } from "@/types/schedule";
 
+function scheduleIds(days: ScheduleDay[]): string[] {
+  const ids: string[] = [];
+  for (const day of days) {
+    ids.push(day.id);
+    for (const slot of day.slots) {
+      ids.push(slot.id);
+      for (const sub of slot.subItems ?? []) ids.push(sub.id);
+    }
+  }
+  return ids;
+}
+
+export function hasDuplicateScheduleIds(days: ScheduleDay[]): boolean {
+  const ids = scheduleIds(days);
+  return new Set(ids).size !== ids.length;
+}
+
+export function reassignScheduleDayIds(
+  days: ScheduleDay[],
+  existingDays: ScheduleDay[],
+  options: { unlinkRotation?: boolean; batchId?: string } = {},
+): ScheduleDay[] {
+  const used = new Set(scheduleIds([...existingDays, ...days]));
+  let seq = 0;
+  const nextId = (prefix: string) => {
+    let id: string;
+    do {
+      id = `${prefix}-${options.batchId ?? "import"}-${++seq}`;
+    } while (used.has(id));
+    used.add(id);
+    return id;
+  };
+
+  const result = cloneValue(days);
+  for (const day of result) {
+    day.id = nextId("day");
+    for (const slot of day.slots) {
+      slot.id = nextId("slot");
+      if (options.unlinkRotation && slot.rotation) slot.rotation.linkedTableId = null;
+      for (const sub of slot.subItems ?? []) sub.id = nextId("sub");
+    }
+  }
+  return result;
+}
+
 const SLOT_SPECIAL_KEYS = new Set(["rotation", "subItems"]);
 const DAY_SKIP_KEYS = new Set(["slots"]);
 

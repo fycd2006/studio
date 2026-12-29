@@ -66,8 +66,8 @@ interface O2RichEditorProps {
   ariaLabel?: string;
   value: string;
   onChange: (value: string) => void;
-  /** 每次修改都立刻通知（onChange 會等停手才送），用來顯示「儲存中」。 */
-  onDirty?: () => void;
+  /** 立即通知父層有未送出的修改，HTML 等到 flush 時才產生。 */
+  onDirty?: (field?: string) => void;
   onFocus?: () => void;
   onBlur?: () => void;
   placeholder?: string;
@@ -102,6 +102,7 @@ function O2RichEditorImpl({
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingEditorRef = useRef<Editor | null>(null);
   const latestHtmlRef = useRef<string | null>(null);
   const onChangeRef = useRef(onChange);
   const readOnlyRef = useRef(readOnly);
@@ -119,22 +120,31 @@ function O2RichEditorImpl({
     onBlurRef.current = onBlurProp;
   }, [onChange, readOnly, getPasteBudget, onDirty, onFocusProp, onBlurProp]);
 
-  const flushPendingInput = useCallback(() => {
-    if (!debounceTimer.current) return;
-    clearTimeout(debounceTimer.current);
-    debounceTimer.current = null;
-    const html = latestHtmlRef.current;
-    if (html === null) return;
+  const flushPendingInput = useCallback((): string | undefined => {
+    const currentEditor = pendingEditorRef.current;
+    if (!currentEditor) return undefined;
+
+    if (debounceTimer.current !== null) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+
+    const html = normalizeEmptyHtml(currentEditor.getHTML());
+
+    // 先清除 dirty，避免 onChange 同步觸發另一個讀取要求時重複送出。
+    pendingEditorRef.current = null;
+    latestHtmlRef.current = html;
     onChangeRef.current(html);
+    return html;
   }, []);
 
   const flushPendingInputRef = useRef(flushPendingInput);
-  useEffect(() => {
-    flushPendingInputRef.current = flushPendingInput;
-  }, [flushPendingInput]);
 
   useEffect(() => {
-    const handleBeforeUnload = () => flushPendingInputRef.current();
+    const handleBeforeUnload = () => {
+      flushPendingInputRef.current();
+    };
+
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
@@ -332,13 +342,20 @@ function O2RichEditorImpl({
     onUpdate: ({ editor: currentEditor, transaction }) => {
       // 內容以表格或清單結尾時，光是點進來就會自動補一個空段落；使用者沒改東西就不寫入
       if (readOnlyRef.current || !transaction.docChanged) return;
-      onDirtyRef.current?.();
-      const html = normalizeEmptyHtml(currentEditor.getHTML());
-      latestHtmlRef.current = html;
-      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+
+      const wasDirty = pendingEditorRef.current !== null;
+      pendingEditorRef.current = currentEditor;
+
+      if (!wasDirty) {
+        onDirtyRef.current?.(fieldName);
+      }
+
+      if (debounceTimer.current !== null) {
+        clearTimeout(debounceTimer.current);
+      }
+
       debounceTimer.current = setTimeout(() => {
-        debounceTimer.current = null;
-        onChangeRef.current(html);
+        flushPendingInputRef.current();
       }, 350);
     },
     onFocus: ({ editor: currentEditor }) => {
@@ -348,6 +365,8 @@ function O2RichEditorImpl({
       onFocusRef.current?.();
     },
     onBlur: ({ event }) => {
+      flushPendingInputRef.current();
+
       const nextTarget = (event as FocusEvent | undefined)?.relatedTarget as Node | null;
       if (
         nextTarget &&
@@ -362,30 +381,52 @@ function O2RichEditorImpl({
         return;
       }
       setIsFocused(false);
-      flushPendingInputRef.current();
       onBlurRef.current?.();
     },
   });
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
     editorRef.current = editor;
     const openImageDialog = () => setIsImageModalOpen(true);
     const dom = editor.view.dom;
+
     const readPendingHtml = (event: Event) => {
-      if (debounceTimer.current && latestHtmlRef.current !== null) {
-        (event as CustomEvent<PendingHtml>).detail.html = latestHtmlRef.current;
+      if (pendingEditorRef.current !== editor) return;
+      const html = flushPendingInputRef.current();
+      if (html !== undefined) {
+        (event as CustomEvent<PendingHtml>).detail.html = html;
       }
     };
+
     dom.addEventListener(OPEN_IMAGE, openImageDialog);
     dom.addEventListener(READ_PENDING_HTML, readPendingHtml);
     const unregister = registerEditor(editor, fieldName);
+
     return () => {
       dom.removeEventListener(OPEN_IMAGE, openImageDialog);
       dom.removeEventListener(READ_PENDING_HTML, readPendingHtml);
+      if (editorRef.current === editor) editorRef.current = null;
       unregister();
     };
   }, [editor, registerEditor, fieldName]);
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+
+    const flushEditor = () => {
+      if (pendingEditorRef.current === editor) {
+        flushPendingInputRef.current();
+      }
+    };
+
+    editor.on("destroy", flushEditor);
+
+    return () => {
+      flushEditor();
+      editor.off("destroy", flushEditor);
+    };
+  }, [editor]);
 
   useEffect(() => {
     if (!editor) return;
@@ -403,17 +444,20 @@ function O2RichEditorImpl({
 
   // Sync external value changes without firing onUpdate loops
   useEffect(() => {
-    if (!editor) return;
-    // 還有沒送出的字：這時套用外部內容會把它們蓋掉。計時器到了就會送出目前內容。
-    if (debounceTimer.current) return;
-    // 編輯器裡已經是這份內容（自己送出去又繞回來的），不重設以免游標跳走
-    if (value === latestHtmlRef.current) return;
+    if (!editor || editor.isDestroyed) return;
+
+    // 尚未提交的本機文字由 flushPendingInput 負責，不能被舊 snapshot 蓋掉。
+    if (pendingEditorRef.current === editor) return;
+
     const nextContent = normalizeLegacyHtml(value || "");
-    const currentHtml = normalizeEmptyHtml(editor.getHTML());
-    if (currentHtml !== normalizeEmptyHtml(nextContent)) {
-      applyRemoteContent(editor, nextContent);
-      latestHtmlRef.current = normalizeEmptyHtml(nextContent);
-    }
+    const nextHtml = normalizeEmptyHtml(nextContent);
+
+    // 自己剛提交的內容繞回來時保留目前的游標與復原紀錄。
+    if (nextHtml === latestHtmlRef.current) return;
+
+    // applyRemoteContent 會比對 ProseMirror 文件並使用 preventUpdate。
+    applyRemoteContent(editor, nextContent);
+    latestHtmlRef.current = nextHtml;
   }, [editor, value]);
 
   const handleInsertImageUrl = (e: React.FormEvent) => {

@@ -98,6 +98,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const [tickState, setTickState] = useState<{ target: number; remaining: number } | null>(null);
   const pendingFinish = useRef(new Set<number>());
   const workerRef = useRef<Worker | null>(null);
+  const tickHandlerRef = useRef<(() => void) | null>(null);
 
   /**
    * 時間到的自動停止。原本在 worker 分支與 interval 分支各有一份幾乎逐字相同的
@@ -110,7 +111,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
    *  3. **不清 `targetEndTime`** —— 它留著才分得出「跑完」與「閒置」，
    *     也才讓每台裝置都還認得出這是哪一輪。
    */
-  const finishRound = (expectedTargetEndTime: number | undefined) => {
+  const finishRound = React.useCallback((expectedTargetEndTime: number | undefined) => {
     if (!db || role !== 'admin' || !expectedTargetEndTime) return;
     const targetRef = doc(db, 'userSettings', 'global');
     if (pendingFinish.current.has(expectedTargetEndTime)) return;
@@ -121,69 +122,101 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         tx.update(targetRef, { isRunning: false, timeLeft: 0, updatedAt: getCorrectedNow() });
       }
     }).catch(console.error).finally(() => pendingFinish.current.delete(expectedTargetEndTime));
-  };
+  }, [db, role]);
 
+  // Worker 只跟著 Provider 建立與銷毀，設定更新時沿用同一個 instance。
   useEffect(() => {
-    if (!settings) return;
+    if (typeof Worker === 'undefined') return;
 
-    if (typeof Worker !== 'undefined' && !workerRef.current) {
-      try {
-        workerRef.current = new Worker('/timer-worker.js');
-      } catch (err) {
-        console.warn('[TimerWorker] Fallback to interval:', err);
-      }
+    let worker: Worker;
+    try {
+      worker = new Worker('/timer-worker.js');
+    } catch (err) {
+      console.warn('[TimerWorker] Fallback to interval:', err);
+      return;
     }
 
-    // A queued worker message may belong to the previous round. Always use
-    // the current snapshot's deadline and the latest local clock correction.
-    const target = settings.targetEndTime;
-    const tick = () => {
-      if (!settings.isRunning || !target) return;
-      const remaining = remainingAt(target);
-      setTickState(previous => previous?.target === target && previous.remaining === remaining
-        ? previous : { target, remaining });
-      if (remaining === 0) finishRound(target);
+    workerRef.current = worker;
+
+    worker.onmessage = (event: MessageEvent) => {
+      if (workerRef.current !== worker) return;
+      if (event.data?.type === 'tick') {
+        tickHandlerRef.current?.();
+      }
     };
 
-    if (workerRef.current) {
-      workerRef.current.onmessage = (event) => {
-        if (event.data.type === 'tick') tick();
-      };
-      if (settings.isRunning && target) {
-        workerRef.current.postMessage({
-          type: 'start', data: { targetEndTime: target, timeOffset: getServerTimeOffset() }
-        });
-      } else {
-        workerRef.current.postMessage({ type: 'stop' });
-      }
-    }
+    return () => {
+      tickHandlerRef.current = null;
+      worker.onmessage = null;
 
-    let interval: ReturnType<typeof setInterval> | null = null;
-    if (!workerRef.current) {
-      tick();
-      interval = setInterval(tick, 1000);
-    } else {
-      tick();
-    }
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        tick();
-        if (workerRef.current && settings.isRunning && settings.targetEndTime) {
-          workerRef.current.postMessage({
-            type: 'start',
-            data: { targetEndTime: settings.targetEndTime, timeOffset: getServerTimeOffset() }
-          });
+      try {
+        worker.postMessage({ type: 'stop' });
+      } finally {
+        worker.terminate();
+        if (workerRef.current === worker) {
+          workerRef.current = null;
         }
       }
     };
+  }, []);
+
+  // 同步目前這一輪的截止時間，並在設定消失或停止時解除所有計時來源。
+  useEffect(() => {
+    const worker = workerRef.current;
+    const target = settings?.targetEndTime;
+
+    if (!settings?.isRunning || !target || target <= 0) {
+      tickHandlerRef.current = null;
+      worker?.postMessage({ type: 'stop' });
+      return;
+    }
+
+    // Worker 訊息可能來自上一輪，剩餘時間一律用目前截止時間與校正時鐘計算。
+    const tick = () => {
+      if (tickHandlerRef.current !== tick) return;
+
+      const remaining = remainingAt(target);
+      setTickState(previous => previous?.target === target && previous.remaining === remaining
+        ? previous : { target, remaining });
+
+      if (remaining === 0) finishRound(target);
+    };
+
+    tickHandlerRef.current = tick;
+
+    const startWorker = () => {
+      worker?.postMessage({
+        type: 'start',
+        data: {
+          targetEndTime: target,
+          timeOffset: getServerTimeOffset(),
+        },
+      });
+    };
+
+    startWorker();
+    tick();
+
+    const interval = worker ? null : setInterval(tick, 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (tickHandlerRef.current !== tick) return;
+
+      tick();
+      startWorker();
+    };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
-      if (interval) clearInterval(interval);
+      if (tickHandlerRef.current === tick) {
+        tickHandlerRef.current = null;
+      }
+      if (interval !== null) clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [settings, db, role]);
+  }, [settings?.isRunning, settings?.targetEndTime, finishRound]);
 
   const target = settings?.targetEndTime;
   const localTimeLeft = target && settings?.isRunning

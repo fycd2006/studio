@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { SENT_TTL_MS, settleSent, trackSent } from "../../src/lib/plan-sync";
+import {
+  SENT_TTL_MS,
+  canMarkSaved,
+  hasFailedWrite,
+  recordWrite,
+  settleSent,
+  trackSent,
+} from "../../src/lib/plan-sync";
 import type { LessonPlan } from "../../src/types/plan";
 
 const plan = (value: Partial<LessonPlan>) => ({ id: "p1", content: "舊", ...value }) as LessonPlan;
@@ -33,5 +40,33 @@ describe("已送出但還沒反映的欄位", () => {
     assert.equal(settleSent(sent, plan({}), SENT_TTL_MS + 1), null);
     assert.equal(settleSent(sent, plan({ id: "p2" }), 50), null);
     assert.deepEqual(trackSent(sent, "p2", { time: "10" }, 60).fields, { time: "10" });
+  });
+});
+
+describe("儲存狀態", () => {
+  it("舊序號、未完成寫入、父層待送與編輯器待送各自阻擋 saved", () => {
+    const ok = recordWrite(new Map(), ["content"], 2, true);
+    assert.equal(canMarkSaved(1, 2, 0, {}, 0, ok), false);
+    assert.equal(canMarkSaved(2, 2, 1, {}, 0, ok), false);
+    assert.equal(canMarkSaved(2, 2, 0, { remarks: "" }, 0, ok), false);
+    assert.equal(canMarkSaved(2, 2, 0, {}, 1, ok), false);
+    assert.equal(canMarkSaved(2, 2, 0, {}, 0, ok), true);
+  });
+
+  it("較早成功晚到、其他欄位成功都不能解除錯誤", () => {
+    let results = recordWrite(new Map(), ["content", "time"], 2, false);
+    results = recordWrite(results, ["content"], 1, true);
+    results = recordWrite(results, ["location"], 3, true);
+    assert.equal(canMarkSaved(3, 3, 0, {}, 0, results), false);
+    results = recordWrite(results, ["content"], 4, true);
+    assert.equal(hasFailedWrite(results), true);
+    results = recordWrite(results, ["time"], 5, true);
+    assert.equal(canMarkSaved(5, 5, 0, {}, 0, results), true);
+  });
+
+  it("新寫入先成功，舊失敗晚到不會推翻同欄較新的成功", () => {
+    const ok = recordWrite(new Map(), ["content"], 2, true);
+    const results = recordWrite(ok, ["content"], 1, false);
+    assert.equal(canMarkSaved(2, 2, 0, {}, 0, results), true);
   });
 });

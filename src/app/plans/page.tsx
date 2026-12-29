@@ -1,6 +1,7 @@
 "use client";
 
 import { LogoLoader } from "@/components/LogoLoader";
+import { CollectionLoadError } from "@/components/CollectionLoadError";
 import { usePlans } from "@/hooks/use-plans";
 import { accessibleCamps } from "@/lib/camp-access";
 import Link from "next/link";
@@ -148,6 +149,8 @@ export default function PlansOverview() {
   const {
     plans,
     isLoading,
+    plansReady,
+    plansError,
     addPlan,
     groups,
     setActivePlanId,
@@ -1166,7 +1169,7 @@ export default function PlansOverview() {
             >
               <span>{language === "zh" ? "全部" : "All"}</span>
               <span className="text-xs tabular-nums opacity-75">
-                ({isLoading ? "…" : plans.length})
+                ({plansError ? "—" : isLoading ? "…" : plans.length})
               </span>
               {filterGroup === "all" && (
                 <m.div
@@ -1208,7 +1211,7 @@ export default function PlansOverview() {
                 >
                   <span>{language === "zh" ? group.nameZh : group.nameEn}</span>
                   <span className="text-xs tabular-nums opacity-75">
-                    ({isLoading ? "…" : count})
+                    ({plansError ? "—" : isLoading ? "…" : count})
                   </span>
                   {isActive && (
                     <m.div
@@ -1372,7 +1375,9 @@ export default function PlansOverview() {
             transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="w-full"
           >
-            {isLoading ? (
+            {plansError ? (
+              <CollectionLoadError resource="plans" />
+            ) : isLoading || (!!activeCampId && !plansReady) ? (
               <LogoLoader showSlow className="relative min-h-[420px] text-center" />
             ) : filteredPlans.length === 0 ? (
               <TonalCard

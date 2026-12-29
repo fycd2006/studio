@@ -127,59 +127,39 @@ describe('版本鏈斷掉時的還原 (edge_cases)', () => {
   };
 
   it('基準快照被繞過 UI 刪掉之後，那個版本要說打不開、不能還原，而且目前的內容一個字都不能動', () => {
-    // ① 先用畫面操作建出一條真的版本鏈：手動存檔（snapshot）→ 改內容 → 離開（patch）
-    openEditor();
-    typePurpose(V1);
-    saveNamedVersion('基準版');
-    closeSidebar();
-    typePurpose(V2);
-    leaveEditor();
-
-    let orphanId = '';
-    cy.dbDocsUntil<VersionDoc>(
-      'planVersions',
-      (docs) => docs.some((v) => v.type === 'patch'),
-      { reason: '按返回離開應該產生一筆 patch 型的自動存檔' },
-    ).then((docs) => {
-      const patch = docs
-        .filter((v) => v.type === 'patch')
-        .sort((a, b) => a.createdAt - b.createdAt)[0];
-      orphanId = patch.id;
-
-      // ② 把這筆 patch 可以當基準的 snapshot 全部直接刪掉，製造「鏈斷了」的狀態。
-      //    （dev 會多一筆掛載時的 Auto Save snapshot，所以用查出來的清單、不寫死筆數）
-      const bases = docs.filter((v) => v.type === 'snapshot' && v.createdAt <= patch.createdAt);
-      expect(bases.length, '至少要有一筆 snapshot 可以刪，否則這支的前提不成立').to.be.greaterThan(0);
-      bases.forEach((b) => {
-        cy.task('db:deleteDoc', { collection: 'planVersions', id: b.id });
-      });
+    // ① #3 起新自動存檔皆為 snapshot；這裡直接用 emulator fixture 造一筆沒有基準快照的
+    //    孤立舊格式 patch，驗證斷鏈時畫面會說實話且不動到目前內容。
+    const orphanId = 'orphan-legacy-patch';
+    cy.task('db:patchDoc', {
+      collection: 'planVersions',
+      id: orphanId,
+      data: {
+        id: orphanId,
+        planId: target(),
+        name: 'Auto Save - Legacy',
+        createdAt: Date.now() - 10_000,
+        isAuto: true,
+        type: 'patch',
+        delta: JSON.stringify({ purpose: [V1, V2] }),
+      },
     });
 
-    cy.then(() => {
-      cy.dbDocs<VersionDoc>('planVersions').then((docs) => {
-        const remainingBases = docs.filter((v) => v.type === 'snapshot');
-        expect(remainingBases, '這支要的起始狀態是「一筆基準都不剩」').to.have.length(0);
-        expect(docs.some((v) => v.id === orphanId), '要還原的那筆 patch 還在').to.be.true;
-      });
+    cy.dbDocs<VersionDoc>('planVersions').then((docs) => {
+      const remainingBases = docs.filter((v) => v.type === 'snapshot');
+      expect(remainingBases, '這支要的起始狀態是「一筆基準都不剩」').to.have.length(0);
+      expect(docs.some((v) => v.id === orphanId), '要還原的那筆 patch 還在').to.be.true;
     });
 
-    // ③ 重新進編輯器（讓前端重新訂閱到壞掉的版本鏈），把內容改成 V3
-    //
-    // ⚠️ 打字前要先等欄位把 V2 顯示出來。富文字編輯器會在 value 變動時把 innerHTML
-    //    整個覆寫回去（O2RichEditor.tsx:199），內容還沒到就先 {selectall}{del} 的話，
-    //    清完之後 V2 又會被塞回來，結果變成「V2V3」黏在一起。
+    // ② 進入編輯器，把內容改成 V3（讓「還原失敗後內容沒變」有鑑別力）
     let purposeBeforeRestore = '';
-    cy.then(() => {
-      openEditor();
-      cy.editorField('purpose').should('contain.text', V2);
-      typePurpose(V3);
-      cy.dbDocs<PlanDoc>('lessonPlans').then((docs) => {
-        purposeBeforeRestore = purposeInDb(docs);
-        expect(purposeBeforeRestore, '按還原之前，內容應該是剛打的 V3').to.include(V3);
-      });
+    openEditor();
+    typePurpose(V3);
+    cy.dbDocs<PlanDoc>('lessonPlans').then((docs) => {
+      purposeBeforeRestore = purposeInDb(docs);
+      expect(purposeBeforeRestore, '按還原之前，內容應該是剛打的 V3').to.include(V3);
     });
 
-    // ④ 打開基準不見了的那個版本
+    // ③ 打開基準不見了的那個版本
     cy.then(() => {
       openSidebar();
       showAutoSaves();

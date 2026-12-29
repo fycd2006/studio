@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import JSZip from "jszip";
-import { MAX_BATCH_PLANS, requestPlanArchive } from "@/lib/export-batch";
+import { mapWithConcurrency, MAX_BATCH_PLANS, requestPlanArchive } from "@/lib/export-batch";
 import { buildPlanBaseFileName, deduplicateFileName } from "@/lib/export-filename";
 import type { LessonPlan } from "@/types/plan";
 
@@ -47,4 +47,51 @@ test("分批出錯或缺件時不產生部分成功的下載", async () => {
   const empty = await new JSZip().generateAsync({ type: "blob" });
   await assert.rejects(requestPlanArchive(plans, "pdf", async () => new Response(empty)), /Incomplete/);
   await assert.rejects(requestPlanArchive(plans, "pdf", async () => new Response(null, { status: 413 })), /413/);
+});
+
+test("限制同時執行數，完成順序不同仍依輸入排序", async () => {
+  for (const limit of [undefined, 2]) {
+    let active = 0;
+    let peak = 0;
+    const finished: number[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const pending = mapWithConcurrency([10, 20, 30, 40, 50], async (value, index) => {
+      peak = Math.max(peak, ++active);
+      if (index === 0) await gate;
+      else await Promise.resolve();
+      finished.push(index);
+      active--;
+      return value + index;
+    }, limit);
+
+    await Promise.resolve();
+    release();
+    assert.deepEqual(await pending, [10, 21, 32, 43, 54]);
+    assert.equal(peak, limit ?? 3);
+    assert.notEqual(finished[0], 0);
+    assert.equal(active, 0);
+  }
+});
+
+test("傳遞原始錯誤，失敗後停止派發新工作", async () => {
+  const failure = new Error("render failed");
+  const started: number[] = [];
+  await assert.rejects(
+    mapWithConcurrency([0, 1, 2, 3], async (value) => {
+      started.push(value);
+      if (value === 0) throw failure;
+      await Promise.resolve();
+      return value;
+    }, 2),
+    (error: unknown) => error === failure,
+  );
+  assert.deepEqual(started, [0, 1]);
+});
+
+test("空陣列不執行工作，無效並行數會拒絕", async () => {
+  assert.deepEqual(await mapWithConcurrency([], () => assert.fail()), []);
+  for (const limit of [0, -1, 1.5, NaN, Infinity]) {
+    await assert.rejects(mapWithConcurrency([1], (n) => n, limit), RangeError);
+  }
 });

@@ -11,9 +11,10 @@ import {
   useMemoFirebase,
   setDocumentNonBlocking,
   updateDocumentNonBlocking,
-  deleteDocumentNonBlocking,
 } from '@/firebase';
-import { collection, query, doc, orderBy, where, updateDoc, runTransaction, setDoc, deleteDoc } from 'firebase/firestore';
+import {
+  collection, query, doc, orderBy, where, updateDoc, runTransaction, setDoc, deleteDoc, getDocsFromServer,
+} from 'firebase/firestore';
 import { useTableHistory } from '@/hooks/use-table-history';
 import { useAuth } from '@/lib/auth-context';
 import { isAssigneeEdit, mergePlanUpdate } from '@/lib/plan-personnel';
@@ -21,6 +22,7 @@ import { sameValue } from '@/lib/plan-sync';
 import { toast } from '@/hooks/use-toast';
 import { isCampAccessible, pickFallbackCamp } from '@/lib/camp-access';
 import { applyCampItemEdit, type CampItemEdit } from '@/lib/camp-items';
+import { applyPropOps, type PropPatchOp } from '@/lib/plan-props';
 import { PlansContext, PlanNavigationContext, type CampUpdate } from '@/hooks/use-plans';
 export type { CampUpdate } from '@/hooks/use-plans';
 import { getRouteDataScope } from '@/lib/route-data-scope';
@@ -92,14 +94,17 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     if (!db || !user) return null;
     return query(collection(db, 'camps'), orderBy('createdAt', 'desc'));
   }, [db, user]);
-  const { data: campsData } = useCollection<Camp>(campsQuery, true);
+  const { data: campsData, error: campsError } =
+    useCollection<Camp>(campsQuery, true);
   const camps = useMemo(() => campsData ?? [], [campsData]);
 
   const plansQuery = useMemoFirebase(() => {
     if (!db || !user || !activeCampId || !needsAllPlans) return null;
     return query(collection(db, 'lessonPlans'), where('campId', '==', activeCampId));
   }, [db, user, activeCampId, needsAllPlans]);
-  const { data: rawPlansData } = useCollection<LessonPlan>(plansQuery, true);
+  const { data: rawPlansData, isLoading: plansLoading, error: plansError } =
+    useCollection<LessonPlan>(plansQuery, true);
+  const plansReady = !!plansQuery && rawPlansData !== null && !plansLoading && !plansError;
   const allPlans = useMemo(() => {
     if (!rawPlansData) return [];
     return [...rawPlansData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -109,7 +114,9 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     if (!db || !user || !activeCampId || !needsTables) return null;
     return query(collection(db, 'rotationTables'), where('campId', '==', activeCampId));
   }, [db, user, activeCampId, needsTables]);
-  const { data: allTablesData } = useCollection<RotationTableData>(tablesQuery);
+  const { data: allTablesData, isLoading: tablesLoading, error: tablesError } =
+    useCollection<RotationTableData>(tablesQuery);
+  const tablesReady = !!tablesQuery && allTablesData !== null && !tablesLoading && !tablesError;
   const allTables = useMemo(() => allTablesData ?? [], [allTablesData]);
 
   const settingsRef = useMemoFirebase(() => {
@@ -249,10 +256,35 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     updateDocumentNonBlocking(doc(db, 'camps', id), filtered);
   }, [db]);
 
-  const deleteCamp = useCallback((id: string) => {
-    if (!db) return;
-    deleteDocumentNonBlocking(doc(db, 'camps', id));
-  }, [db]);
+  const deleteCamp = useCallback(async (id: string): Promise<boolean> => {
+    const camp = camps.find(c => c.id === id);
+    if (!db || !user || !camp || id !== activeCampId || !navigator.onLine ||
+        !plansQuery || !tablesQuery || !plansReady || !tablesReady) return false;
+    try {
+      // 首次快照可能來自快取。刪除前再次比對備份使用的兩份原始查詢結果。
+      const [plans, tables] = await Promise.all([
+        getDocsFromServer(plansQuery),
+        getDocsFromServer(tablesQuery),
+      ]);
+      if (plans.metadata.hasPendingWrites || tables.metadata.hasPendingWrites ||
+          !sameValue(rawPlansData, plans.docs.map(d => ({ ...d.data(), id: d.id }))) ||
+          !sameValue(allTablesData, tables.docs.map(d => ({ ...d.data(), id: d.id })))) return false;
+
+      const ref = doc(db, 'camps', id);
+      return await runTransaction(db, async tx => {
+        const snapshot = await tx.get(ref);
+        if (!snapshot.exists() || !sameValue(camp, { ...snapshot.data(), id })) return false;
+        tx.delete(ref);
+        return true;
+      });
+    } catch (error) {
+      console.error('Delete camp failed', error);
+      return false;
+    }
+  }, [
+    db, user, camps, activeCampId, plansQuery, tablesQuery,
+    plansReady, tablesReady, rawPlansData, allTablesData,
+  ]);
 
   // 新增和刪除都等雲端確認才回報成功。離線時 Firestore 會一直等到連上線，
   // 所以一開始就擋下來，不送出一筆使用者以為失敗、之後卻自己生效的寫入。
@@ -285,23 +317,65 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     return true;
   }, [db, user, activeCampId, groups]);
 
-  const pendingAssigneeWrites = useRef(new Map<string, Promise<boolean>>());
-  const updatePlan = useCallback((id: string, updates: Partial<LessonPlan>) => {
+  const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
+
+  const writePlan = useCallback((
+    id: string,
+    updates: Partial<LessonPlan>,
+    propOps?: readonly PropPatchOp[],
+  ): Promise<boolean> => {
     const ref = doc(db, 'lessonPlans', id);
-    const fields = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+    const fields = Object.fromEntries(
+      Object.entries(updates).filter(([key, value]) =>
+        value !== undefined && !(propOps && key === 'props')
+      ),
+    );
     const changes = { ...fields, updatedAt: Date.now() };
     const personnel = isAssigneeEdit(updates);
-    const writes = pendingAssigneeWrites.current;
-    const write = () => personnel ? runTransaction(db, async transaction => {
-      const snapshot = await transaction.get(ref);
-      if (!snapshot.exists()) throw new Error('教案已移除');
-      const merged = mergePlanUpdate(snapshot.data() as LessonPlan, updates, nicknameIndexRef.current);
-      transaction.update(ref, {
-        ...changes, members: merged.members,
-        leadMember: merged.leadMember, assistantMember: merged.assistantMember,
-      });
-    }) : updateDoc(ref, changes);
-    // Typing still writes immediately. A later update must not overtake an assignee transaction.
+    const transactional = personnel || !!propOps?.length;
+    const writes = pendingPlanWrites.current;
+
+    if (!transactional && Object.keys(fields).length === 0) {
+      return Promise.resolve(true);
+    }
+
+    const write = () => transactional
+      ? runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists()) throw new Error('教案已移除');
+
+        const current = snapshot.data() as LessonPlan;
+        const patch: Record<string, unknown> = { ...fields };
+
+        if (personnel) {
+          const merged = mergePlanUpdate(
+            current,
+            updates,
+            nicknameIndexRef.current,
+          );
+          patch.members = merged.members;
+          patch.leadMember = merged.leadMember;
+          patch.assistantMember = merged.assistantMember;
+        }
+
+        if (propOps?.length) {
+          const props = current.props ?? [];
+          const next = applyPropOps(props, propOps);
+          if (next !== props && !sameValue(next, props)) {
+            patch.props = next;
+          }
+        }
+
+        if (Object.keys(patch).length > 0) {
+          transaction.update(ref, {
+            ...patch,
+            updatedAt: Date.now(),
+          });
+        }
+      })
+      : updateDoc(ref, changes);
+
+    // 同一分頁的後續寫入不能超過尚未完成的教案交易。
     const pending = writes.get(id);
     const result = (pending ? pending.then(write) : write()).then(() => true, (error) => {
       console.error('Update plan failed', error);
@@ -323,12 +397,26 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       });
       return false;
     });
-    if (personnel || pending) {
+    if (transactional || pending) {
       writes.set(id, result);
       void result.then(() => { if (writes.get(id) === result) writes.delete(id); });
     }
     return result;
   }, [db]);
+
+  const updatePlan = useCallback((
+    id: string,
+    updates: Partial<LessonPlan>,
+  ) => writePlan(id, updates), [writePlan]);
+
+  const updatePlanProps = useCallback((
+    planId: string,
+    ops: readonly PropPatchOp[],
+    otherUpdates: Omit<Partial<LessonPlan>, 'props'> = {},
+  ): Promise<boolean> => {
+    if (!db || !user) return Promise.resolve(false);
+    return writePlan(planId, otherUpdates, [...ops]);
+  }, [db, user, writePlan]);
 
   const deletePlan = useCallback(async (id: string): Promise<boolean> => {
     if (!db || !navigator.onLine) return false;
@@ -378,16 +466,25 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     void result.then(() => { if (queue.get(campId) === result) queue.delete(campId); });
   }, [db, activeCampId, user]);
 
+  const campsPending = campsData === null && !campsError;
+  const plansPending =
+    !!plansQuery && !plansReady && !plansError;
+  const tablesPending =
+    !!tablesQuery && !tablesReady && !tablesError;
+
   const value = useMemo(() => ({
     isLoading:
       isUserLoading ||
-      campsData === null ||
-      (needsAllPlans && !!activeCampId && rawPlansData === null),
+      campsPending ||
+      plansPending ||
+      tablesPending,
+    campsError,
+    plansReady, plansError, tablesReady, tablesError,
     camps, defaultCampId, setDefaultCampId, activeCampId, setActiveCampId, switchToLinkedCamp, addCamp, updateCamp, deleteCamp, updateCampItems, toggleCampLock,
     plans: allPlans, 
     tables: allTables, 
     activePlan: allPlans.find(p => p.id === activePlanId) || null,
-    activePlanId, setActivePlanId, updatePlan, deletePlan, addPlan, reorderPlans,
+    activePlanId, setActivePlanId, updatePlan, updatePlanProps, deletePlan, addPlan, reorderPlans,
     addTable, updateTable, deleteTable,
     undoTable, redoTable, canUndoTable, canRedoTable,
     viewMode, setViewMode,
@@ -513,9 +610,12 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       }, { merge: true });
     }
   }), [
-    isUserLoading, needsAllPlans, campsData, rawPlansData, camps, activeCampId, switchToLinkedCamp, allPlans, allTables,
+    isUserLoading, campsPending, plansPending, tablesPending, campsError,
+    camps, activeCampId, switchToLinkedCamp, allPlans, allTables,
+    plansReady, plansError, tablesReady, tablesError,
     activePlanId, canUndoTable, canRedoTable, viewMode, planSettings,
-    db, groups, addCamp, updateCamp, deleteCamp, updateCampItems, toggleCampLock, updatePlan, deletePlan,
+    db, groups, addCamp, updateCamp, deleteCamp, updateCampItems, toggleCampLock,
+    updatePlan, updatePlanProps, deletePlan,
     addPlan, reorderPlans,
     addTable, updateTable, deleteTable, undoTable, redoTable, defaultCampId, setDefaultCampId
   ]);
@@ -523,10 +623,20 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   // A plan or table edit does not change the shell or the navigation menu.
   // The overview handles its own pending list. A slow plan query must not
   // unmount the navigation, filters or camp picker while changing camps.
-  const isLoading = pathname === '/plans' ? isUserLoading || campsData === null : value.isLoading;
+  const isLoading = pathname === '/plans' || pathname === '/settings'
+    ? isUserLoading || campsPending
+    : value.isLoading;
+
   const navigation = useMemo(() => ({
-    isLoading, camps, defaultCampId, activeCampId, setActiveCampId, activePlanId, groups, addPlan,
-  }), [isLoading, camps, defaultCampId, activeCampId, setActiveCampId, activePlanId, groups, addPlan]);
+    isLoading,
+    campsError,
+    plansError,
+    tablesError,
+    camps, defaultCampId, activeCampId, setActiveCampId, activePlanId, groups, addPlan,
+  }), [
+    isLoading, campsError, plansError, tablesError,
+    camps, defaultCampId, activeCampId, setActiveCampId, activePlanId, groups, addPlan,
+  ]);
 
   return (
     <PlansContext.Provider value={value}>

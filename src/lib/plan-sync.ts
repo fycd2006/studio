@@ -50,3 +50,36 @@ export function settleSent(sent: SentUpdates | null, plan: LessonPlan, now: numb
   ) as Partial<LessonPlan>;
   return Object.keys(fields).length > 0 ? { ...sent, fields } : null;
 }
+
+export type FieldResults = ReadonlyMap<string, { sequence: number; ok: boolean }>;
+
+export function recordWrite(
+  previous: FieldResults,
+  fields: readonly string[],
+  sequence: number,
+  ok: boolean,
+): FieldResults {
+  const next = new Map(previous);
+  for (const field of fields) {
+    if ((next.get(field)?.sequence ?? -1) < sequence) {
+      next.set(field, { sequence, ok });
+    }
+  }
+  return next;
+}
+
+export function hasFailedWrite(results: FieldResults): boolean {
+  return [...results.values()].some(result => !result.ok);
+}
+
+export function canMarkSaved(
+  sequence: number,
+  current: number,
+  writes: number,
+  pending: Partial<LessonPlan>,
+  dirtyEditors: number,
+  results: FieldResults,
+): boolean {
+  return sequence === current && writes === 0 && Object.keys(pending).length === 0
+    && dirtyEditors === 0 && !hasFailedWrite(results);
+}

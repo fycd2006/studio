@@ -11,8 +11,10 @@ import type {
 import { applySlotEdit, insertByTime } from "../../src/lib/schedule-edit";
 import { exportScheduleDocx, exportScheduleXlsx } from "../../src/lib/schedule-export";
 import {
+  hasDuplicateScheduleIds,
   mergeSchedule,
   mergeSlotEdit,
+  reassignScheduleDayIds,
   sameScheduleContent,
   settleWrite,
 } from "../../src/lib/schedule-merge";
@@ -77,6 +79,64 @@ function makeSchedule(
     ...overrides,
   };
 }
+
+describe("reassignScheduleDayIds", () => {
+  const source = makeDay("day-1", [
+    makeSlot("slot-1", 540, 30, {
+      subItems: [makeSub("sub-1")],
+      rotation: { isRotation: true, linkedTableId: "table", roundMinutes: 10 },
+    }),
+  ]);
+
+  it("連續匯入同一份流程，編輯或刪除其中一天不影響另一天", () => {
+    const first = reassignScheduleDayIds([source], []);
+    const second = reassignScheduleDayIds([source], first);
+    const days = [...first, ...second];
+    assert.equal(hasDuplicateScheduleIds(days), false);
+    const ids = [source, ...days].flatMap((day) => [
+      day.id, day.slots[0].id, day.slots[0].subItems![0].id,
+    ]);
+    assert.equal(new Set(ids).size, 9);
+
+    const base = makeSchedule(days);
+    const edited = makeSchedule(days.map((day) =>
+      day.id === first[0].id ? { ...day, label: "修改" } : day,
+    ));
+    const result = mergeSchedule(base, edited, base);
+    assert.equal(result.days[0].label, "修改");
+    assert.deepEqual(result.days[1], second[0]);
+    const removed = makeSchedule(days.filter((day) => day.id !== first[0].id));
+    assert.deepEqual(mergeSchedule(base, removed, base).days, second);
+  });
+
+  it("覆寫時也會修復來源內部重複的三層 ID", () => {
+    const input = [source, source];
+    assert.equal(hasDuplicateScheduleIds(input), true);
+    const days = reassignScheduleDayIds(input, []);
+    assert.equal(days.length, 2);
+    assert.equal(hasDuplicateScheduleIds(days), false);
+    assert.notEqual(days[0].slots[0].id, days[1].slots[0].id);
+    assert.notEqual(days[0].slots[0].subItems![0].id, days[1].slots[0].subItems![0].id);
+  });
+
+  it("預設保留連結，跨營隊複製只解除表格連結", () => {
+    const [copy] = reassignScheduleDayIds([source], [], { unlinkRotation: true });
+    const [imported] = reassignScheduleDayIds([source], []);
+    assert.deepEqual(copy.slots[0].rotation, {
+      isRotation: true, linkedTableId: null, roundMinutes: 10,
+    });
+    assert.equal(imported.slots[0].rotation?.linkedTableId, "table");
+    assert.equal(source.slots[0].rotation?.linkedTableId, "table");
+  });
+
+  it("跨天重複時段或子項目也會攔下", () => {
+    const slot = source.slots[0];
+    assert.ok(hasDuplicateScheduleIds([source, makeDay("d2", [makeSlot(slot.id, 600, 30)])]));
+    assert.ok(hasDuplicateScheduleIds([
+      source, makeDay("d2", [makeSlot("s2", 600, 30, { subItems: [makeSub("sub-1")] })]),
+    ]));
+  });
+});
 
 describe("mergeSchedule", () => {
   it("merges different fields of the same slot (including rotation keys)", () => {

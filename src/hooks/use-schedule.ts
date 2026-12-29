@@ -10,7 +10,7 @@ import {
 import { useDoc, useFirestore, useMemoFirebase, useUser } from "@/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useTranslation } from "@/lib/i18n-context";
-import { mergeSchedule, sameScheduleContent, settleWrite } from "@/lib/schedule-merge";
+import { hasDuplicateScheduleIds, mergeSchedule, sameScheduleContent, settleWrite } from "@/lib/schedule-merge";
 import { formatScheduleSyncError } from "@/lib/schedule-sync";
 import type { CampSchedule, ScheduleDay } from "@/types/schedule";
 
@@ -23,6 +23,7 @@ export type ScheduleSaveStatus = "idle" | "saving" | "saved" | "error";
 
 export interface ScheduleSaveOptions {
   immediate?: boolean;
+  requireUniqueIds?: boolean;
   skipHistory?: boolean;
   /** 同一格連續打字共用一個 key，整段合成一步復原 */
   historyKey?: string;
@@ -36,6 +37,7 @@ interface HistoryEntry {
 interface ImmediateWaiter {
   campEpoch: number;
   targetRevision: number;
+  requireUniqueIds?: boolean;
   before: CampSchedule;
   wasNullBefore: boolean;
   after: CampSchedule;
@@ -209,6 +211,7 @@ async function commitMergedSchedule(params: {
   sent: CampSchedule;
   sentBase: CampSchedule | null;
   uid?: string;
+  requireUniqueIds?: boolean;
 }): Promise<CampSchedule> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     const err = new Error("Offline") as Error & { code?: string };
@@ -242,6 +245,9 @@ async function commitMergedSchedule(params: {
       updatedBy: uid,
     });
 
+    if (params.requireUniqueIds && hasDuplicateScheduleIds(payload.days)) {
+      throw new Error("Duplicate schedule IDs after merge");
+    }
     tx.set(ref, payload);
     return payload;
   });
@@ -458,6 +464,7 @@ export function useSchedule(campId: string | null | undefined) {
                 sent,
                 sentBase,
                 uid: uidRef.current,
+                requireUniqueIds: coveredWaiters.some((w) => w.requireUniqueIds),
               });
 
               if (campEpochRef.current !== epoch || activeCampRef.current !== campKey) {
@@ -595,6 +602,7 @@ export function useSchedule(campId: string | null | undefined) {
         campId: prevCampKey,
         sent: prevDraft,
         sentBase: prevBase,
+        requireUniqueIds: prevWaiters.some((w) => w.requireUniqueIds),
         uid,
       })
         .then(() => {
@@ -795,6 +803,7 @@ export function useSchedule(campId: string | null | undefined) {
           campId: campKey,
           sent: currentDraft,
           sentBase: currentBase,
+          requireUniqueIds: waiters.some((w) => w.requireUniqueIds),
           uid,
         })
           .then(() => {
@@ -872,6 +881,7 @@ export function useSchedule(campId: string | null | undefined) {
           pendingImmediateRef.current.push({
             campEpoch: epoch,
             targetRevision: revision,
+            requireUniqueIds: options.requireUniqueIds,
             before: beforeDraft ? cloneSchedule(beforeDraft) : empty,
             wasNullBefore: beforeDraft === null,
             after: cloneSchedule(stamped),
