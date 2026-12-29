@@ -1,4 +1,5 @@
 import type { Paragraph, Table } from "docx";
+import { validateImageBytes } from "@/lib/docx-format";
 import { decodeRichImage, imageDisplayWidth, parseRichBlocks, type RichBlock } from "@/lib/rich-export";
 
 export function createRichDocxRenderer(
@@ -53,7 +54,7 @@ export function createRichDocxRenderer(
         }
         if (block.type === "image") {
           const image = decodeRichImage(block.src);
-          if (!image && strict) {
+          if (strict && (!image || !validateImageBytes(image.bytes, image.type === "png"))) {
             throw new Error("Failed to embed rich image for backup");
           }
           if (!image) {

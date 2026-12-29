@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import JSZip from "jszip";
 import { assertBackupDocxCount, buildProjectBackupZipBlob } from "@/lib/export-excel";
-import { parseImageDimensions } from "@/lib/docx-format";
+import { parseImageDimensions, validateImageBytes } from "@/lib/docx-format";
 import { exportToDocxBlob } from "@/lib/export-utils";
 import type { LessonPlan } from "@/types/plan";
 
@@ -143,12 +143,23 @@ test("嚴格備份模式：正常教案與有效畫布可成功打包含圖片�
     width: 1,
     height: 1,
   });
+  assert.deepEqual(validateImageBytes(await media[0].async("uint8array"), true), {
+    width: 1,
+    height: 1,
+  });
   const docXml = await innerZip.file("word/document.xml")?.async("text");
-  assert.ok(docXml && /drawing|blip/i.test(docXml));
+  const relsXml = await innerZip.file("word/_rels/document.xml.rels")?.async("text");
+  const blipMatch = docXml?.match(/<a:blip[^>]*\br:embed="([^"]+)"/);
+  assert.ok(blipMatch, "document.xml 應含 a:blip r:embed 圖片引用");
+  const relMatch = relsXml?.match(
+    new RegExp(`<Relationship[^>]*\\bId="${blipMatch[1]}"[^>]*\\bTarget="([^"]+)"`),
+  );
+  assert.ok(relMatch && `word/${relMatch[1].replace(/^\//, "")}` === media[0].name);
 });
 
 test("嚴格備份模式：無效畫布圖片與非 JSON canvasData 一律拒收", async () => {
   const fakePng = "data:image/png;base64,QUJD";
+  const truncatedPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
   const isInvalidCanvasError = (err: unknown) =>
     err instanceof Error &&
     /Failed to embed image in docx/.test(err.message) &&
@@ -156,6 +167,10 @@ test("嚴格備份模式：無效畫布圖片與非 JSON canvasData 一律拒收
     /Invalid canvas image for backup/.test(err.cause.message);
   await assert.rejects(
     exportToDocxBlob({ ...plan("fake-canvas-img"), canvasImage: fakePng }, undefined, { strict: true }),
+    isInvalidCanvasError,
+  );
+  await assert.rejects(
+    exportToDocxBlob({ ...plan("truncated-canvas-img"), canvasImage: truncatedPng }, undefined, { strict: true }),
     isInvalidCanvasError,
   );
   await assert.rejects(
@@ -167,15 +182,30 @@ test("嚴格備份模式：無效畫布圖片與非 JSON canvasData 一律拒收
     isInvalidCanvasError,
   );
   await assert.rejects(
+    exportToDocxBlob(
+      { ...plan("truncated-rendered"), canvasData: '{"objects":[1]}' },
+      undefined,
+      { strict: true, renderCanvas: async () => truncatedPng },
+    ),
+    isInvalidCanvasError,
+  );
+  await assert.rejects(
     exportToDocxBlob({ ...plan("broken-canvas-data"), canvasData: "broken" }, undefined, { strict: true }),
     /Canvas data was not rendered for backup/,
   );
 });
 
-test("嚴格備份模式：內嵌圖片無效或未下載成功時拒收，一般模式維持超連結/替代文字 fallback", async () => {
+test("嚴格備份模式：內嵌圖片無效、截斷或未下載成功時拒收，一般模式維持超連結/替代文字 fallback", async () => {
+  const truncatedPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
   const invalidRich = { ...plan("rich-invalid"), content: '<p><img src="data:image/png;base64,QUJD" alt="bad"></p>' };
   await assert.rejects(
     exportToDocxBlob(invalidRich, undefined, { strict: true }),
+    /Failed to embed rich image for backup/,
+  );
+
+  const truncatedRich = { ...plan("rich-truncated"), content: `<p><img src="${truncatedPng}" alt="cut"></p>` };
+  await assert.rejects(
+    exportToDocxBlob(truncatedRich, undefined, { strict: true }),
     /Failed to embed rich image for backup/,
   );
 
@@ -187,4 +217,18 @@ test("嚴格備份模式：內嵌圖片無效或未下載成功時拒收，一�
 
   const fallbackBlob = await exportToDocxBlob(remoteRich);
   assert.ok(fallbackBlob.size > 0);
+});
+
+test("validateImageBytes 拒收 CRC 損毀 PNG 與缺少 SOS/EOI 的截斷 JPEG", () => {
+  const validPngBytes = Uint8Array.from(atob(VALID_PNG_DATA_URL.split(",")[1]), (c) => c.charCodeAt(0));
+  assert.deepEqual(validateImageBytes(validPngBytes, true), { width: 1, height: 1 });
+  const badCrcPng = validPngBytes.slice();
+  badCrcPng[badCrcPng.length - 1] ^= 0xff;
+  assert.equal(validateImageBytes(badCrcPng, true), null);
+
+  // SOI + SOF0 (1x1) without SOS / EOI
+  const truncatedJpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
+  ]);
+  assert.equal(validateImageBytes(truncatedJpeg, false), null);
 });

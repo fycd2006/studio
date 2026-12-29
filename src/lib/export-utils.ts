@@ -1,5 +1,5 @@
 import { mapWithConcurrency, requestPlanArchive } from "@/lib/export-batch";
-import { fitDocxImageDimensions, formatPropRemarks, parseImageDimensions } from "@/lib/docx-format";
+import { fitDocxImageDimensions, formatPropRemarks, validateImageBytes } from "@/lib/docx-format";
 import { renderCanvasJsonToPng } from "@/lib/canvas-image";
 import { parseEditorHtml } from "@/lib/editor-html";
 import { prepareClipboardImage } from "@/lib/editor-image";
@@ -842,7 +842,7 @@ async function buildRichDocxBlob(
       const isPng = !dataUrlMatch || dataUrlMatch[1].toLowerCase() === "png";
       const base64Data = dataUrlMatch ? dataUrlMatch[2] : (resolvedCanvas.split(",")[1] || resolvedCanvas);
       const imageBytes = Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0));
-      if (strict && (!dataUrlMatch || !parseImageDimensions(imageBytes, isPng))) {
+      if (strict && (!dataUrlMatch || !validateImageBytes(imageBytes, isPng))) {
         throw new Error("Invalid canvas image for backup");
       }
       const transformation = fitDocxImageDimensions(imageBytes, isPng);
