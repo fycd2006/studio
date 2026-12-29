@@ -2,6 +2,34 @@ import type { PropItem } from "@/types/plan";
 
 type Changes = Partial<Omit<PropItem, "id">>;
 
+export const PROP_COMMIT_TTL_MS = 10_000;
+
+export type PropBatchStatus = {
+  committedUpdatedAt?: number;
+  committedAtMs?: number;
+};
+
+export function shouldKeepPropBatch(
+  batch: PropBatchStatus,
+  snapshotUpdatedAt: number | undefined,
+  hasSnapshot: boolean,
+  now: number,
+): boolean {
+  if (batch.committedUpdatedAt === undefined) return true;
+
+  if (
+    batch.committedAtMs !== undefined &&
+    now - batch.committedAtMs >= PROP_COMMIT_TTL_MS
+  ) {
+    return false;
+  }
+
+  if (!hasSnapshot) return true;
+  if (snapshotUpdatedAt === undefined) return false;
+
+  return snapshotUpdatedAt < batch.committedUpdatedAt;
+}
+
 export type PropPatchOp =
   | { type: "add"; item: PropItem; beforeId?: string }
   | { type: "update"; propId: string; changes: Changes }

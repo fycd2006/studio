@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   applyPropOps,
   diffProps,
+  PROP_COMMIT_TTL_MS,
+  shouldKeepPropBatch,
   type PropPatchOp,
 } from "@/lib/plan-props";
 
@@ -108,4 +110,68 @@ test("依序套用新增、編輯、清空和取消勾選", () => {
   ]);
 
   assert.deepEqual(applyPropOps(result, ops), result);
+});
+
+test("尚未完成的交易不因快照缺失或超時被回收", () => {
+  assert.equal(shouldKeepPropBatch({}, undefined, false, 100_000), true);
+  assert.equal(shouldKeepPropBatch({}, undefined, true, 100_000), true);
+});
+
+test("快照先到，交易完成後能立即回收", () => {
+  const batch = { committedUpdatedAt: 500, committedAtMs: 100 };
+  assert.equal(shouldKeepPropBatch(batch, 500, true, 101), false);
+  assert.equal(shouldKeepPropBatch(batch, 501, true, 101), false);
+  assert.equal(shouldKeepPropBatch(batch, 499, true, 101), true);
+});
+
+test("已提交教案從目前集合消失時回收", () => {
+  const batch = { committedUpdatedAt: 500, committedAtMs: 100 };
+  assert.equal(shouldKeepPropBatch(batch, undefined, true, 101), false);
+  assert.equal(shouldKeepPropBatch(batch, undefined, false, 101), true);
+});
+
+test("時間戳倒退時已提交批次仍有保護上限", () => {
+  const batch = { committedUpdatedAt: 999_999, committedAtMs: 100 };
+  assert.equal(
+    shouldKeepPropBatch(batch, 1, true, 100 + PROP_COMMIT_TTL_MS - 1),
+    true,
+  );
+  assert.equal(
+    shouldKeepPropBatch(batch, 1, true, 100 + PROP_COMMIT_TTL_MS),
+    false,
+  );
+});
+
+test("無集合訂閱時已提交批次最後仍會回收", () => {
+  const batch = { committedUpdatedAt: 500, committedAtMs: 100 };
+  assert.equal(
+    shouldKeepPropBatch(batch, undefined, false, 100 + PROP_COMMIT_TTL_MS),
+    false,
+  );
+});
+
+test("快速新增、勾選、取消勾選與刪除不留下道具", () => {
+  const ops: PropPatchOp[] = [
+    { type: "add", item: a },
+    { type: "update", propId: a.id, changes: { isToPurchase: true } },
+    { type: "update", propId: a.id, changes: { isToPurchase: false } },
+    { type: "remove", propId: a.id },
+  ];
+  assert.deepEqual(applyPropOps([], ops), []);
+});
+
+test("移除失敗批次後保留其他已排隊操作", () => {
+  const failed: PropPatchOp[] = [
+    { type: "update", propId: a.id, changes: { quantity: "9" } },
+  ];
+  const later: PropPatchOp[] = [
+    { type: "update", propId: a.id, changes: { isFromClub: true } },
+  ];
+  const base = [a, b];
+  const optimistic = applyPropOps(base, [...failed, ...later]);
+  const rolledBack = applyPropOps(base, later);
+  assert.equal(optimistic[0].quantity, "9");
+  assert.equal(rolledBack[0].quantity, "1");
+  assert.equal(rolledBack[0].isFromClub, true);
+  assert.equal(rolledBack[1], b);
 });
