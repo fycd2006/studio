@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { AnimatePresence, m, useReducedMotion } from "framer-motion";
@@ -59,6 +59,10 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
   const triggerCelebrate = useMascotStore((s) => s.triggerCelebrate);
 
   const slotRef = useRef<EmberSlotCanvasHandle>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const openingPathRef = useRef("");
+  const navigatingRef = useRef(false);
 
   const defaultPhaseLabel = isOtter
     ? "按住籤筒搖晃，或點一下抽一組"
@@ -116,19 +120,52 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
     }
   }, [open, initialGroup, defaultPhaseLabel]);
 
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) onOpenChange(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, onOpenChange]);
+  const handleOpenAutoFocus = (event: Event) => {
+    event.preventDefault();
+    const active = document.activeElement;
+    openerRef.current =
+      active instanceof HTMLElement && active !== document.body
+        ? active
+        : null;
+    openingPathRef.current = window.location.pathname;
+    navigatingRef.current = false;
+    closeButtonRef.current?.focus({ preventScroll: true });
+  };
+
+  const handleCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    const opener = openerRef.current;
+    const openingPath = openingPathRef.current;
+    const navigating = navigatingRef.current;
+    openerRef.current = null;
+
+    if (navigating) return;
+
+    requestAnimationFrame(() => {
+      if (window.location.pathname !== openingPath) return;
+      if (document.activeElement !== document.body) return;
+
+      const available = (node: HTMLElement | null) =>
+        Boolean(
+          node?.isConnected &&
+          !node.matches(":disabled") &&
+          !node.closest('[inert], [aria-hidden="true"]') &&
+          node.getClientRects().length,
+        );
+
+      if (available(opener)) {
+        opener?.focus({ preventScroll: true });
+        return;
+      }
+
+      if (opener === null) {
+        const companion = document.querySelector<HTMLElement>("[data-ember-hitbox]");
+        if (available(companion)) {
+          companion?.focus({ preventScroll: true });
+        }
+      }
+    });
+  };
 
   const handleCustomTextChange = (value: string) => {
     setCustomText(value);
@@ -222,6 +259,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
   };
 
   const handleOpenPlan = (planId: string) => {
+    navigatingRef.current = true;
     onOpenChange(false);
     router.push(`/plans/${encodeURIComponent(planId)}`);
   };
@@ -238,64 +276,74 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
 
   if (!mounted) return null;
 
-  return createPortal(
-    <AnimatePresence>
-      {open && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={
-            isOtter
-              ? "海獺抱籤筒抽籤"
-              : isShima
-                ? "小雪球風鈴籤牌抽籤"
-                : "小炭火懸空拉霸抽籤"
-          }
-          data-testid="ember-draw-dialog"
-          className="no-print fixed inset-0 z-[75] flex flex-col items-center justify-center overflow-hidden p-3 sm:p-6"
-        >
-          {/* Soft frosted backdrop — click empty area to fly contraption back */}
-          <m.button
-            type="button"
-            aria-label={
-              isOtter
-                ? "關閉抱籤筒抽籤"
-                : isShima
-                  ? "關閉風鈴籤牌抽籤"
-                  : "關閉拉霸抽籤"
-            }
-            tabIndex={-1}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
-            onClick={() => onOpenChange(false)}
-            className="absolute inset-0 cursor-default bg-black/25 backdrop-blur-[6px] dark:bg-black/[0.48]"
-          />
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal>
+      <AnimatePresence>
+        {open && (
+          <DialogPrimitive.Portal forceMount>
+            <DialogPrimitive.Overlay forceMount asChild>
+              <m.div
+                aria-hidden="true"
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+                className="fixed inset-0 z-[75] bg-black/25 backdrop-blur-[6px] data-[state=closed]:pointer-events-none dark:bg-black/[0.48]"
+              />
+            </DialogPrimitive.Overlay>
 
-          {/* Borderless floating stage springing out from Ember's position */}
-          <m.div
-            initial={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, x: flyOffset.dx, y: flyOffset.dy, scale: 0.16 }
-            }
-            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-            exit={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, x: flyOffset.dx, y: flyOffset.dy, scale: 0.16 }
-            }
-            transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
-            className="pointer-events-none relative z-10 flex max-h-[96dvh] w-full max-w-[740px] flex-col items-center justify-center gap-2.5 sm:gap-3"
-          >
+            <DialogPrimitive.Content
+              forceMount
+              aria-modal="true"
+              aria-describedby={undefined}
+              data-testid="ember-draw-dialog"
+              onOpenAutoFocus={handleOpenAutoFocus}
+              onCloseAutoFocus={handleCloseAutoFocus}
+              onEscapeKeyDown={(event) => {
+                if (event.isComposing || event.keyCode === 229) {
+                  event.preventDefault();
+                }
+              }}
+              className="no-print fixed inset-0 z-[76] flex flex-col items-center overflow-y-auto overscroll-contain px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[state=closed]:pointer-events-none sm:px-6"
+            >
+              <DialogPrimitive.Title className="sr-only">
+                {isOtter
+                  ? "海獺抱籤筒抽籤"
+                  : isShima
+                    ? "小雪球風鈴籤牌抽籤"
+                    : "小炭火懸空拉霸抽籤"}
+              </DialogPrimitive.Title>
+
+              {/* Empty area click closes modal */}
+              <div
+                aria-hidden="true"
+                onClick={() => onOpenChange(false)}
+                className="fixed inset-0 cursor-default"
+              />
+
+              {/* Borderless floating stage springing out from Ember's position */}
+              <m.div
+                initial={
+                  prefersReducedMotion
+                    ? false
+                    : { opacity: 0, x: flyOffset.dx, y: flyOffset.dy, scale: 0.16 }
+                }
+                animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, x: flyOffset.dx, y: flyOffset.dy, scale: 0.16 }
+                }
+                transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+                className="pointer-events-none relative z-10 my-auto flex w-full max-w-[740px] shrink-0 flex-col items-center gap-2.5 sm:gap-3"
+              >
             {/* Top floating status / winner pill */}
             <div className="pointer-events-auto flex max-w-full items-center justify-center">
               {winner ? (
                 <div
                   role="status"
                   aria-live="polite"
-                  className="flex max-w-[min(92vw,520px)] items-center gap-3 rounded-full bg-[#FFFEFB]/[0.95] py-2 pl-4 pr-2.5 shadow-xl ring-1 ring-tonal-primary/30 backdrop-blur-xl dark:bg-[#161C20]/[0.94]"
+                  className="flex max-w-[min(92vw,520px)] items-center gap-3 rounded-full bg-[#FFFEFB]/[0.97] py-2 pl-4 pr-2.5 shadow-xl ring-1 ring-tonal-primary/30 backdrop-blur-xl dark:bg-[#161C20]/[0.96]"
                 >
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -324,7 +372,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   )}
                 </div>
               ) : (
-                <div className="inline-flex items-center gap-2 rounded-full bg-[#FFFEFB]/[0.88] px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#161C20]/[0.86] dark:ring-white/[0.12]">
+                <div className="inline-flex items-center gap-2 rounded-full bg-[#FFFEFB]/[0.97] px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#161C20]/[0.96] dark:ring-white/[0.12]">
                   <span>{phaseLabel}</span>
                   <span className="text-muted-foreground">·</span>
                   <span className="tabular-nums text-muted-foreground">
@@ -335,14 +383,14 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
             </div>
 
             {/* Borderless transparent-canvas floating slot machine + Ember */}
-            <div className="pointer-events-auto relative w-[min(94vw,640px)] shrink-0">
+            <div className="pointer-events-auto relative w-full max-w-[640px] shrink-0">
               <AnimatePresence>
                 {drawSpeech && (
                   <m.div
                     role="status"
                     aria-live="polite"
                     data-testid="ember-draw-speech"
-                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.92 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.92 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.94 }}
                     transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18 }}
@@ -425,11 +473,14 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
             <AnimatePresence>
               {showHistory && (
                 <m.div
-                  initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+                  id="ember-draw-history"
+                  role="region"
+                  aria-label="本輪已抽出"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
                   transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
-                  className="pointer-events-auto max-h-40 w-full max-w-md overflow-y-auto overscroll-contain rounded-[24px] bg-[#FFFEFB]/[0.94] p-3 shadow-xl ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#161C20]/[0.94] dark:ring-white/[0.12]"
+                  className="pointer-events-auto max-h-40 w-full max-w-md overflow-y-auto overscroll-contain rounded-[24px] bg-[#FFFEFB]/[0.97] p-3 shadow-xl ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#161C20]/[0.96] dark:ring-white/[0.12]"
                 >
                   <div className="mb-1.5 flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
                     <span>本輪已抽出</span>
@@ -492,7 +543,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
             </AnimatePresence>
 
             {/* Bottom floating glass control dock */}
-            <div className="pointer-events-auto w-full max-w-[620px] space-y-2 rounded-[28px] bg-[#FFFEFB]/[0.92] px-3 py-2.5 shadow-2xl ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#141A1E]/[0.90] dark:ring-white/[0.12]">
+            <div className="pointer-events-auto w-full max-w-[620px] space-y-2 rounded-[28px] bg-[#FFFEFB]/[0.97] px-3 py-2.5 shadow-2xl ring-1 ring-foreground/[0.08] backdrop-blur-xl dark:bg-[#141A1E]/[0.96] dark:ring-white/[0.12]">
               {/* Row 1: Mode + Draw CTA + Utility icons */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
@@ -551,7 +602,11 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                   </span>
                 </TonalPillButton>
 
-                <div className="flex items-center gap-1">
+                <div
+                  role="group"
+                  aria-label="抽籤操作"
+                  className="flex max-w-full flex-wrap items-center gap-2 md:gap-1"
+                >
                   <TonalPillButton
                     type="button"
                     variant="tonal"
@@ -578,7 +633,8 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     type="button"
                     variant={showHistory ? "soft" : "tonal"}
                     size="sm"
-                    aria-pressed={showHistory}
+                    aria-expanded={showHistory}
+                    aria-controls={showHistory ? "ember-draw-history" : undefined}
                     aria-label="檢視已抽出紀錄"
                     onClick={() => setShowHistory((prev) => !prev)}
                     className="gap-1 px-2.5 tabular-nums"
@@ -613,11 +669,12 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                     )}
                   </TonalPillButton>
                   <TonalPillButton
+                    ref={closeButtonRef}
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label={isOtter ? "收回抱籤筒" : "收回拉霸機"}
-                    title={isOtter ? "收回抱籤筒" : "收回拉霸機"}
+                    aria-label={isOtter ? "收回抱籤筒" : isShima ? "收回風鈴籤牌" : "收回拉霸機"}
+                    title={isOtter ? "收回抱籤筒" : isShima ? "收回風鈴籤牌" : "收回拉霸機"}
                     onClick={() => onOpenChange(false)}
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -628,7 +685,7 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
               {/* Row 2: Group filter pills OR custom textarea */}
               {mode === "plans" ? (
                 <div
-                  className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                  className="no-scrollbar flex items-center gap-1.5 overflow-x-auto overscroll-x-contain scroll-px-1 p-1"
                   role="group"
                   aria-label="篩選組別"
                 >
@@ -685,10 +742,11 @@ export function EmberDrawDialog({ open, onOpenChange }: EmberDrawDialogProps) {
                 />
               )}
             </div>
-          </m.div>
-        </div>
-      )}
-    </AnimatePresence>,
-    document.body,
+              </m.div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        )}
+      </AnimatePresence>
+    </DialogPrimitive.Root>
   );
 }

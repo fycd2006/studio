@@ -67,6 +67,7 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
   const [filter, setFilter] = useState<FilterValue>("all");
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyErrorId, setCopyErrorId] = useState<string | null>(null);
 
   const filteredRecords = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -88,12 +89,14 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
   }, [records, filter, query]);
 
   async function copyRecordId(id: string) {
+    setCopyErrorId(null);
     try {
       await navigator.clipboard.writeText(id);
       setCopiedId(id);
       window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
       setCopiedId(null);
+      setCopyErrorId(id);
     }
   }
 
@@ -114,7 +117,7 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
             <h3 className="font-medium">
               收到的回報
               {records.length > 0 && (
-                <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
+                <span role="status" aria-atomic="true" className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">
                   {filteredRecords.length === records.length
                     ? `${records.length} 筆`
                     : `${filteredRecords.length} / ${records.length} 筆`}
@@ -152,7 +155,7 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
                     className={cn(
                       "min-h-11 md:min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       filter === value
-                        ? "bg-tonal-primary text-white dark:text-[#421700]"
+                        ? "bg-tonal-primary text-tonal-on-primary"
                         : "bg-surface-container-high text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -175,12 +178,12 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
           )}
           {filteredRecords.map(record => (
             <details key={record.id} className="rounded-xl border border-border px-3.5 py-3">
-              <summary className="cursor-pointer list-none text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <summary className="flex min-h-11 cursor-pointer list-none flex-col justify-center rounded-lg py-1 text-sm font-medium transition-opacity duration-150 active:opacity-80 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary [&::-webkit-details-marker]:hidden">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span>
                     {record.category ? feedbackCategoryLabels[record.category] : feedbackKindLabels[record.kind]}
                   </span>
-                  <span className="text-xs font-normal text-muted-foreground">
+                  <span className="text-xs font-normal tabular-nums text-muted-foreground">
                     {new Date(record.receivedAt).toLocaleString("zh-TW", { hour12: false })} · {feedbackLabels[record.context.page]}
                   </span>
                 </div>
@@ -208,14 +211,22 @@ export function FeedbackSettings({ isAdmin }: { isAdmin: boolean }) {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 px-2 text-xs"
+                        className="h-11 px-2.5 text-xs md:h-8"
                         onClick={() => void copyRecordId(record.id)}
                       >
                         {copiedId === record.id ? <><Check aria-hidden size={13} /> 已複製</> : <><Copy aria-hidden size={13} /> 複製編號</>}
                       </Button>
+                      {copyErrorId === record.id && (
+                        <span role="alert" className="text-xs text-tonal-alert">
+                          無法複製，請手動選取回報編號。
+                        </span>
+                      )}
+                      <span role="status" className="sr-only">
+                        {copiedId === record.id ? "已複製回報編號" : ""}
+                      </span>
                     </dd>
                   </div>
-                  <div><dt className="text-muted-foreground">{record.kind === "home-reload" ? "最後操作時間" : "回報端時間"}</dt><dd>{new Date(record.at).toLocaleString("zh-TW", { hour12: false })}</dd></div>
+                  <div><dt className="text-muted-foreground">{record.kind === "home-reload" ? "最後操作時間" : "回報端時間"}</dt><dd className="tabular-nums">{new Date(record.at).toLocaleString("zh-TW", { hour12: false })}</dd></div>
                   {record.code && <div><dt className="text-muted-foreground">錯誤代碼</dt><dd className="break-all font-mono">{record.code}</dd></div>}
                 </dl>
                 {record.frames && (

@@ -121,14 +121,14 @@ export default function HistoryOverview() {
               <div
                 className="inline-flex items-center gap-0.5 rounded-full bg-surface-container p-1"
                 role="group"
-                aria-label="檢視版型"
+                aria-label={isEn ? "View layout" : "檢視版型"}
               >
                 <button
                   type="button"
                   onClick={() => setViewType("list")}
                   aria-pressed={viewType === "list"}
-                  aria-label="清單視圖"
-                  title="清單視圖"
+                  aria-label={isEn ? "List view" : "清單視圖"}
+                  title={isEn ? "List view" : "清單視圖"}
                   className={cn(
                     "relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8",
                     viewType === "list"
@@ -154,8 +154,8 @@ export default function HistoryOverview() {
                   type="button"
                   onClick={() => setViewType("grid")}
                   aria-pressed={viewType === "grid"}
-                  aria-label="網格視圖"
-                  title="網格視圖"
+                  aria-label={isEn ? "Grid view" : "網格視圖"}
+                  title={isEn ? "Grid view" : "網格視圖"}
                   className={cn(
                     "relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-8",
                     viewType === "grid"
@@ -205,14 +205,14 @@ export default function HistoryOverview() {
                     setSearchQuery("");
                     searchInputRef.current?.focus({ preventScroll: true });
                   }}
-                  aria-label="清除搜尋"
-                  className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-9 md:w-9"
+                  aria-label={isEn ? "Clear search" : "清除搜尋"}
+                  className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-opacity duration-150 hover:text-foreground active:opacity-70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-9 md:w-9"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
             </div>
-            <p className="text-xs tabular-nums text-muted-foreground">
+            <p role="status" aria-atomic="true" className="text-xs tabular-nums text-muted-foreground">
               {searchQuery.trim()
                 ? (isEn ? `${filteredPlans.length} / ${recentPlans.length} matched` : `符合 ${filteredPlans.length} / ${recentPlans.length} 筆`)
                 : (isEn ? `${recentPlans.length} updates` : `共 ${recentPlans.length} 筆異動`)}
@@ -243,7 +243,10 @@ export default function HistoryOverview() {
               variant="tonal"
               size="sm"
               className="min-h-11 px-4 md:min-h-9"
-              onClick={() => setSearchQuery("")}
+              onClick={() => {
+                setSearchQuery("");
+                searchInputRef.current?.focus({ preventScroll: true });
+              }}
             >
               {isEn ? "Clear search" : "清除搜尋"}
             </TonalPillButton>

@@ -462,7 +462,11 @@ export function EmberCompanionLayer() {
     if (typingHiddenRef.current) return;
     setShowActions(true);
     if (hideActionsTimerRef.current) clearTimeout(hideActionsTimerRef.current);
-    hideActionsTimerRef.current = setTimeout(() => setShowActions(false), 3800);
+    hideActionsTimerRef.current = setTimeout(() => {
+      const root = rootRef.current;
+      if (root?.contains(document.activeElement)) return;
+      setShowActions(false);
+    }, 3800);
   }, []);
 
   useEffect(() => {
@@ -1782,6 +1786,19 @@ export function EmberCompanionLayer() {
       data-testid="ember-companion"
       data-mascot={selectedMascotId}
       data-typing-hidden={isTypingHidden ? "true" : undefined}
+      inert={!isLoaded || isTypingHidden}
+      aria-hidden={!isLoaded || isTypingHidden ? true : undefined}
+      onFocusCapture={() => {
+        if (hideActionsTimerRef.current) {
+          clearTimeout(hideActionsTimerRef.current);
+          hideActionsTimerRef.current = null;
+        }
+      }}
+      onBlurCapture={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        setShowActions(false);
+      }}
       className={cn(
         "no-print pointer-events-none fixed left-0 top-0 z-[51] select-none transition-opacity duration-200 motion-reduce:transition-none",
         isLoaded && !isTypingHidden ? "opacity-100" : "opacity-0",
@@ -1814,8 +1831,82 @@ export function EmberCompanionLayer() {
         {speech?.text ?? ""}
       </div>
 
+      <canvas ref={canvasRef} aria-hidden="true" className="block" />
+
+      {/* Tight interactive hitbox centered on Ember so surrounding page clicks pass through */}
+      <div
+        data-ember-hitbox
+        role="button"
+        tabIndex={isLoaded && !isTypingHidden ? 0 : -1}
+        aria-controls="ember-companion-actions"
+        aria-expanded={showActions && !isTypingHidden}
+        aria-label={
+          isOtter
+            ? "海獺夥伴：輕點互動、拖曳提起，或按 Enter 打開抱籤筒抽籤"
+            : isShima
+              ? "小雪球夥伴：輕點互動、拖曳飛起來，或按 Enter 打開風鈴籤牌抽籤"
+              : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
+        }
+        onMouseEnter={revealActionsTemporarily}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) {
+            revealActionsTemporarily();
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setShowActions(true);
+            requestAnimationFrame(() => {
+              rootRef.current
+                ?.querySelector<HTMLButtonElement>("#ember-companion-actions button")
+                ?.focus();
+            });
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setShowActions(false);
+            return;
+          }
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            const rect = rootRef.current?.getBoundingClientRect();
+            const origin = rect
+              ? { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.55 }
+              : null;
+            openDraw("all", origin);
+          }
+        }}
+        className={cn(
+          "absolute bottom-[8%] left-[16%] h-[68%] w-[68%] cursor-grab touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing",
+          isTypingHidden ? "pointer-events-none" : "pointer-events-auto",
+        )}
+      />
+
       {/* Floating fortune-stick cylinder (籤筒) & hide icons shown on tap / hover */}
       <div
+        id="ember-companion-actions"
+        role="group"
+        aria-label="營隊夥伴操作"
+        inert={!showActions || isTypingHidden || !isLoaded}
+        aria-hidden={!showActions || isTypingHidden || !isLoaded}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Escape" ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          rootRef.current
+            ?.querySelector<HTMLElement>("[data-ember-hitbox]")
+            ?.focus({ preventScroll: true });
+          setShowActions(false);
+        }}
         className={cn(
           "pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
           nearTop ? "-bottom-12" : "-top-12",
@@ -1854,37 +1945,6 @@ export function EmberCompanionLayer() {
           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
-
-      <canvas ref={canvasRef} aria-hidden="true" className="block" />
-
-      {/* Tight interactive hitbox centered on Ember so surrounding page clicks pass through */}
-      <div
-        data-ember-hitbox
-        role="button"
-        tabIndex={0}
-        aria-label={
-          isOtter
-            ? "海獺夥伴：輕點互動、拖曳提起，或按 Enter 打開抱籤筒抽籤"
-            : isShima
-              ? "小雪球夥伴：輕點互動、拖曳飛起來，或按 Enter 打開風鈴籤牌抽籤"
-              : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
-        }
-        onMouseEnter={revealActionsTemporarily}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            const rect = rootRef.current?.getBoundingClientRect();
-            const origin = rect
-              ? { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.55 }
-              : null;
-            openDraw("all", origin);
-          }
-        }}
-        className={cn(
-          "absolute bottom-[8%] left-[16%] h-[68%] w-[68%] cursor-grab touch-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary active:cursor-grabbing",
-          isTypingHidden ? "pointer-events-none" : "pointer-events-auto",
-        )}
-      />
     </div>
   );
 }

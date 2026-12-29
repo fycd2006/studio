@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { MotionProvider } from "@/components/MotionProvider";
 import { ArrowLeft, Check, Copy, MessageSquareWarning } from "lucide-react";
 import { M3_SPRING_FAST_SPATIAL } from "@/lib/m3-motion";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,14 @@ import { feedbackContext, hasPreviousFeedbackTrace, newFeedbackId, sendFeedback 
 type Category = (typeof feedbackCategories)[number];
 
 export default function FeedbackPage() {
+  return (
+    <MotionProvider>
+      <FeedbackPageContent />
+    </MotionProvider>
+  );
+}
+
+function FeedbackPageContent() {
   const prefersReducedMotion = useReducedMotion();
   const [language, setLanguage] = useState<"zh" | "en">("zh");
   useEffect(() => {
@@ -45,17 +54,34 @@ export default function FeedbackPage() {
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
   const [copiedReceipt, setCopiedReceipt] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const previousReceiptRef = useRef("");
   const attempt = useRef<FeedbackReport>(null);
   const sending = useRef(false);
 
+  useEffect(() => {
+    const previous = previousReceiptRef.current;
+    previousReceiptRef.current = receipt;
+
+    if (receipt) {
+      receiptRef.current?.focus();
+    } else if (previous) {
+      descriptionRef.current?.focus();
+    }
+  }, [receipt]);
+
   async function copyReceipt() {
     if (!receipt) return;
+    setCopyFailed(false);
     try {
       await navigator.clipboard.writeText(receipt);
       setCopiedReceipt(true);
       window.setTimeout(() => setCopiedReceipt(false), 2000);
     } catch {
       setCopiedReceipt(false);
+      setCopyFailed(true);
     }
   }
 
@@ -74,6 +100,7 @@ export default function FeedbackPage() {
     const details = description.trim();
     if (!details) {
       setError(isEn ? "Please briefly describe what happened" : "請簡單描述發生的狀況");
+      descriptionRef.current?.focus();
       return;
     }
     sending.current = true;
@@ -95,7 +122,7 @@ export default function FeedbackPage() {
   }
 
   return (
-    <main className="min-h-[100svh] bg-background px-4 py-10 text-foreground sm:py-16">
+    <main className="min-h-[100svh] bg-background px-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(2.5rem+env(safe-area-inset-top))] text-foreground sm:py-16">
       <div className="mx-auto max-w-lg">
         {/* 用 <a> 而非 <Link>，保留整頁重新載入，讓網站狀態異常的使用者回到乾淨的首頁 */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -109,15 +136,18 @@ export default function FeedbackPage() {
           </div>
           {receipt ? (
             <m.div
+              ref={receiptRef}
+              tabIndex={-1}
               role="status"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+              aria-atomic="true"
+              initial={prefersReducedMotion ? false : { opacity: 1, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
                   : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
               }
-              className="mt-5 space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4"
+              className="mt-5 space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <p className="flex items-center gap-2 font-medium">
                 <svg
@@ -189,6 +219,13 @@ export default function FeedbackPage() {
                   {copiedReceipt ? (isEn ? "Copied" : "已複製") : (isEn ? "Copy ID" : "複製編號")}
                 </Button>
               </div>
+              {copyFailed && (
+                <p role="alert" className="text-sm text-tonal-alert">
+                  {isEn
+                    ? "Copy failed. Please select the receipt ID manually."
+                    : "無法複製，請手動選取回報編號。"}
+                </p>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -199,6 +236,7 @@ export default function FeedbackPage() {
                   setDescription("");
                   setReceipt("");
                   setCopiedReceipt(false);
+                  setCopyFailed(false);
                   setError("");
                 }}
               >
@@ -227,7 +265,7 @@ export default function FeedbackPage() {
                     </SelectTrigger>
                     <SelectContent className="rounded-xl border border-foreground/10 shadow-xl">
                       {feedbackCategories.map(value => (
-                        <SelectItem key={value} value={value} className="min-h-10 cursor-pointer rounded-lg text-sm">
+                        <SelectItem key={value} value={value} className="min-h-11 cursor-pointer rounded-lg text-sm md:min-h-10">
                           {isEn ? categoryLabelsEn[value] : feedbackCategoryLabels[value]}
                         </SelectItem>
                       ))}
@@ -236,12 +274,17 @@ export default function FeedbackPage() {
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="feedback-description" className="text-sm font-medium">{isEn ? "What happened?" : "發生了什麼事？"}</label>
-                  <textarea id="feedback-description" value={description} onChange={event => {
+                  <textarea ref={descriptionRef} id="feedback-description" value={description} onChange={event => {
                     attempt.current = null;
                     setDescription(event.target.value);
                   }} required maxLength={FEEDBACK_DESCRIPTION_LIMIT} rows={5}
                     placeholder={isEn ? "e.g. Switching between Home and Plans showed an error message" : "例如：在 LINE 切換首頁和教案時\n畫面顯示「重複發生問題」"}
-                    aria-describedby="feedback-help"
+                    aria-invalid={Boolean(error) && !description.trim()}
+                    aria-describedby={
+                      error && !description.trim()
+                        ? "feedback-help feedback-error"
+                        : "feedback-help"
+                    }
                     className="w-full rounded-xl border border-input bg-background/70 p-3.5 text-base text-foreground placeholder:text-muted-foreground/80 hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high/70 md:text-sm" />
                   <p id="feedback-help" className="text-xs text-muted-foreground">
                     {isEn ? "Describe the app, steps, and error message. Do not include passwords or passcodes." : "請描述開啟網站的 App、操作順序和錯誤文字。如果知道裝置與 iOS 版本，也可以一起填寫。請勿填入密碼或營隊通行碼。"}
@@ -257,7 +300,7 @@ export default function FeedbackPage() {
                   </label>
                   {includeTrace && trace && (
                     <details className="text-sm">
-                      <summary className="min-h-11 cursor-pointer py-2.5 leading-6 text-muted-foreground sm:min-h-9 sm:py-1.5">{isEn ? "Inspect attached log" : "查看附上的操作"}</summary>
+                      <summary className="min-h-11 cursor-pointer rounded-lg py-2.5 leading-6 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9 md:py-1.5">{isEn ? "Inspect attached log" : "查看附上的操作"}</summary>
                       {hasPrior && <div role="group" aria-label={isEn ? "Log source" : "操作紀錄來源"} className="my-1 flex flex-wrap gap-2">
                         <Button type="button" size="sm" variant={preferPrior === true ? "secondary" : "outline"} onClick={() => {
                           attempt.current = null;
@@ -276,7 +319,7 @@ export default function FeedbackPage() {
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {isEn ? "Admins receive your description, app version, and browser info. Logs contain only route types and UI actions." : "管理員會收到問題描述、網站版本和可辨識的瀏覽環境。操作紀錄只包含頁面類型和點擊、滑動等動作。"}
               </p>
-              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              {error && <p id="feedback-error" role="alert" className="text-sm text-destructive">{error}</p>}
               <TonalPillButton type="submit" variant="primary" size="lg" disabled={busy} className="h-11 w-full px-6 sm:w-auto">
                 {busy ? (isEn ? "Sending…" : "等待伺服器確認…") : (isEn ? "Submit Report" : "送出回報")}
               </TonalPillButton>

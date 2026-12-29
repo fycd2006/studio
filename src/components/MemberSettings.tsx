@@ -323,10 +323,14 @@ export function MemberSettings() {
               <button
                 type="button"
                 onClick={() => {
-                  realNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  realNameInputRef.current?.focus();
+                  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                  realNameInputRef.current?.scrollIntoView({
+                    behavior: reduced ? "instant" : "smooth",
+                    block: "center",
+                  });
+                  realNameInputRef.current?.focus({ preventScroll: true });
                 }}
-                className="rounded-full bg-tonal-primary-soft px-3 py-1 text-xs font-medium text-tonal-on-primary-soft transition-opacity hover:opacity-90 cursor-pointer"
+                className="min-h-11 cursor-pointer rounded-full bg-tonal-primary-soft px-3 py-1 text-xs font-medium text-tonal-on-primary-soft transition-opacity duration-150 hover:opacity-90 active:opacity-80 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9"
               >
                 補填本名以啟用關主智慧搜尋 →
               </button>
@@ -365,10 +369,11 @@ export function MemberSettings() {
                 id="camp-real-name"
                 required
                 maxLength={40}
+                aria-invalid={profileDirty && !realName.trim()}
                 placeholder="請輸入真實姓名"
                 value={realName}
                 onChange={(e) => setRealName(e.target.value)}
-                className="border-transparent bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
+                className="border-input bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
               />
               <p className="text-xs font-normal text-muted-foreground">
                 僅供關主搜尋配對與管理員識別，不會顯示於教案或匯出檔
@@ -380,9 +385,10 @@ export function MemberSettings() {
                 id="camp-nickname"
                 required
                 maxLength={40}
+                aria-invalid={profileDirty && !nickname.trim()}
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                className="border-transparent bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
+                className="border-input bg-surface-container/70 shadow-[inset_0_1px_2px_rgba(37,30,25,0.05)] focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-background/60 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
               />
               <p className="text-xs font-normal text-muted-foreground">
                 顯示於教案、闖關表與協作紀錄，修改後會自動同步
@@ -394,7 +400,7 @@ export function MemberSettings() {
               type="submit"
               variant={profileDirty && profileValid ? "default" : "ghost"}
               className={cn(
-                "h-10 gap-1.5 rounded-full",
+                "h-11 gap-1.5 rounded-full md:h-10",
                 profileDirty && profileValid
                   ? "bg-tonal-primary text-tonal-on-primary hover:bg-tonal-primary/90"
                   : "bg-tonal-ok-soft text-tonal-on-ok-soft disabled:opacity-100",
@@ -419,7 +425,7 @@ export function MemberSettings() {
               <Button
                 type="button"
                 variant="ghost"
-                className="h-10 text-muted-foreground"
+                className="h-11 text-muted-foreground md:h-10"
                 onClick={() => {
                   setRealName(member?.realName || "");
                   setNickname(member?.nickname || "");
@@ -457,18 +463,20 @@ export function MemberSettings() {
                 <Users className="size-4 text-orange-500" aria-hidden="true" />
                 <h3 className="text-sm font-semibold text-foreground">本營期組別</h3>
               </div>
-              {groupsStatus.state === "saving" && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 className="size-3.5 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                  自動儲存中…
-                </span>
-              )}
-              {groupsStatus.state === "saved" && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  <Check className="size-3.5" aria-hidden="true" />
-                  已自動儲存
-                </span>
-              )}
+              <div role="status" aria-live="polite" aria-atomic="true">
+                {groupsStatus.state === "saving" && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 motion-safe:animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    自動儲存中…
+                  </span>
+                )}
+                {groupsStatus.state === "saved" && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    <Check className="size-3.5" aria-hidden="true" />
+                    已自動儲存
+                  </span>
+                )}
+              </div>
             </div>
             <p className="text-xs text-muted-foreground">
               {camp.name} · 點選即自動儲存，用於教案總覽的智慧排序
@@ -486,7 +494,7 @@ export function MemberSettings() {
                   type="button"
                   size="sm"
                   onClick={applyInferredGroups}
-                  className="h-8 bg-orange-500 text-white hover:bg-orange-600"
+                  className="h-11 bg-tonal-primary text-tonal-on-primary hover:bg-tonal-primary/90 md:h-9"
                 >
                   一鍵套用
                 </Button>
@@ -501,7 +509,7 @@ export function MemberSettings() {
                   <label
                     key={group.id}
                     className={cn(
-                      "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-colors",
+                      "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-within:ring-2 focus-within:ring-tonal-primary focus-within:ring-offset-2 focus-within:ring-offset-background md:min-h-10",
                       checked
                         ? "border-orange-500/50 bg-orange-500/10 font-medium text-foreground"
                         : "border-stone-200/80 dark:border-white/10 bg-background/70 hover:border-orange-500/40",
@@ -554,11 +562,13 @@ export function MemberSettings() {
             輸入幹部通行碼後，帳號將即時升級為管理員權限。請向總召或行政幹部取得幹部通行碼。
           </p>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="block min-w-0 flex-1 space-y-1.5 text-sm font-medium sm:max-w-sm">
-              <span>幹部通行碼</span>
+            <div className="block min-w-0 flex-1 space-y-1.5 text-sm font-medium sm:max-w-sm">
+              <label htmlFor="member-upgrade-code">幹部通行碼</label>
               <div className="relative">
                 <Input
+                  id="member-upgrade-code"
                   type={showUpgradeCode ? "text" : "password"}
+                  aria-describedby={upgradeFeedback?.error ? "upgrade-feedback" : undefined}
                   className="pr-11"
                   required
                   value={code}
@@ -574,7 +584,7 @@ export function MemberSettings() {
                   {showUpgradeCode ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                 </button>
               </div>
-            </label>
+            </div>
             <Button
               type="submit"
               variant="outline"
@@ -588,6 +598,7 @@ export function MemberSettings() {
           </div>
           {upgradeFeedback && (
             <p
+              id="upgrade-feedback"
               role={upgradeFeedback.error ? "alert" : "status"}
               className={
                 upgradeFeedback.error
@@ -624,7 +635,8 @@ export function MemberSettings() {
                   value={memberSearch}
                   onChange={(e) => setMemberSearch(e.target.value)}
                   placeholder="搜尋綽號、本名或信箱…"
-                  className="h-9 pl-8 text-xs"
+                  aria-label="搜尋綽號、本名或信箱"
+                  className="h-11 pl-8 text-base md:h-10 md:text-sm"
                 />
               </div>
             )}
@@ -651,7 +663,7 @@ export function MemberSettings() {
                       aria-pressed={active}
                       onClick={() => setMemberFilter(pill.id)}
                       className={cn(
-                        "min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                        "min-h-11 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-8",
                         active
                           ? "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300"
                           : "border-stone-200/80 dark:border-white/10 bg-background/60 text-muted-foreground hover:text-foreground",
@@ -717,7 +729,7 @@ export function MemberSettings() {
                     </div>
                   </div>
                   <div
-                    className="flex items-center gap-2"
+                    className="flex min-w-0 flex-wrap items-center gap-2"
                     title={isSelf ? "不可降級當前登入的管理員帳號" : undefined}
                   >
                     {isRowBusy && <Loader2 className="size-4 motion-safe:animate-spin motion-reduce:animate-none text-muted-foreground" aria-hidden="true" />}

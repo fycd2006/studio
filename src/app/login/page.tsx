@@ -138,7 +138,7 @@ export default function LoginPage() {
  });
  }}
  className="group relative h-full w-full overflow-hidden bg-[#87CEEB]"
- aria-label="change background image"
+ aria-label={`更換第 ${index + 1} 張背景照片`}
  >
  <AnimatePresence mode="sync" initial={false}>
  <m.div
@@ -170,7 +170,7 @@ export default function LoginPage() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: prefersReducedMotion ? 0 : 0.26, ease: [0.22, 1, 0.36, 1] }}
         data-testid="login-card"
-        className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-5"
+        className="relative z-10 mx-auto flex min-h-[100svh] w-full max-w-md flex-col items-center justify-center px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))]"
       >
         <div className="mb-4 flex flex-col items-center">
           <div data-splash-target className="mb-2 h-14 w-14">

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { animate, m, useMotionValue, useReducedMotion } from "framer-motion";
 import { AlertCircle, Eye, EyeOff, LoaderCircle, ArrowRight, CircleCheck } from "lucide-react";
 import { triggerHaptic } from "@/lib/m3-motion";
@@ -167,6 +167,14 @@ export function AccountLogin() {
   }
   const login = mode === "login" && !joining;
   const viewKey = joining ? "joining" : mode;
+  const previousViewRef = useRef(viewKey);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (previousViewRef.current === viewKey) return;
+    previousViewRef.current = viewKey;
+    titleRef.current?.focus();
+  }, [viewKey]);
 
   useEffect(() => {
     if (!message || sent) return;
@@ -176,7 +184,10 @@ export function AccountLogin() {
       duration: 0.26,
       ease: "easeInOut",
     });
-    return () => controls.stop();
+    return () => {
+      controls.stop();
+      shakeX.set(0);
+    };
   }, [message, sent, prefersReducedMotion, shakeX]);
 
   const link = "inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-orange-800 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 dark:text-orange-300";
@@ -186,11 +197,20 @@ export function AccountLogin() {
     <m.form
       onSubmit={submit}
       aria-labelledby="account-title"
+      aria-busy={busy}
+      aria-describedby={message || notice ? "account-feedback" : undefined}
       style={{ x: shakeX }}
       className="space-y-3"
     >
       <div className="border-b border-border/80 pb-3">
-        <h2 id="account-title" className="text-2xl font-medium leading-tight tracking-tight">{title}</h2>
+        <h2
+          ref={titleRef}
+          id="account-title"
+          tabIndex={-1}
+          className="rounded-md text-2xl font-medium leading-tight tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+        >
+          {title}
+        </h2>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{subtitle}</p>
       </div>
       <InAppBrowserBanner variant="login" />
@@ -258,19 +278,20 @@ export function AccountLogin() {
               <Input required maxLength={40} autoComplete="name" placeholder="請輸入真實姓名" value={realName} onChange={(e) => setRealName(e.target.value)} /></label>
             <label className="block space-y-1.5 text-sm font-medium"><span>營隊綽號</span>
               <Input required maxLength={40} autoComplete="nickname" placeholder="教案與闖關表將顯示此綽號" value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>
-            <label className="block space-y-1.5 text-sm font-medium"><span>營隊通行碼</span>
+            <div className="block space-y-1.5 text-sm font-medium">
+              <label htmlFor="account-code">營隊通行碼</label>
               <div className="relative">
-                <Input required autoComplete="one-time-code" className="pr-12" type={showCode ? "text" : "password"} value={code} onChange={(e) => setCode(e.target.value)} />
+                <Input id="account-code" required autoComplete="one-time-code" className="pr-12" type={showCode ? "text" : "password"} value={code} onChange={(e) => setCode(e.target.value)} />
                 <button type="button" aria-label="顯示通行碼" aria-pressed={showCode}
                   className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   onClick={() => setShowCode(!showCode)}>
                   {showCode ? <EyeOff aria-hidden size={18} /> : <Eye aria-hidden size={18} />}
                 </button>
               </div>
-            </label>
+            </div>
           </>}
       </div>
-      {(message || notice) && <div role={sent ? "status" : "alert"} data-testid="login-error"
+      {(message || notice) && <div id="account-feedback" role={sent ? "status" : "alert"} data-testid="login-error"
         className={sent
           ? "flex items-start gap-2 rounded-lg border border-emerald-500/25 bg-emerald-50/90 p-3 text-sm text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100"
           : "flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-50/90 p-3 text-sm text-rose-900 dark:bg-rose-950/60 dark:text-rose-100"}>
