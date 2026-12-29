@@ -303,7 +303,7 @@ export function MobileFormatSheet({
                   aria-pressed={active}
                   onClick={onClick}
                   className={cn(
-                    "inline-flex h-11 items-center justify-center rounded-xl transition-colors active:scale-95 disabled:opacity-35",
+                    "inline-flex h-11 items-center justify-center rounded-xl transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-95 motion-reduce:transition-none disabled:opacity-40 dark:disabled:opacity-60",
                     active
                       ? activePillFill
                       : "text-foreground hover:bg-stone-200/70 dark:hover:bg-white/10",
@@ -367,7 +367,7 @@ export function MobileFormatSheet({
                     aria-pressed={active}
                     onClick={() => runCmd(() => editor?.commands.setTextAlign(align))}
                     className={cn(
-                      "inline-flex h-11 items-center justify-center rounded-xl transition-colors active:scale-95 disabled:opacity-35",
+                      "inline-flex h-11 items-center justify-center rounded-xl transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-95 motion-reduce:transition-none disabled:opacity-40 dark:disabled:opacity-60",
                       active
                         ? activePillFill
                         : "text-foreground hover:bg-stone-200/70 dark:hover:bg-white/10",
@@ -427,7 +427,7 @@ export function MobileFormatSheet({
                   aria-pressed={active}
                   onClick={onClick}
                   className={cn(
-                    "inline-flex h-11 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-colors active:scale-95 disabled:opacity-35",
+                    "inline-flex h-11 items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-95 motion-reduce:transition-none disabled:opacity-40 dark:disabled:opacity-60",
                     active
                       ? "border-transparent " + activePillFill
                       : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
@@ -446,7 +446,7 @@ export function MobileFormatSheet({
                 aria-pressed={!disabled && editor.isActive("callout")}
                 onClick={() => runCmd(() => editor?.commands.toggleCallout({ tone: "tip" }))}
                 className={cn(
-                  "inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-medium transition-colors active:scale-95 disabled:opacity-35",
+                  "inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-medium transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-95 motion-reduce:transition-none disabled:opacity-40 dark:disabled:opacity-60",
                   !disabled && editor.isActive("callout")
                     ? "border-transparent " + activePillFill
                     : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
@@ -461,7 +461,7 @@ export function MobileFormatSheet({
                 aria-pressed={!disabled && editor.isActive("blockquote")}
                 onClick={() => runCmd(() => editor?.commands.toggleBlockquote())}
                 className={cn(
-                  "inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-medium transition-colors active:scale-95 disabled:opacity-35",
+                  "inline-flex h-11 items-center justify-center gap-2 rounded-full border text-xs font-medium transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-95 motion-reduce:transition-none disabled:opacity-40 dark:disabled:opacity-60",
                   !disabled && editor.isActive("blockquote")
                     ? "border-transparent " + activePillFill
                     : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
@@ -491,7 +491,7 @@ export function MobileFormatSheet({
                     setView("main");
                   }}
                   className={cn(
-                    "flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition-colors active:scale-[0.99]",
+                    "flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.99] motion-reduce:transition-none",
                     active
                       ? "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-300"
                       : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",
@@ -542,7 +542,7 @@ export function MobileFormatSheet({
                     setView("main");
                   }}
                   className={cn(
-                    "flex h-12 w-full items-center justify-between rounded-2xl border px-4 text-sm transition-colors active:scale-[0.99]",
+                    "flex h-12 w-full items-center justify-between rounded-2xl border px-4 text-sm transition-[transform,opacity] duration-150 ease-camp-enter motion-safe:active:scale-[0.99] motion-reduce:transition-none",
                     active
                       ? "border-orange-500/40 bg-orange-500/10 font-semibold text-orange-700 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-300"
                       : "border-stone-200/80 bg-card text-foreground dark:border-white/10 dark:bg-background",

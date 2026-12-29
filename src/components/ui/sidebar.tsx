@@ -89,7 +89,7 @@ export const Sidebar = React.forwardRef<
  if (isMobile) {
  return (
  <Sheet open={openMobile} onOpenChange={setOpenMobile}>
- <SheetContent side="left" className="w-[--sidebar-width] bg-white/85 dark:bg-[#0B1012]/85 backdrop-blur-2xl p-0 text-sidebar-foreground dark:flex flex-col h-full overflow-hidden shadow-2xl transition-colors border-r border-stone-200/80 dark:border-white/10">
+ <SheetContent side="left" className="w-[--sidebar-width] bg-white/85 dark:bg-[#0B1012]/85 backdrop-blur-2xl p-0 text-sidebar-foreground dark:flex flex-col h-full overflow-hidden shadow-2xl border-r border-stone-200/80 dark:border-white/10">
  <SheetTitle className="sr-only">側邊欄選單</SheetTitle>
  <div className="flex-1 w-full overflow-y-auto overflow-x-hidden scrollbar-hide">
  {children}
@@ -108,21 +108,21 @@ export const Sidebar = React.forwardRef<
  data-pinned={isPinned.toString()}
  >
  <div className={cn(
- "duration-300 relative h-svh bg-transparent transition-[width] ease-in-out",
+ "relative h-svh bg-transparent",
  state === "expanded" && isPinned ? "w-[--sidebar-width]" : "w-0"
  )} />
  
  {/* Desktop click-outside overlay that appears when unpinned and expanded */}
  <div 
  className={cn(
- "duration-300 fixed inset-0 z-50 hidden md:block transition-[transform,opacity]",
+ "fixed inset-0 z-50 hidden md:block transition-opacity duration-150 ease-camp-enter motion-reduce:transition-none",
  state === "expanded" && !isPinned ? "pointer-events-auto bg-transparent" : "opacity-0 pointer-events-none bg-transparent"
  )}
  onClick={() => setOpen(false)}
  />
 
  <div className={cn(
- "duration-300 fixed inset-y-0 z-50 hidden h-svh transition-[left,right,width,background-color] ease-in-out md:flex flex-col left-0",
+ "fixed inset-y-0 z-50 hidden h-svh md:flex flex-col left-0",
  state === "expanded" ? "w-[--sidebar-width]" : "w-[--sidebar-width-icon]",
  state === "expanded" && !isPinned ? "bg-white/70 dark:bg-[#0B1012]/70 backdrop-blur-xl shadow-2xl border-r border-stone-200/80 dark:border-white/10" : "",
  state === "expanded" && isPinned ? "bg-white/80 dark:bg-[#0B1012]/80 backdrop-blur-md border-r border-stone-200/80 dark:border-white/10" : "",
@@ -168,7 +168,7 @@ export const SidebarGroup = React.forwardRef<HTMLDivElement, React.ComponentProp
 SidebarGroup.displayName = "SidebarGroup"
 
 export const SidebarGroupLabel = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(({ className, ...props }, ref) => (
- <div ref={ref} data-sidebar="group-label" className={cn("duration-200 flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium text-fg-muted outline-none transition-[margin,opacity] ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0", className)} {...props} />
+ <div ref={ref} data-sidebar="group-label" className={cn("flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium text-fg-muted transition-opacity duration-150 ease-camp-enter motion-reduce:transition-none group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0", className)} {...props} />
 ))
 SidebarGroupLabel.displayName = "SidebarGroupLabel"
 
@@ -196,6 +196,6 @@ export const SidebarMenuItem = React.forwardRef<
 SidebarMenuItem.displayName = "SidebarMenuItem"
 
 export const SidebarMenuButton = React.forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { isActive?: boolean }>(({ isActive, className, ...props }, ref) => (
- <button ref={ref} data-sidebar="menu-button" data-active={isActive} className={cn("peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-8 [&>svg]:size-4 [&>svg]:shrink-0", className)} {...props} />
+ <button ref={ref} data-sidebar="menu-button" data-active={isActive} className={cn("peer/menu-button flex min-h-11 w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm md:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground group-data-[collapsible=icon]:!size-8 [&>svg]:size-4 [&>svg]:shrink-0", className)} {...props} />
 ))
 SidebarMenuButton.displayName = "SidebarMenuButton"

@@ -67,7 +67,6 @@ import { hasFailedWrite, settleSent, trackSent, type SentUpdates } from "@/lib/p
 import { mergePlanUpdate, readPlanPersonnel, withPersonnelNames, type PersonnelRole } from "@/lib/plan-personnel";
 import type { PlanAssignee } from "@/types/plan";
 import { useRouter } from "next/navigation";
-import { actionBarTheme } from "@/lib/actionbar-theme";
 import { useTranslation } from "@/lib/i18n-context";
 import { useMascotStore } from "@/store/mascot-store";
 import {
@@ -1527,7 +1526,7 @@ function PlanEditorInner({
                   data-testid="editor-title-input"
                   value={toInputText(currentPlan.activityName)}
                   onChange={(e) => handlePlanUpdate({ activityName: e.target.value })}
-                  className="text-sm sm:text-base font-bold font-headline tracking-tight bg-transparent hover:bg-stone-200/50 dark:hover:bg-white/5 focus:bg-white dark:focus:bg-stone-900 border border-transparent hover:border-stone-300/70 dark:hover:border-white/15 focus:border-orange-500/50 rounded-lg px-2 py-0.5 transition-colors text-foreground truncate max-w-[140px] sm:max-w-[240px] md:max-w-[380px] lg:max-w-[500px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/40"
+                  className="text-sm sm:text-base font-bold font-headline tracking-tight bg-transparent hover:bg-stone-200/50 dark:hover:bg-white/5 focus:bg-white dark:focus:bg-stone-900 border border-transparent hover:border-stone-300/70 dark:hover:border-white/15 focus:border-orange-500/50 rounded-lg px-2 py-0.5 transition-colors text-foreground truncate max-w-[140px] sm:max-w-[240px] md:max-w-[380px] lg:max-w-[500px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground"
                   placeholder={t('ENTER_TITLE')}
                   readOnly={isInteractionLocked}
                   title="教案名稱 (點擊修改)"
@@ -1885,7 +1884,7 @@ aria-label={isTopBarCollapsed ? "展開頂部列" : "收闔頂部列"}
                                       placeholder="輸入教案名稱 / Enter subject title"
                                       readOnly={isInteractionLocked}
                                       className={cn(
-                                        "w-full border-0 border-b border-transparent bg-transparent px-1 py-1 text-2xl sm:text-3xl font-bold font-headline tracking-tight text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/35",
+                                        "w-full border-0 border-b border-transparent bg-transparent px-1 py-1 text-2xl sm:text-3xl font-bold font-headline tracking-tight text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground",
                                         isInteractionLocked
                                           ? "cursor-default"
                                           : "hover:border-stone-200 focus:border-orange-500/60 dark:hover:border-white/10"
@@ -2014,7 +2013,7 @@ aria-label={isTopBarCollapsed ? "展開頂部列" : "收闔頂部列"}
                                               placeholder="20min"
                                               readOnly={isInteractionLocked}
                                               className={cn(
-                                                "h-9 w-full rounded-lg text-base sm:text-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/40",
+                                                "h-11 md:h-9 w-full rounded-lg text-base md:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-1 placeholder:text-muted-foreground",
                                                 isInteractionLocked
                                                   ? "border border-transparent bg-transparent px-1 cursor-default"
                                                   : "border border-stone-200/80 bg-white px-3 hover:border-stone-300 focus:border-orange-500/60 dark:border-white/10 dark:bg-white/5"
@@ -2046,7 +2045,7 @@ aria-label={isTopBarCollapsed ? "展開頂部列" : "收闔頂部列"}
                                               placeholder="3F Main Hall"
                                               readOnly={isInteractionLocked}
                                               className={cn(
-                                                "h-9 w-full rounded-lg text-base sm:text-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 placeholder:text-muted-foreground/40",
+                                                "h-11 md:h-9 w-full rounded-lg text-base md:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-1 placeholder:text-muted-foreground",
                                                 isInteractionLocked
                                                   ? "border border-transparent bg-transparent px-1 cursor-default"
                                                   : "border border-stone-200/80 bg-white px-3 hover:border-stone-300 focus:border-orange-500/60 dark:border-white/10 dark:bg-white/5"

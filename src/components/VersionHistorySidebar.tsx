@@ -192,7 +192,11 @@ export function VersionHistorySidebar({
       initial={prefersReducedMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-      style={keyboardOffset > 10 ? { paddingBottom: `${keyboardOffset}px` } : undefined}
+      style={{
+        paddingBottom: keyboardOffset > 10
+          ? `${keyboardOffset}px`
+          : "env(safe-area-inset-bottom, 0px)",
+      }}
       className="flex h-full min-h-0 flex-col bg-card text-card-foreground md:!pb-0">
       <div className="border-b px-4 py-3">
         <div className="flex items-center justify-between">
