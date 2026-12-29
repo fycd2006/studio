@@ -37,7 +37,7 @@ const RULES = [
   {
     name: "nonstandard-color-opacity",
     max: 0,
-    pattern: /\b(?:bg|text-(?!(?:xs|sm|base|lg|xl|[2-9]xl)\/)|border|ring|from|via|to|fill|stroke|shadow)(?:(?<=text-)|-)(?:[\w-]+|\[#[\da-fA-F]+\])\/(?!(?:100|[1-9]?[05])(?![\w.-]))\d+(?:\.\d+)?(?![\w.-])/g,
+    pattern: /(?<![\w-])(?:text-(?!(?:xs|sm|base|lg|xl|[2-9]xl)\/)|(?:bg|border|ring|from|via|to|fill|stroke|shadow)-)(?:[\w-]+|\[(?:#[\da-fA-F]+|(?:rgba?|hsla?|oklch|oklab)\([^\]]+\)|color:[^\]]+)\])\/(?!(?:100|[1-9]?[05])(?![\w.-]))\d+(?:\.\d+)?(?![\w.-])/g,
   },
   {
     name: "micro-text-sub12",

@@ -50,6 +50,8 @@ test("顏色透明度與字級行高分開判斷", () => {
     "bg-black/[0.48]",
     "bg-[#FFFEFB]/[0.96]",
     "text-sm/6",
+    "text-[14px]/6",
+    "my-bg-white/37",
     "text-white/100",
     "ring-foreground/0",
   ]) {
@@ -61,6 +63,8 @@ test("顏色透明度與字級行高分開判斷", () => {
     "border-red-500/101",
     "ring-foreground/9",
     "bg-[#123456]/37",
+    "bg-[rgb(0,0,0)]/37",
+    "bg-[color:var(--brand)]/37",
     "shadow-black/37",
     "bg-black/20.5",
   ]) {

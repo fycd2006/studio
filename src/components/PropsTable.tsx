@@ -46,6 +46,19 @@ function CellTextarea({
 
   useLayoutEffect(resize, [localValue, resize]);
 
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resize]);
+
   return (
     <textarea
       ref={ref}

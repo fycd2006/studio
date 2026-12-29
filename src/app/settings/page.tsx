@@ -121,6 +121,9 @@ export default function SettingsPage() {
   const [isDangerModalOpen, setIsDangerModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState<false | "downloading">(false);
   const [deleteInput, setDeleteInput] = useState("");
+  React.useLayoutEffect(() => {
+    setDeleteInput("");
+  }, [activeCampId]);
   const deletionBusyRef = React.useRef(false);
   const deletionNoticeRef = React.useRef(false);
   const pendingPopStateSyncRef = React.useRef(false);

@@ -130,6 +130,17 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   propScopeRef.current = propScope;
   const pendingPlanWrites = useRef(new Map<string, Promise<boolean>>());
   const itemWrites = useRef(new Map<string, Promise<void>>());
+  const activeCampPlanWrites = useRef(new Map<string, number>());
+  const trackCampWrite = useCallback(<T,>(campId: string | null | undefined, task: Promise<T>): Promise<T> => {
+    if (!campId) return task;
+    const map = activeCampPlanWrites.current;
+    map.set(campId, (map.get(campId) ?? 0) + 1);
+    return task.finally(() => {
+      const next = (map.get(campId) ?? 1) - 1;
+      if (next <= 0) map.delete(campId);
+      else map.set(campId, next);
+    });
+  }, []);
 
   const updatedById = useMemo(
     () => rawPlansData
@@ -357,13 +368,14 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         !plansQuery || !tablesQuery || !plansReady || !tablesReady) return false;
 
     const hasPendingEdits = () => {
+      if (propScopeRef.current !== propScope) return true;
       if (itemWrites.current.has(id)) return true;
+      if ((activeCampPlanWrites.current.get(id) ?? 0) > 0) return true;
       const batchesByPlan = optimisticPropBatchesRef.current;
-      const scope = propScopeRef.current;
       return (rawPlansData ?? []).some((plan) =>
         pendingPlanWrites.current.has(plan.id) ||
         batchesByPlan[plan.id]?.some((batch) =>
-          batch.scope === scope &&
+          batch.scope === propScope &&
           (batch.committedUpdatedAt === undefined ||
             (plan.updatedAt ?? 0) < batch.committedUpdatedAt)
         )
@@ -386,6 +398,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       const ref = doc(db, 'camps', id);
       return await runTransaction(db, async tx => {
         const snapshot = await tx.get(ref);
+        if (hasPendingEdits()) return false;
         if (!snapshot.exists() || !sameValue(camp, { ...snapshot.data(), id })) return false;
         tx.delete(ref);
         return true;
@@ -422,14 +435,14 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       openingClosingRemarks: '', remarks: '', googleDocUrl: '', order: 0, updatedAt: Date.now(),
     };
     try {
-      await setDoc(planRef, newPlan);
+      await trackCampWrite(activeCampId, setDoc(planRef, newPlan));
     } catch (error) {
       console.error('Create plan failed', error);
       return false;
     }
     setActivePlanId(planId);
     return true;
-  }, [db, user, activeCampId, groups]);
+  }, [db, user, activeCampId, groups, trackCampWrite]);
 
   const writePlan = useCallback((
     id: string,
@@ -561,12 +574,13 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       });
       return false;
     });
+    const tracked = trackCampWrite(propScope.campId, result);
     if (transactional || pending) {
-      writes.set(id, result);
-      void result.then(() => { if (writes.get(id) === result) writes.delete(id); });
+      writes.set(id, tracked);
+      void tracked.then(() => { if (writes.get(id) === tracked) writes.delete(id); });
     }
-    return result;
-  }, [db, plansQuery, propScope]);
+    return tracked;
+  }, [db, plansQuery, propScope, trackCampWrite]);
 
   const updatePlan = useCallback((
     id: string,
@@ -585,13 +599,13 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const deletePlan = useCallback(async (id: string): Promise<boolean> => {
     if (!db || !navigator.onLine) return false;
     try {
-      await deleteDoc(doc(db, 'lessonPlans', id));
+      await trackCampWrite(propScopeRef.current.campId, deleteDoc(doc(db, 'lessonPlans', id)));
       return true;
     } catch (error) {
       console.error('Delete plan failed', error);
       return false;
     }
-  }, [db]);
+  }, [db, trackCampWrite]);
 
   const reorderPlans = useCallback((category: PlanCategory, startIndex: number, endIndex: number) => {
     if (!db || !activeCampId) return;
