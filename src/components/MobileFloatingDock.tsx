@@ -371,7 +371,7 @@ export function MobileFloatingDock({
                         className={cn(
                           "flex h-11 items-center justify-center rounded-full text-[12.5px] font-semibold transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2",
                           isAlertTone
-                            ? "bg-tonal-alert text-white"
+                            ? "bg-tonal-alert text-white dark:text-background"
                             : "bg-tonal-primary text-tonal-on-primary"
                         )}
                       >

@@ -1138,7 +1138,7 @@ export function AdminTimer({
                 type="button"
                 aria-label="計時日期"
                 data-testid="timer-day-selector"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground hover:bg-surface-container-high transition-colors cursor-pointer tabular-nums"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground hover:bg-surface-container-high transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-2 tabular-nums"
               >
                 <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
                 <span>{selectedDay}</span>
@@ -1827,7 +1827,7 @@ export function AdminTimer({
                     setSaverTheme((prev) => (prev === "oled" ? "daylight" : "oled"))
                   }
                   className={cn(
-                    "inline-flex items-center gap-1.5 h-11 px-3.5 rounded-full text-sm font-medium transition-colors cursor-pointer",
+                    "inline-flex items-center gap-1.5 h-11 px-3.5 rounded-full text-sm font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-2",
                     saverTheme === "daylight"
                       ? "bg-slate-900 text-white hover:bg-slate-800"
                       : "bg-white/10 text-slate-100 hover:bg-white/15",
@@ -1849,7 +1849,7 @@ export function AdminTimer({
                   type="button"
                   onClick={() => toggleSaverMode(false)}
                   className={cn(
-                    "inline-flex items-center gap-2 h-11 px-4 rounded-full text-sm font-medium transition-colors cursor-pointer",
+                    "inline-flex items-center gap-2 h-11 px-4 rounded-full text-sm font-medium transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-2",
                     saverTheme === "daylight"
                       ? "bg-slate-200 text-slate-950 hover:bg-slate-300"
                       : "bg-white/10 text-slate-100 hover:bg-white/15",
