@@ -12,6 +12,17 @@ const TARGET = 1_800_000_000_000;
 const settings = (value: Partial<UserSettings>) => ({ duration: 600, ...value }) as UserSettings;
 
 describe("計時器狀態", () => {
+  it("停止或卸載設定後忽略前一輪殘留的 tick", () => {
+    const running = settings({ isRunning: true, targetEndTime: TARGET });
+    assert.equal(deriveSnapshot(running, 18).remaining, 18);
+    const paused = settings({ isRunning: false, timeLeft: 42, targetEndTime: 0 });
+    assert.equal(deriveSnapshot(paused, 18).remaining, 42);
+    assert.equal(deriveSnapshot(null, 18).phase, "loading");
+    assert.equal(deriveSnapshot(null, 18).remaining, 0);
+    const extended = settings({ isRunning: true, targetEndTime: TARGET + 30_000 });
+    assert.equal(deriveSnapshot(extended, 48).targetEndTime, TARGET + 30_000);
+  });
+
   it("設定還沒載入時是 loading，不會被當成時間到", () => {
     assert.equal(deriveSnapshot(null, 0).phase, "loading");
   });

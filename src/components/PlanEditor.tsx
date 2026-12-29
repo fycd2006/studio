@@ -11,8 +11,15 @@ import type { MobileSheetType } from "@/components/editor/mobile/MobileEditorTop
 import type { FormatSheetSubView } from "@/components/editor/mobile/MobileFormatSheet";
 import { READ_PENDING_HTML, type PendingHtml } from "@/components/editor/docs-behavior";
 import { usePlanVersions } from "@/hooks/use-plan-versions";
+import { usePlanDraftSync } from "@/hooks/use-plan-draft-sync";
 import { versionChain } from "@/lib/version-chain";
 import { PropsTable } from "@/components/PropsTable";
+import { usePlans } from "@/hooks/use-plans";
+import {
+  applyPropOps,
+  diffProps,
+  type PropPatchOp,
+} from "@/lib/plan-props";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,7 +63,7 @@ import dynamic from "next/dynamic";
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import { PlanAssigneeInput } from "@/components/PlanAssigneeInput";
-import { settleSent, trackSent, type SentUpdates } from "@/lib/plan-sync";
+import { hasFailedWrite, settleSent, trackSent, type SentUpdates } from "@/lib/plan-sync";
 import { mergePlanUpdate, readPlanPersonnel, withPersonnelNames, type PersonnelRole } from "@/lib/plan-personnel";
 import type { PlanAssignee } from "@/types/plan";
 import { useRouter } from "next/navigation";
@@ -315,16 +322,17 @@ function SaveStatus({ status }: { status: keyof typeof saveStatuses }) {
 
 export function PlanEditor(props: PlanEditorProps) {
   return (
-    <ActiveEditorProvider>
+    <ActiveEditorProvider key={props.plan.id}>
       <PlanEditorInner {...props} />
     </ActiveEditorProvider>
   );
 }
 
 function PlanEditorInner({
-  plan, groups, onUpdate, isSaving,
+  plan, groups, onUpdate: updatePlanFields, isSaving,
   activityTypes = []
 }: PlanEditorProps) {
+  const { updatePlanProps } = usePlans();
   const {
     versions, onSaveVersion, onRestoreVersion, onDeleteVersion, onAutoSave, getFullVersionState,
     isUnchangedFromLatest, onUpdateVersionName, loadMoreVersions, versionsLoading, versionsFailed,
@@ -642,62 +650,72 @@ function PlanEditorInner({
   const pendingUpdatesRef = useRef<Partial<LessonPlan>>({});
   const sentUpdatesRef = useRef<SentUpdates | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [syncStatus, setSyncStatus] = useState<"saved" | "saving" | "slow" | "error">("saved");
-  const [isOffline, setIsOffline] = useState(false);
+
+  const pendingPropOpsRef = useRef<PropPatchOp[]>([]);
+  const sentPropBatchesRef = useRef(new Set<PropPatchOp[]>());
+  const propBaseRef = useRef(plan.props ?? []);
+
+  const onUpdate = useCallback((
+    id: string,
+    updates: Partial<LessonPlan>,
+  ): Promise<boolean> => {
+    if (updates.props === undefined) {
+      return updatePlanFields(id, updates);
+    }
+
+    const otherUpdates = { ...updates };
+    delete otherUpdates.props;
+    const ops = pendingPropOpsRef.current;
+    pendingPropOpsRef.current = [];
+
+    // 道具使用操作佇列保護，避免整份舊陣列遮住其他裝置的更新。
+    if (sentUpdatesRef.current?.planId === id) {
+      delete sentUpdatesRef.current.fields.props;
+    }
+
+    if (!ops.length) {
+      return Object.keys(otherUpdates).length
+        ? updatePlanFields(id, otherUpdates)
+        : Promise.resolve(true);
+    }
+
+    const batches = sentPropBatchesRef.current;
+    batches.add(ops);
+
+    return updatePlanProps(id, ops, otherUpdates).then(
+      (ok) => {
+        batches.delete(ops);
+
+        if (!ok) {
+          let next = propBaseRef.current;
+          for (const batch of batches) {
+            next = applyPropOps(next, batch);
+          }
+          next = applyPropOps(next, pendingPropOpsRef.current);
+
+          if (pendingUpdatesRef.current.props !== undefined) {
+            pendingUpdatesRef.current.props = next;
+          }
+
+          setLocalPlan(current => ({ ...current, props: next }));
+        }
+
+        return ok;
+      },
+      (error) => {
+        batches.delete(ops);
+        throw error;
+      },
+    );
+  }, [updatePlanFields, updatePlanProps]);
+  const {
+    syncStatus, setSyncStatus, isOffline, saveSequenceRef,
+    dirtyEditorsRef, writeResultsRef, outstanding, markDirty, markFlushedSaved,
+  } = usePlanDraftSync(pendingUpdatesRef);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
-  /** 每次有新修改就加一，舊的「已寫入」回報才不會蓋掉新修改的狀態。 */
-  const saveSequenceRef = useRef(0);
 
   const [isOutlineOpen, setIsOutlineOpen] = useState(true);
   const [activeSectionId, setActiveSectionId] = useState("section-meta");
-
-  const markDirty = useCallback(() => {
-    saveSequenceRef.current++;
-    setSyncStatus((status) => (status === "slow" ? status : "saving"));
-  }, []);
-
-  // Track the actual write promises, including transactions that have not started yet.
-  const outstanding = useRef(new Set<Promise<boolean>>());
-  const markFlushedSaved = useCallback((write: Promise<boolean>) => {
-    const sequence = ++saveSequenceRef.current;
-    const writes = outstanding.current;
-    writes.add(write);
-    setSyncStatus(status => status === "slow" ? status : "saving");
-    void write.finally(() => {
-      writes.delete(write);
-      if (writes.size === 0 && Object.keys(pendingUpdatesRef.current).length === 0) {
-        setSyncStatus((status) => (status === "slow" ? "saved" : status));
-      }
-    });
-    void Promise.all(Array.from(writes)).then(results => {
-      if (sequence === saveSequenceRef.current || writes.size === 0) {
-        setSyncStatus(results.every(Boolean) ? "saved" : "error");
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    const update = () => setIsOffline(!navigator.onLine);
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (syncStatus !== "saving") return;
-    const timer = setTimeout(() => {
-      if (outstanding.current.size === 0 && Object.keys(pendingUpdatesRef.current).length === 0) {
-        setSyncStatus("saved");
-        return;
-      }
-      setSyncStatus("slow");
-    }, 10_000);
-    return () => clearTimeout(timer);
-  }, [syncStatus]);
 
   const flushPendingUpdates = useCallback(() => {
     if (timeoutRef.current) {
@@ -705,9 +723,10 @@ function PlanEditorInner({
       timeoutRef.current = null;
     }
     if (Object.keys(pendingUpdatesRef.current).length > 0) {
-      sentUpdatesRef.current = trackSent(sentUpdatesRef.current, plan.id, pendingUpdatesRef.current, Date.now());
-      markFlushedSaved(onUpdate(plan.id, pendingUpdatesRef.current));
+      const updates = pendingUpdatesRef.current;
       pendingUpdatesRef.current = {};
+      sentUpdatesRef.current = trackSent(sentUpdatesRef.current, plan.id, updates, Date.now());
+      markFlushedSaved(onUpdate(plan.id, updates), updates);
     }
   }, [plan.id, onUpdate, markFlushedSaved]);
 
@@ -726,10 +745,29 @@ function PlanEditorInner({
   }, [unlockField, flushPendingUpdates]);
 
   useEffect(() => {
-    // 疊上「還沒送出」和「送出了但這份 plan 還沒反映」的欄位，
-    // 否則別人改其他教案時觸發的更新會用舊內容蓋掉剛打的字（見 plan-sync.ts）。
+    // 一般欄位沿用原本的草稿保護。
     sentUpdatesRef.current = settleSent(sentUpdatesRef.current, plan, Date.now());
-    setLocalPlan(mergePlanUpdate(plan, { ...sentUpdatesRef.current?.fields, ...pendingUpdatesRef.current }));
+
+    const fields = {
+      ...sentUpdatesRef.current?.fields,
+      ...pendingUpdatesRef.current,
+    };
+
+    // 道具在最新快照上重播本機尚未完成的操作。
+    propBaseRef.current = plan.props ?? [];
+    let props = propBaseRef.current;
+
+    for (const batch of sentPropBatchesRef.current) {
+      props = applyPropOps(props, batch);
+    }
+
+    props = applyPropOps(props, pendingPropOpsRef.current);
+
+    if (pendingUpdatesRef.current.props !== undefined) {
+      pendingUpdatesRef.current.props = props;
+    }
+
+    setLocalPlan(mergePlanUpdate(plan, { ...fields, props }));
   }, [plan]);
 
   // Ensure any pending typing updates are flushed to Firestore before unmount (tab close: handleBeforeUnload below)
@@ -776,7 +814,10 @@ function PlanEditorInner({
 
   const richFieldHandlers = useMemo(() => {
     const make = (field: "purpose" | "process" | "content" | "openingClosingRemarks" | "remarks") => ({
-      onChange: (val: string) => handleRichUpdate({ [field]: val }),
+      onChange: (val: string) => {
+        handleRichUpdate({ [field]: val });
+        dirtyEditorsRef.current.delete(field);
+      },
       onFocus: () => handleFocus(field),
       onBlur: () => handleBlur(field),
     });
@@ -787,18 +828,35 @@ function PlanEditorInner({
       openingClosingRemarks: make("openingClosingRemarks"),
       remarks: make("remarks"),
     };
-  }, [handleRichUpdate, handleFocus, handleBlur]);
+  }, [handleRichUpdate, handleFocus, handleBlur, dirtyEditorsRef]);
 
-  const handlePlanUpdateImmediate = (updates: Partial<LessonPlan>) => {
+  const handlePlanUpdateImmediate = (
+    updates: Partial<LessonPlan>,
+    from: Partial<LessonPlan>,
+  ) => {
+    if (updates.props !== undefined) {
+      const ops = diffProps(from.props ?? [], updates.props);
+      pendingPropOpsRef.current.push(...ops);
+
+      const currentProps =
+        pendingUpdatesRef.current.props ?? localPlan.props ?? [];
+
+      updates = {
+        ...updates,
+        props: applyPropOps(currentProps, ops),
+      };
+    }
+
     setLocalPlan(prev => mergePlanUpdate(prev, updates));
     pendingUpdatesRef.current = { ...pendingUpdatesRef.current, ...updates };
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-    sentUpdatesRef.current = trackSent(sentUpdatesRef.current, plan.id, pendingUpdatesRef.current, Date.now());
-    markFlushedSaved(onUpdate(plan.id, pendingUpdatesRef.current));
+    const pending = pendingUpdatesRef.current;
     pendingUpdatesRef.current = {};
+    sentUpdatesRef.current = trackSent(sentUpdatesRef.current, plan.id, pending, Date.now());
+    markFlushedSaved(onUpdate(plan.id, pending), pending);
   };
 
   // 頁面放大到和大綱擠在一起時，先收起大綱（288 是大綱、間距與兩側留白）
@@ -816,7 +874,7 @@ function PlanEditorInner({
     handlePatchRef.current = handlePlanUpdateImmediate;
   });
   useEffect(() => {
-    setPatchHandler((patch) => handlePatchRef.current(patch));
+    setPatchHandler((patch, from) => handlePatchRef.current(patch, from));
   }, [setPatchHandler]);
 
   // 換一份教案就是新的一份復原紀錄
@@ -967,7 +1025,7 @@ function PlanEditorInner({
       const autoSave = autoSaveRef.current;
       queueMicrotask(() => { if (isUnmountingRef.current) autoSave?.(latestPlanRef.current); });
     };
-  }, []);
+  }, [outstanding]);
 
   useEffect(() => {
     setPreviewPlan(null);
@@ -1037,7 +1095,10 @@ function PlanEditorInner({
     // 手動存檔即使內容與最新版相同，仍建立具名快照作為書籤（見 save-restore.cy.ts）。
     let saved = false;
     try {
-      if ((await Promise.all(outstanding.current)).every(Boolean)) {
+      if (
+        (await Promise.all(outstanding.current)).every(Boolean)
+        && !hasFailedWrite(writeResultsRef.current)
+      ) {
         saved = await onSaveVersion(nameToSave, false, draft);
       }
     } catch (err) {
@@ -1067,12 +1128,16 @@ function PlanEditorInner({
    */
   const handleRestoreVersion = async (versionId: string) => {
     if (isRestoring) return;
+    readUnsentEditorText();
     flushPendingUpdates();
     setIsRestoring(true);
     let restored: LessonPlan | null | undefined;
     let failureReason = "這個版本重建不出來（基準快照可能已被刪除），目前的內容沒有被改動。";
     try {
-      if ((await Promise.all(outstanding.current)).every(Boolean)) {
+      if (
+        (await Promise.all(outstanding.current)).every(Boolean)
+        && !hasFailedWrite(writeResultsRef.current)
+      ) {
         restored = await onRestoreVersion(versionId);
       } else {
         failureReason = "目前有尚未儲存完成的變更，請確認網路連線後再試。";
@@ -1104,9 +1169,18 @@ function PlanEditorInner({
     }
 
     // 丟掉還沒送出的草稿與舊復原紀錄 —— 「還原」的語意就是「不要現在這一份」
+    saveSequenceRef.current++;
     pendingUpdatesRef.current = {};
     sentUpdatesRef.current = null;
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    pendingPropOpsRef.current = [];
+    sentPropBatchesRef.current.clear();
+    propBaseRef.current = restored.props ?? [];
+    dirtyEditorsRef.current.clear();
+    writeResultsRef.current = new Map();
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
     clearHistory();
     setLocalPlan(restored);
     setSyncStatus("saved");
@@ -1277,10 +1351,10 @@ function PlanEditorInner({
       return;
     }
 
-    if (outstanding.current.size > 0) {
+    if (outstanding.current.size > 0 || hasFailedWrite(writeResultsRef.current)) {
       const pending = Promise.all(Array.from(outstanding.current)).then((results) => ({
         done: true as const,
-        ok: results.every(Boolean),
+        ok: results.every(Boolean) && !hasFailedWrite(writeResultsRef.current),
       }));
       const timeout = new Promise<{ done: false }>((resolve) =>
         window.setTimeout(() => resolve({ done: false }), 3000)
@@ -2140,7 +2214,13 @@ function PlanEditorInner({
                                 <FieldContainer field="props" isLockedByOther={isLockedByOther} getLockInfo={getLockInfo} onTakeover={handleTakeover}>
                                   <PropsTable
                                     value={currentPlan.props}
-                                    onChange={(val) => handlePlanUpdate({ props: val })}
+                                    onChange={(val) => {
+                                      const ops = diffProps(currentPlan.props ?? [], val);
+                                      if (!ops.length) return;
+
+                                      pendingPropOpsRef.current.push(...ops);
+                                      handlePlanUpdate({ props: val });
+                                    }}
                                     onFocus={() => handleFocus('props')}
                                     onBlur={() => handleBlur('props')}
                                     readOnly={isInteractionLocked}

@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { format } from "date-fns";
 import {
-  collection, deleteField, doc, endBefore, getDocsFromServer, limit, limitToLast, query,
+  collection, deleteField, doc, endBefore, getDocsFromServer, limitToLast, query,
   runTransaction, setDoc, writeBatch, type Transaction,
 } from "firebase/firestore";
 import { useFirestore } from "@/firebase";
@@ -11,7 +11,13 @@ import { useAuth } from "@/lib/auth-context";
 import { toast } from "@/hooks/use-toast";
 import { sameValue } from "@/lib/plan-sync";
 import { versionFeed, versionsFor } from "@/lib/version-feed";
-import { makeVersionContent, reconstruct, requirePlan, versionChain } from "@/lib/version-chain";
+import {
+  makeVersionContent,
+  makeVersionForWrite,
+  reconstruct,
+  requirePlan,
+  versionChain,
+} from "@/lib/version-chain";
 import type { LessonPlan, PlanVersion } from "@/types/plan";
 
 const USER_COLORS = [
@@ -56,10 +62,8 @@ export function usePlanVersions(plan: LessonPlan) {
       id: versionId, planId: id, name: isAuto ? `Auto Save - ${format(now, "HH:mm")}` : name,
       createdAt: now, authorId: uid, isAuto, authorName: member.nickname, authorColor: getAuthorColor(uid),
     };
-    // A manual bookmark always stores a snapshot. Never diff against another plan or a broken chain.
-    const snapshot = () => makeVersionContent(draft, [], false)!;
-    // First edit has no predecessor. Preserve the original and its change atomically,
-    // independent of Strict Mode's extra cleanup or the timing of the first keystroke.
+    // Without a transactional version head, concurrent writers can share a predecessor.
+    // Every new version must reconstruct independently, including the first edit.
     if (isAuto && !previous && !loading && !failed) {
       requirePlan(openingPlan.current, id, campId);
       const baseRef = doc(collection(db, "planVersions"));
@@ -67,35 +71,19 @@ export function usePlanVersions(plan: LessonPlan) {
         ...metadata, id: baseRef.id, createdAt: now - 1, type: "snapshot",
         snapshot: JSON.parse(JSON.stringify(openingPlan.current)),
       };
-      const firstChange = makeVersionContent(draft, [base], true);
-      if (firstChange) {
-        const batch = writeBatch(db);
-        batch.set(baseRef, base);
-        batch.set(ref, { ...metadata, ...firstChange });
-        await batch.commit();
-        return true;
-      }
+      const firstChange = makeVersionForWrite(draft, [base], true);
+      if (!firstChange) return false;
+
+      const batch = writeBatch(db);
+      batch.set(baseRef, base);
+      batch.set(ref, { ...metadata, ...firstChange });
+      await batch.commit();
+      return true;
     }
-    let content;
-    try {
-      content = makeVersionContent(draft, rows, isAuto);
-    } catch {
-      content = snapshot();
-    }
+
+    const content = makeVersionForWrite(draft, rows, isAuto);
     if (!content) return false;
-    if (content.type === "patch") {
-      const delta = content;
-      // An exit save may run after unsubscription. Check its predecessor before attaching a patch.
-      await runTransaction(db, async tx => {
-        const prior = await tx.get(doc(db, "planVersions", previous.id));
-        const head = await getDocsFromServer(query(versionsFor(db, id), limit(1)));
-        const matches = prior.exists() && head.docs[0]?.id === prior.id &&
-          sameValue({ ...prior.data(), id: prior.id }, previous);
-        tx.set(ref, { ...metadata, ...(matches ? delta : snapshot()) });
-      });
-    } else {
-      await setDoc(ref, { ...metadata, ...content });
-    }
+    await setDoc(ref, { ...metadata, ...content });
     return true;
   }, [db, id, campId, uid, member?.nickname, feed]);
 

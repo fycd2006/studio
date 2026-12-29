@@ -1,14 +1,9 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { AlertTriangle, Copy, FileUp, Link2, Loader2 } from "lucide-react";
 import type { ScheduleDay } from "@/types/schedule";
-import {
-  parseScheduleDocx,
-  parseScheduleFile,
-  parseScheduleXlsx,
-  type ScheduleImportResult,
-} from "@/lib/schedule-import";
+import type { ScheduleImportResult } from "@/lib/schedule-import";
 import { dayDescription, dayShortName, formatDayDate } from "@/lib/schedule-days";
 import {
   ResponsiveSheetDialog,
@@ -26,7 +21,7 @@ interface ScheduleImportDialogProps {
     campNotes: string;
     dayMode: "overwrite" | "merge";
     notesMode: "keep" | "append" | "overwrite";
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onCopyFromCamp?: () => void;
 }
 
@@ -48,10 +43,59 @@ export function ScheduleImportDialog({
   const [dayMode, setDayMode] = useState<"overwrite" | "merge">("merge");
   const [notesMode, setNotesMode] = useState<"keep" | "append" | "overwrite">("append");
 
-  const resetState = () => {
+  const parseRequestIdRef = useRef(0);
+  const googleAbortRef = useRef<AbortController | null>(null);
+  const applyRequestIdRef = useRef(0);
+  const applyingRef = useRef(false);
+
+  const invalidateParsing = useCallback(() => {
+    parseRequestIdRef.current += 1;
+    googleAbortRef.current?.abort();
+    googleAbortRef.current = null;
+  }, []);
+
+  const resetState = useCallback(() => {
+    invalidateParsing();
+    setIsParsing(false);
     setError(null);
     setParsed(null);
     setSelectedDayIds(new Set());
+  }, [invalidateParsing]);
+
+  const beginParsing = () => {
+    resetState();
+    setIsParsing(true);
+    return parseRequestIdRef.current;
+  };
+
+  useLayoutEffect(() => {
+    if (!open) {
+      resetState();
+      applyingRef.current = false;
+      setIsApplying(false);
+    }
+
+    return () => {
+      invalidateParsing();
+      applyRequestIdRef.current += 1;
+      applyingRef.current = false;
+    };
+  }, [open, invalidateParsing, resetState]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      resetState();
+      applyRequestIdRef.current += 1;
+      applyingRef.current = false;
+      setIsApplying(false);
+    }
+    onOpenChange(nextOpen);
+  };
+
+  const handleSourceChange = (nextMode: "file" | "google") => {
+    if (applyingRef.current || nextMode === sourceMode) return;
+    resetState();
+    setSourceMode(nextMode);
   };
 
   const applyParsedResult = (result: ScheduleImportResult) => {
@@ -66,13 +110,22 @@ export function ScheduleImportDialog({
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    setError(null);
-    setIsParsing(true);
+    e.target.value = "";
+    if (!file || applyingRef.current || !open) return;
+
+    const requestId = beginParsing();
+
     try {
+      const { parseScheduleFile } = await import("@/lib/schedule-import");
+      if (requestId !== parseRequestIdRef.current) return;
+
       const result = await parseScheduleFile(file, { referenceDate });
+      if (requestId !== parseRequestIdRef.current) return;
+
       applyParsedResult(result);
     } catch (err) {
+      if (requestId !== parseRequestIdRef.current) return;
+
       setError(
         err instanceof Error
           ? err.message
@@ -80,24 +133,34 @@ export function ScheduleImportDialog({
             ? "Failed to parse schedule file."
             : "無法解析此流程表檔案，請確認格式是否正確。",
       );
-      setParsed(null);
     } finally {
-      setIsParsing(false);
-      e.target.value = "";
+      if (requestId === parseRequestIdRef.current) {
+        setIsParsing(false);
+      }
     }
   };
 
   const handleGoogleImport = async () => {
     const trimmed = googleUrl.trim();
-    if (!trimmed) return;
-    setError(null);
-    setIsParsing(true);
+    if (!trimmed || applyingRef.current || !open) return;
+
+    const requestId = beginParsing();
+    const controller = new AbortController();
+    googleAbortRef.current = controller;
+
+    const isCurrent = () =>
+      requestId === parseRequestIdRef.current && !controller.signal.aborted;
+
     try {
       const res = await fetch("/api/schedule/import-google", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: trimmed }),
+        signal: controller.signal,
       });
+
+      if (!isCurrent()) return;
+
       if (!res.ok) {
         let message = isEn ? "Failed to fetch Google file." : "無法讀取 Google 文件或試算表。";
         try {
@@ -108,14 +171,26 @@ export function ScheduleImportDialog({
         }
         throw new Error(message);
       }
+
       const kind = (res.headers.get("X-Schedule-Source-Kind") || "").toLowerCase();
       const buffer = await res.arrayBuffer();
+      if (!isCurrent()) return;
+
+      const { parseScheduleDocx, parseScheduleXlsx } = await import(
+        "@/lib/schedule-import"
+      );
+      if (!isCurrent()) return;
+
       const result =
         kind === "google-sheets" || kind === "sheet" || kind === "xlsx" || kind === "spreadsheet"
           ? await parseScheduleXlsx(buffer, { referenceDate })
           : await parseScheduleDocx(buffer, { referenceDate });
+
+      if (!isCurrent()) return;
       applyParsedResult(result);
     } catch (err) {
+      if (!isCurrent()) return;
+
       setError(
         err instanceof Error
           ? err.message
@@ -123,9 +198,13 @@ export function ScheduleImportDialog({
             ? "Google import failed."
             : "匯入 Google 連結失敗，請確認連結已開啟共用檢視權限。",
       );
-      setParsed(null);
     } finally {
-      setIsParsing(false);
+      if (requestId === parseRequestIdRef.current) {
+        if (googleAbortRef.current === controller) {
+          googleAbortRef.current = null;
+        }
+        setIsParsing(false);
+      }
     }
   };
 
@@ -139,32 +218,39 @@ export function ScheduleImportDialog({
   };
 
   const handleConfirm = async () => {
-    if (!parsed) return;
+    if (!open || !parsed || isParsing || isApplying || applyingRef.current) return;
+
     const chosenDays = parsed.days.filter((day) => selectedDayIds.has(day.id));
     if (chosenDays.length === 0) return;
+
+    const requestId = ++applyRequestIdRef.current;
+    applyingRef.current = true;
     setIsApplying(true);
+
     try {
-      await onApplyImport({
+      const ok = await onApplyImport({
         days: chosenDays,
         campNotes: parsed.campNotes || "",
         dayMode,
         notesMode,
       });
-      resetState();
+
+      if (requestId !== applyRequestIdRef.current || !ok) return;
+
       setGoogleUrl("");
-      onOpenChange(false);
+      handleOpenChange(false);
     } finally {
-      setIsApplying(false);
+      if (requestId === applyRequestIdRef.current) {
+        applyingRef.current = false;
+        setIsApplying(false);
+      }
     }
   };
 
   return (
     <ResponsiveSheetDialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) resetState();
-        onOpenChange(nextOpen);
-      }}
+      onOpenChange={handleOpenChange}
       title={isEn ? "Import Schedule" : "匯入流程表"}
       description={
         isEn
@@ -179,7 +265,9 @@ export function ScheduleImportDialog({
             variant="tonal"
             size="md"
             data-testid="schedule-import-copy-camp"
+            disabled={isApplying}
             onClick={() => {
+              if (applyingRef.current) return;
               resetState();
               onCopyFromCamp();
             }}
@@ -194,10 +282,8 @@ export function ScheduleImportDialog({
         <div className="inline-flex w-full rounded-full bg-surface-container p-1">
           <button
             type="button"
-            onClick={() => {
-              setSourceMode("file");
-              setError(null);
-            }}
+            disabled={isApplying}
+            onClick={() => handleSourceChange("file")}
             className={cn(
               "inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors",
               sourceMode === "file"
@@ -210,10 +296,8 @@ export function ScheduleImportDialog({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setSourceMode("google");
-              setError(null);
-            }}
+            disabled={isApplying}
+            onClick={() => handleSourceChange("google")}
             className={cn(
               "inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors",
               sourceMode === "google"
@@ -251,7 +335,7 @@ export function ScheduleImportDialog({
             <input
               type="file"
               accept=".docx,.xlsx,.xls,.pdf"
-              disabled={isParsing}
+              disabled={isParsing || isApplying}
               onChange={(e) => void handleFileChange(e)}
               className="sr-only"
               data-testid="schedule-import-file-input"
@@ -263,7 +347,11 @@ export function ScheduleImportDialog({
               <input
                 type="url"
                 value={googleUrl}
-                onChange={(e) => setGoogleUrl(e.target.value)}
+                disabled={isApplying}
+                onChange={(e) => {
+                  resetState();
+                  setGoogleUrl(e.target.value);
+                }}
                 data-testid="schedule-import-google-input"
                 placeholder="https://docs.google.com/document/d/... 或 spreadsheets/d/..."
                 className="h-11 min-w-0 flex-1 rounded-xl bg-surface-container px-3.5 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm"
@@ -271,7 +359,7 @@ export function ScheduleImportDialog({
               <TonalPillButton
                 variant="primary"
                 size="md"
-                disabled={isParsing || !googleUrl.trim()}
+                disabled={isParsing || isApplying || !googleUrl.trim()}
                 onClick={() => void handleGoogleImport()}
                 className="min-h-11 shrink-0"
               >
@@ -296,7 +384,11 @@ export function ScheduleImportDialog({
 
         {/* Preview */}
         {parsed && (
-          <div className="space-y-3" data-testid="schedule-import-preview">
+          <div
+            className="space-y-3"
+            data-testid="schedule-import-preview"
+            inert={isApplying}
+          >
             {parsed.warnings.length > 0 && (
               <div className="space-y-1 rounded-2xl bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
                 <p className="font-semibold">
@@ -439,7 +531,7 @@ export function ScheduleImportDialog({
           <TonalPillButton
             variant="tonal"
             size="md"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             className="min-h-11"
           >
             {isEn ? "Cancel" : "取消"}
@@ -448,7 +540,7 @@ export function ScheduleImportDialog({
             variant="primary"
             size="md"
             data-testid="schedule-import-confirm"
-            disabled={!parsed || selectedDayIds.size === 0 || isApplying}
+            disabled={!parsed || selectedDayIds.size === 0 || isParsing || isApplying}
             onClick={() => void handleConfirm()}
             className="min-h-11"
           >

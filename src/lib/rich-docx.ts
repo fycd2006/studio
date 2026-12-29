@@ -1,7 +1,12 @@
 import type { Paragraph, Table } from "docx";
+import { validateImageBytes } from "@/lib/docx-format";
 import { decodeRichImage, imageDisplayWidth, parseRichBlocks, type RichBlock } from "@/lib/rich-export";
 
-export function createRichDocxRenderer(docx: typeof import("docx")) {
+export function createRichDocxRenderer(
+  docx: typeof import("docx"),
+  options?: { strict?: boolean },
+) {
+  const strict = options?.strict ?? false;
   let listInstance = 0;
   const alignment = {
     left: docx.AlignmentType.LEFT,
@@ -49,6 +54,9 @@ export function createRichDocxRenderer(docx: typeof import("docx")) {
         }
         if (block.type === "image") {
           const image = decodeRichImage(block.src);
+          if (strict && (!image || !validateImageBytes(image.bytes, image.type === "png"))) {
+            throw new Error("Failed to embed rich image for backup");
+          }
           if (!image) {
             const children = /^https?:\/\//i.test(block.src)
               ? [new docx.ExternalHyperlink({ link: block.src, children: [new docx.TextRun({ text: block.alt, style: "Hyperlink" })] })]

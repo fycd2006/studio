@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -29,14 +30,17 @@ import {
   resolveDefaultScheduleDay,
 } from "@/lib/schedule-time";
 import { insertByTime } from "@/lib/schedule-edit";
-import { mergeSlotEdit } from "@/lib/schedule-merge";
+import {
+  hasDuplicateScheduleIds,
+  mergeSlotEdit,
+  reassignScheduleDayIds,
+} from "@/lib/schedule-merge";
 import {
   formatDayDate,
   insertDayInOrder,
   suggestNextDay,
 } from "@/lib/schedule-days";
 import { formatScheduleLoadError } from "@/lib/schedule-sync";
-import { downloadScheduleDocx, downloadScheduleXlsx } from "@/lib/schedule-export";
 import {
   createScheduleId,
   scheduleDayStorageKey,
@@ -44,8 +48,6 @@ import {
 } from "./schedule-ui-helpers";
 import { ScheduleDayStrip } from "./ScheduleDayStrip";
 import { ScheduleCrewView } from "./ScheduleCrewView";
-import { ScheduleAdminEditor } from "./ScheduleAdminEditor";
-import { ScheduleImportDialog } from "./ScheduleImportDialog";
 import { ScheduleCopyDialog } from "./ScheduleCopyDialog";
 import { ToastAction } from "@/components/ui/toast";
 import { LogoLoader } from "@/components/LogoLoader";
@@ -61,6 +63,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+
+const ScheduleAdminEditor = dynamic(
+  () => import("./ScheduleAdminEditor").then((mod) => mod.ScheduleAdminEditor),
+  {
+    ssr: false,
+    loading: () => <LogoLoader />,
+  },
+);
+
+const ScheduleImportDialog = dynamic(
+  () => import("./ScheduleImportDialog").then((mod) => mod.ScheduleImportDialog),
+  { ssr: false },
+);
 
 export function SchedulePageClient() {
   const { role, member } = useAuth();
@@ -369,18 +384,30 @@ export function SchedulePageClient() {
     [updateTable],
   );
 
+  const rejectDuplicateIds = (nextDays: ScheduleDay[]) => {
+    if (!hasDuplicateScheduleIds(nextDays)) return false;
+    toast({
+      title: isEn ? "Duplicate schedule IDs. Changes not saved." : "流程表 ID 重複，未儲存變更",
+      variant: "destructive",
+    });
+    return true;
+  };
+
   const handleApplyImport = async (payload: {
     days: ScheduleDay[];
     campNotes: string;
     dayMode: "overwrite" | "merge";
     notesMode: "keep" | "append" | "overwrite";
-  }) => {
-    if (!activeCampId) return;
+  }): Promise<boolean> => {
+    if (!activeCampId || !activeCamp || (schedule && schedule.campId !== activeCampId)) {
+      return false;
+    }
     const base = schedule ?? createEmptySchedule(activeCampId, member?.uid || "");
-    const nextDays =
-      payload.dayMode === "overwrite"
-        ? payload.days
-        : [...base.days, ...payload.days];
+    const importedDays = reassignScheduleDayIds(payload.days, base.days, {
+      batchId: createScheduleId("batch"),
+    });
+    const nextDays = payload.dayMode === "overwrite" ? importedDays : [...base.days, ...importedDays];
+    if (rejectDuplicateIds(nextDays)) return false;
 
     let nextNotes = base.campNotes;
     if (payload.notesMode === "overwrite") {
@@ -393,10 +420,11 @@ export function SchedulePageClient() {
 
     const ok = await saveSchedule(
       { ...base, days: nextDays, campNotes: nextNotes },
-      { immediate: true },
-    );
+      { immediate: true, requireUniqueIds: true },
+    ).catch(() => false);
+
     if (ok) {
-      if (payload.days[0]) handleSelectDay(payload.days[0].id);
+      if (importedDays[0]) handleSelectDay(importedDays[0].id);
       toast({
         title: isEn ? "Import complete" : "匯入完成",
         description: isEn
@@ -410,38 +438,33 @@ export function SchedulePageClient() {
         variant: "destructive",
       });
     }
+    return ok;
   };
 
   const handleApplyCopy = async (
     shifted: CampSchedule,
     mode: "overwrite" | "merge",
-  ) => {
-    if (!activeCampId) return;
+  ): Promise<boolean> => {
+    if (!activeCampId || !activeCamp || (schedule && schedule.campId !== activeCampId)) {
+      return false;
+    }
     const base = schedule ?? createEmptySchedule(activeCampId, member?.uid || "");
-    const clonedDays = shifted.days.map((day) => ({
-      ...day,
-      id: createScheduleId("day"),
-      slots: day.slots.map((slot) => ({
-        ...slot,
-        id: createScheduleId("slot"),
-        rotation: slot.rotation
-          ? { ...slot.rotation, linkedTableId: null }
-          : undefined,
-        subItems: slot.subItems?.map((sub) => ({
-          ...sub,
-          id: createScheduleId("sub"),
-        })),
-      })),
-    }));
+    const clonedDays = reassignScheduleDayIds(shifted.days, base.days, {
+      batchId: createScheduleId("batch"),
+      unlinkRotation: true,
+    });
     const nextDays = mode === "overwrite" ? clonedDays : [...base.days, ...clonedDays];
+    if (rejectDuplicateIds(nextDays)) return false;
+
     const ok = await saveSchedule(
       {
         ...base,
         campNotes: mode === "overwrite" ? shifted.campNotes : base.campNotes || shifted.campNotes,
         days: nextDays,
       },
-      { immediate: true },
-    );
+      { immediate: true, requireUniqueIds: true },
+    ).catch(() => false);
+
     if (ok) {
       if (clonedDays[0]) handleSelectDay(clonedDays[0].id);
       toast({
@@ -456,6 +479,7 @@ export function SchedulePageClient() {
         variant: "destructive",
       });
     }
+    return ok;
   };
 
   const effectiveCrewMode = !isAdmin || previewCrew;
@@ -463,6 +487,9 @@ export function SchedulePageClient() {
   const handleExport = async (format: "docx" | "xlsx") => {
     if (!schedule || schedule.days.length === 0) return;
     try {
+      const { downloadScheduleDocx, downloadScheduleXlsx } = await import(
+        "@/lib/schedule-export"
+      );
       const campName = activeCamp?.name || "camp";
       const exportOptions = effectiveCrewMode ? { crew: true } : undefined;
       if (format === "docx") {
@@ -773,22 +800,26 @@ export function SchedulePageClient() {
       {/* Dialogs */}
       {isAdmin && (
         <>
-          <ScheduleImportDialog
-            open={importOpen}
-            onOpenChange={setImportOpen}
-            isEn={isEn}
-            referenceDate={
-              activeCamp?.campStartDate ||
-              activeCamp?.trainingStartDate ||
-              activeCamp?.siteStartDate
-            }
-            onApplyImport={handleApplyImport}
-            onCopyFromCamp={() => {
-              setImportOpen(false);
-              setCopyOpen(true);
-            }}
-          />
+          {importOpen && (
+            <ScheduleImportDialog
+              key={`schedule-import-${activeCampId ?? "no-camp"}`}
+              open={importOpen}
+              onOpenChange={setImportOpen}
+              isEn={isEn}
+              referenceDate={
+                activeCamp?.campStartDate ||
+                activeCamp?.trainingStartDate ||
+                activeCamp?.siteStartDate
+              }
+              onApplyImport={handleApplyImport}
+              onCopyFromCamp={() => {
+                setImportOpen(false);
+                setCopyOpen(true);
+              }}
+            />
+          )}
           <ScheduleCopyDialog
+            key={`schedule-copy-${activeCampId ?? "no-camp"}`}
             open={copyOpen}
             onOpenChange={setCopyOpen}
             camps={visibleCamps}

@@ -79,6 +79,8 @@ import {
   inferDayFromDate,
 } from "@/lib/schedule-days";
 import {
+  countDoubleBookedPairs,
+  groupConflictsBySlot,
   createBlankSlot,
   createScheduleId,
   describeConflict,
@@ -439,34 +441,11 @@ export function ScheduleAdminEditor({
 
   const conflicts = useMemo(() => detectDayConflicts(day.slots), [day.slots]);
   const clashCount = conflicts.filter((conflict) => conflict.kind !== "gap").length;
-  const conflictsBySlot = useMemo(() => {
-    const map = new Map<string, typeof conflicts>();
-    for (const conflict of conflicts) {
-      const list = map.get(conflict.slotId) ?? [];
-      list.push(conflict);
-      map.set(conflict.slotId, list);
-    }
-    return map;
-  }, [conflicts]);
+  const conflictsBySlot = useMemo(() => groupConflictsBySlot(conflicts), [conflicts]);
 
   const doubleBooked = useMemo(() => findDoubleBooked(day.slots), [day.slots]);
-  const doubleBookedPairCount = useMemo(() => {
-    const keys = new Set<string>();
-    for (const item of doubleBooked) {
-      const pair = [item.slotId, item.otherSlotId].sort().join("|");
-      keys.add(`${pair}|${item.assignee.toLowerCase()}`);
-    }
-    return keys.size;
-  }, [doubleBooked]);
-  const doubleBookedBySlot = useMemo(() => {
-    const map = new Map<string, DoubleBookedConflict[]>();
-    for (const item of doubleBooked) {
-      const list = map.get(item.slotId) ?? [];
-      list.push(item);
-      map.set(item.slotId, list);
-    }
-    return map;
-  }, [doubleBooked]);
+  const doubleBookedPairCount = useMemo(() => countDoubleBookedPairs(doubleBooked), [doubleBooked]);
+  const doubleBookedBySlot = useMemo(() => groupConflictsBySlot(doubleBooked), [doubleBooked]);
 
   const desktopQuickPreview = useMemo(() => {
     if (!desktopQuickText.trim()) return null;

@@ -36,7 +36,9 @@ interface ActiveEditorContextValue {
   redo: () => void;
   clearHistory: () => void;
   /** 由教案頁面提供：復原「非內文欄位」時怎麼寫回去。 */
-  setPatchHandler: (handler: (patch: PlanPatch) => void) => void;
+  setPatchHandler: (
+    handler: (patch: PlanPatch, from: PlanPatch) => void,
+  ) => void;
 }
 
 const ActiveEditorContext = createContext<ActiveEditorContextValue>({
@@ -63,7 +65,10 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
   const past = useRef<HistoryEntry[]>([]);
   const future = useRef<HistoryEntry[]>([]);
   const editorsByField = useRef<Map<string, Editor>>(new Map());
-  const patchHandler = useRef<(patch: PlanPatch) => void>(() => {});
+  const patchHandler = useRef<(
+    patch: PlanPatch,
+    from: PlanPatch,
+  ) => void>(() => {});
 
   const refresh = useCallback(() => {
     const next = {
@@ -120,7 +125,8 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
   const recordPlanChange = useCallback((before: PlanPatch, after: PlanPatch) => {
     const last = past.current.at(-1);
     const now = Date.now();
-    if (last?.kind === "plan" && !isDrawing(last) && now - last.at < PLAN_GROUP_MS &&
+    if (last?.kind === "plan" && !isDrawing(last) && !("props" in after) &&
+      now - last.at < PLAN_GROUP_MS &&
       Object.keys(last.after).join() === Object.keys(after).join()) {
       last.after = after;
       last.at = now;
@@ -142,7 +148,10 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
         from.current = from.current.slice(0, -1);
         // at 歸零：復原之後再改同一欄，要算新的一步
         to.current = [...to.current, { ...entry, at: 0 }];
-        patchHandler.current(direction === "undo" ? entry.before : entry.after);
+        patchHandler.current(
+          direction === "undo" ? entry.before : entry.after,
+          direction === "undo" ? entry.after : entry.before,
+        );
         break;
       }
       const { editor } = entry;
@@ -171,7 +180,10 @@ export function ActiveEditorProvider({ children }: { children: React.ReactNode }
     future.current = [];
     refresh();
   }, [refresh]);
-  const setPatchHandler = useCallback((handler: (patch: PlanPatch) => void) => {
+  const setPatchHandler = useCallback((handler: (
+    patch: PlanPatch,
+    from: PlanPatch,
+  ) => void) => {
     patchHandler.current = handler;
   }, []);
 

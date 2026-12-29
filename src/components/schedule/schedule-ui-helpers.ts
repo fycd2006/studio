@@ -4,6 +4,7 @@ import type {
   SchedulePhase,
   ScheduleSlot,
 } from "@/types/schedule";
+import type { DoubleBookedConflict } from "@/lib/schedule-day-check";
 import type { ScheduleConflict } from "@/lib/schedule-time";
 
 export const SCHEDULE_PHASE_OPTIONS: Array<{
@@ -175,4 +176,23 @@ export function formatPhaseLabel(phase: SchedulePhase, isEn: boolean): string {
   const meta = SCHEDULE_PHASE_MAP.get(phase);
   if (!meta) return isEn ? "Other" : "其他";
   return isEn ? meta.labelEn : meta.labelZh;
+}
+
+export function groupConflictsBySlot<T extends { slotId: string }>(items: readonly T[]) {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const list = map.get(item.slotId) ?? [];
+    list.push(item);
+    map.set(item.slotId, list);
+  }
+  return map;
+}
+
+export function countDoubleBookedPairs(items: readonly DoubleBookedConflict[]): number {
+  const keys = new Set<string>();
+  for (const item of items) {
+    const pair = [item.slotId, item.otherSlotId].sort().join("|");
+    keys.add(`${pair}|${item.assignee.toLowerCase()}`);
+  }
+  return keys.size;
 }

@@ -79,7 +79,10 @@ export default function SettingsPage() {
   const prefersReducedMotion = useReducedMotion();
   const isDesktop = useDesktopSettings();
   const { role, member, logout, memberNicknames, nicknameIndex } = useAuth();
-  const { camps, activeCampId, deleteCamp, plans, tables } = usePlans();
+  const {
+    camps, activeCampId, deleteCamp, plans, tables,
+    plansReady, plansError, tablesReady, tablesError,
+  } = usePlans();
   const { theme, setTheme } = useTheme();
   const { language, setLanguage, t } = useTranslation();
   const { toast } = useToast();
@@ -113,6 +116,15 @@ export default function SettingsPage() {
   }, [hydrateMascotPreferences]);
 
   const activeCamp = camps.find((c) => c.id === activeCampId);
+  const backupSource = React.useMemo(
+    () => ({ activeCamp, plans, tables, deleteCamp }),
+    [activeCamp, plans, tables, deleteCamp],
+  );
+  const latestSource = React.useRef<typeof backupSource | null>(null);
+  React.useLayoutEffect(() => {
+    latestSource.current = backupSource;
+    return () => { latestSource.current = null; };
+  }, [backupSource]);
   const isAdmin = role === "admin";
   const displayName = member?.nickname || (isAdmin ? "管理員" : "組員");
   const avatarInitials = (displayName || "?").trim().slice(0, 1).toUpperCase();
@@ -251,6 +263,22 @@ export default function SettingsPage() {
 
   const handleConfirmDeleteProject = async () => {
     if (!activeCampId || deleteInput !== "delete" || isDeleting === "downloading") return;
+    const zh = language === "zh";
+    if (!activeCamp || !plansReady || !tablesReady || plansError || tablesError) {
+      const failed = plansError || tablesError;
+      toast({
+        title: zh ? "無法備份，專案沒有刪除" : "Cannot back up. Project not deleted",
+        description: failed
+          ? zh
+            ? "教案或闖關表讀取失敗，請重新整理後再試。"
+            : "Could not load lesson plans or rotation tables. Refresh and try again."
+          : zh
+            ? "專案、教案或闖關表仍在載入，請稍後再試。"
+            : "The project, lesson plans or rotation tables are still loading. Try again shortly.",
+        variant: "destructive",
+      });
+      return;
+    }
     setIsDeleting("downloading");
     toast({
       title: language === "zh" ? "備份中" : "Backing up",
@@ -269,11 +297,8 @@ export default function SettingsPage() {
         tables,
       );
       toast({
-        title: language === "zh" ? "備份完成" : "Backup completed",
-        description:
-          language === "zh"
-            ? "ZIP 備份已下載，即將刪除專案。"
-            : "ZIP downloaded. Deleting...",
+        title: zh ? "備份檔已建立" : "Backup created",
+        description: zh ? "已啟動 ZIP 下載。" : "ZIP download started.",
       });
     } catch (e) {
       // 沒有備份就不能刪：專案刪掉後救不回來
@@ -289,10 +314,23 @@ export default function SettingsPage() {
       setIsDeleting(false);
       return;
     }
-    deleteCamp(activeCampId);
-    setIsDeleting(false);
-    setIsDangerModalOpen(false);
-    setDeleteInput("");
+    try {
+      if (latestSource.current !== backupSource || !(await deleteCamp(activeCampId))) {
+        throw new Error("Project changed or deletion failed");
+      }
+      setIsDangerModalOpen(false);
+      setDeleteInput("");
+    } catch {
+      toast({
+        title: zh ? "專案刪除失敗" : "Could not delete project",
+        description: zh
+          ? "請確認目前專案、備份資料與網路連線後再試。"
+          : "Check the current project, backup data and connection before retrying.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const renderSectionContent = (sectionKey: SettingsSectionId) => {

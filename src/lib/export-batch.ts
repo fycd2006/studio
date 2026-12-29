@@ -3,6 +3,35 @@ import { buildPlanBaseFileName, deduplicateFileName } from "@/lib/export-filenam
 
 export const MAX_BATCH_PLANS = 100;
 
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  fn: (item: T, index: number) => R | Promise<R>,
+  limit = 3,
+): Promise<R[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new RangeError("limit must be a positive integer");
+  }
+
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+
+  async function worker() {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index], index);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 // Keep ordinary downloads on the single-response path. Larger selections still
 // produce exactly one file, and no partial download if any part fails.
 export async function requestPlanArchive(

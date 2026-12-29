@@ -79,3 +79,52 @@ test("非啟動查詢維持原本的訂閱行為", t => {
   assert.equal(listeners.length, 1);
   stop();
 });
+
+test("首次失敗不先送空陣列，重試可成功回傳空集合", t => {
+  const { listeners, events, stop } = setup(t);
+
+  listeners[0].fail({ code: "deadline-exceeded" });
+
+  t.mock.timers.tick(499);
+  assert.deepEqual(events, []);
+  assert.equal(listeners.length, 1);
+
+  t.mock.timers.tick(1);
+  listeners[1].next([]);
+  listeners[0].fail({ code: "permission-denied" });
+
+  t.mock.timers.tick(60000);
+
+  assert.deepEqual(events, [[]]);
+  assert.equal(listeners.length, 2);
+  stop();
+});
+
+test("首次空集合後失敗，直接交付錯誤", t => {
+  const { listeners, events, stop } = setup(t);
+
+  listeners[0].next([]);
+  listeners[0].fail({ code: "unavailable" });
+
+  t.mock.timers.tick(60000);
+
+  assert.deepEqual(events, [[], "unavailable"]);
+  assert.equal(listeners.length, 1);
+  stop();
+});
+
+test("重試失敗只交付最後錯誤，忽略第一個監聽器的遲到空集合", t => {
+  const { listeners, events, stop } = setup(t);
+
+  listeners[0].fail({ code: "aborted" });
+  t.mock.timers.tick(500);
+
+  listeners[1].fail({ code: "permission-denied" });
+  listeners[0].next([]);
+
+  t.mock.timers.tick(60000);
+
+  assert.deepEqual(events, ["permission-denied"]);
+  assert.equal(listeners.length, 2);
+  stop();
+});

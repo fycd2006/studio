@@ -1,9 +1,8 @@
 import { stripHtml } from "@/lib/utils";
 import { rotationStop, stopText } from "@/lib/rotation-itinerary";
-import { LessonPlan, Camp, RotationTableData, CampItem } from "@/types/plan";
+import type { LessonPlan, Camp, RotationTableData, CampItem } from "@/types/plan";
 import { campItemBlocks, UNASSIGNED_USAGE_LABEL } from "@/lib/camp-items";
-import { exportToDocxBlob } from "@/lib/export-utils";
-import { buildPlanBaseFileName } from "@/lib/export-filename";
+import { buildPlanBaseFileName, deduplicateFileName } from "@/lib/export-filename";
 
 type XLSXModule = typeof import("xlsx");
 
@@ -19,11 +18,37 @@ export async function exportProjectBackupZip(
   plans: LessonPlan[],
   tables: RotationTableData[]
 ) {
-  const [XLSX, JSZipModule] = await Promise.all([
+  const { exportToDocxBlob } = await import("@/lib/export-utils");
+  const zipBlob = await buildProjectBackupZipBlob(
+    campId,
+    campName,
+    camps,
+    plans,
+    tables,
+    (plan) => exportToDocxBlob(plan, undefined, { strict: true }),
+  );
+  triggerDownload(zipBlob, `${sanitize(campName)}_專案備份_${dateTag()}.zip`);
+}
+
+export function assertBackupDocxCount(zip: import("jszip"), expected: number) {
+  const count = zip.file(/^教案_Word\/[^/]+\.docx$/i).length;
+  if (count !== expected) {
+    throw new Error(`Incomplete DOCX backup: expected ${expected}, found ${count}`);
+  }
+}
+
+export async function buildProjectBackupZipBlob(
+  campId: string,
+  campName: string,
+  camps: Camp[],
+  plans: LessonPlan[],
+  tables: RotationTableData[],
+  docxExporter: (plan: LessonPlan) => Promise<Blob>,
+): Promise<Blob> {
+  const [XLSX, { default: JSZip }] = await Promise.all([
     import("xlsx"),
     import("jszip"),
   ]);
-  const JSZip = (JSZipModule as any).default || JSZipModule;
   const zip = new JSZip();
 
   const campPlans = plans.filter((p) => p.campId === campId);
@@ -31,24 +56,26 @@ export async function exportProjectBackupZip(
   const camp = camps.find((c) => c.id === campId);
 
   // ─── 1. Word 教案 (使用與教案總覽「下載全部」完全相同的渲染) ──
-  const wordFolder = zip.folder("教案_Word");
+  zip.folder("教案_Word");
+  const usedNames = new Set<string>();
   for (const plan of campPlans) {
     try {
-      const blob = await exportToDocxBlob(plan);
-      const safeName = buildPlanBaseFileName(plan);
-      wordFolder!.file(`${safeName}.docx`, blob);
-    } catch (e) {
-      console.warn(`Failed to generate docx for plan ${plan.id}`, e);
+      const blob = await docxExporter(plan);
+      if (!blob.size) throw new Error("Empty DOCX");
+      const base = buildPlanBaseFileName(plan).normalize("NFC");
+      const name = deduplicateFileName(base, ".docx", usedNames);
+      zip.file(`教案_Word/${name}`, await blob.arrayBuffer());
+    } catch (cause) {
+      throw new Error(`DOCX export failed for plan ${plan.id}`, { cause });
     }
   }
+  assertBackupDocxCount(zip, campPlans.length);
 
   // ─── 2. Excel: 道具清單 (3 sheets) + 闖關表 (1 sheet) ──────
   const excelBlob = buildStyledExcel(campId, camp, campPlans, campTables, XLSX);
-  zip.file(`${sanitize(campName)}_道具清單_闖關表.xlsx`, excelBlob);
+  zip.file(`${sanitize(campName)}_道具清單_闖關表.xlsx`, await excelBlob.arrayBuffer());
 
-  // ─── 3. 產生 ZIP 並觸發下載 ─────────────────────
-  const zipBlob = await zip.generateAsync({ type: "blob" });
-  triggerDownload(zipBlob, `${sanitize(campName)}_專案備份_${dateTag()}.zip`);
+  return zip.generateAsync({ type: "blob" });
 }
 
 /**

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { accessibleCamps } from "@/lib/camp-access";
 import { dismissSplash } from "@/lib/splash";
 import { LogoLoader } from "@/components/LogoLoader";
+import { CollectionLoadError } from "@/components/CollectionLoadError";
 
 const EmberMascotHost = dynamic(
   () =>
@@ -219,13 +220,27 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const isBooting = isAuthLoading || planData.isLoading;
+  const failedResource = planData.campsError
+    ? "camps"
+    : pathname !== "/plans" && planData.plansError
+      ? "plans"
+      : planData.tablesError
+        ? "tables"
+        : null;
+
+  const isBooting =
+    isAuthLoading || (!failedResource && planData.isLoading);
+
   React.useEffect(() => {
     if (!isBooting) dismissSplash();
   }, [isBooting]);
 
   if (isBooting) {
     return <LogoLoader page />;
+  }
+
+  if (failedResource) {
+    return <CollectionLoadError resource={failedResource} page />;
   }
 
   const showTopAtmosphere = pathname !== "/" && !pathname.startsWith("/plans/");

@@ -59,9 +59,9 @@ import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
 interface AdminRotationTableProps {
   table: RotationTableData;
   plans?: LessonPlan[];
-  onUpdate: (updates: Partial<RotationTableData>) => void;
-  onUndo?: () => void;
-  onDelete: () => void;
+  onUpdate: (updates: Partial<RotationTableData>) => Promise<string | null>;
+  onUndo?: (entryId: string) => void;
+  onDelete: () => Promise<void>;
   isReadOnly?: boolean;
   canUnlock?: boolean;
   initialRoundIndex?: number;
@@ -506,19 +506,21 @@ export function AdminRotationTable({
     triggerHaptic(6);
   };
 
-  const notifySwap = (title: string) => {
+  const notifySwap = async (updates: Partial<RotationTableData>, title: string) => {
+    const entryId = await onUpdate(updates);
+    if (entryId === null) return;
     toast({
       title,
       action: onUndo ? (
         <ToastAction
-          altText="復原"
+          altText={isEn ? "Undo" : "復原"}
           onClick={() => {
-            onUndo();
+            onUndo(entryId);
             triggerHaptic(6);
           }}
           className="rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft hover:bg-tonal-primary-soft/80"
         >
-          復原
+          {isEn ? "Undo" : "復原"}
         </ToastAction>
       ) : undefined,
     });
@@ -535,8 +537,12 @@ export function AdminRotationTable({
         setSwapPick(null);
         return;
       }
-      onUpdate(swapRounds(table, swapPick.roundIdx, roundIdx));
-      notifySwap(`已互換 R${swapPick.roundIdx + 1} ⇄ R${roundIdx + 1}`);
+      void notifySwap(
+        swapRounds(table, swapPick.roundIdx, roundIdx),
+        isEn
+          ? `Swapped R${swapPick.roundIdx + 1} ⇄ R${roundIdx + 1}`
+          : `已互換 R${swapPick.roundIdx + 1} ⇄ R${roundIdx + 1}`,
+      );
       setFocusedRound(roundIdx);
       setSwapPick(null);
       setSwapMode(false);
@@ -571,14 +577,14 @@ export function AdminRotationTable({
         setSwapPick(null);
         return;
       }
-      onUpdate(
+      void notifySwap(
         swapStationCells(
           table,
           { round: swapPick.roundIdx, column: swapPick.colIdx },
           { round: roundIdx, column: colIdx },
         ),
+        isEn ? "Matchups swapped" : "已互換對戰組",
       );
-      notifySwap("已互換對戰組");
       setSwapPick(null);
       setSwapMode(false);
       triggerHaptic(10);
@@ -1685,14 +1691,16 @@ export function AdminRotationTable({
                         aria-label={`與${table.stations[otherCol].name || "該關"}互換`}
                         title={`與「${table.stations[otherCol].name || "該關"}」互換`}
                         onClick={() => {
-                          onUpdate(
+                          void notifySwap(
                             swapStationCells(
                               table,
                               { round: cellEditor.roundIdx, column: cellEditor.colIdx },
                               { round: cellEditor.roundIdx, column: otherCol },
                             ),
+                            isEn
+                              ? `Swapped with "${table.stations[otherCol].name || "that station"}"`
+                              : `已與「${table.stations[otherCol].name || "該關"}」互換`,
                           );
-                          notifySwap(`已與「${table.stations[otherCol].name || "該關"}」互換`);
                           setCellEditor(null);
                           triggerHaptic(10);
                         }}
@@ -1987,7 +1995,7 @@ export function AdminRotationTable({
                 const target = pendingDelete;
                 setPendingDelete(null);
                 if (target.kind === "table") {
-                  onDelete();
+                  void onDelete();
                 } else if (target.kind === "station") {
                   removeStation(target.idx);
                 } else if (target.kind === "round") {

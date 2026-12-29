@@ -1,8 +1,9 @@
-import { requestPlanArchive } from "@/lib/export-batch";
+import { mapWithConcurrency, requestPlanArchive } from "@/lib/export-batch";
+import { fitDocxImageDimensions, formatPropRemarks, validateImageBytes } from "@/lib/docx-format";
 import { renderCanvasJsonToPng } from "@/lib/canvas-image";
 import { parseEditorHtml } from "@/lib/editor-html";
 import { prepareClipboardImage } from "@/lib/editor-image";
-import { LessonPlan } from "@/types/plan";
+import type { LessonPlan } from "@/types/plan";
 import { stripHtml } from "@/lib/utils";
 import {
   buildPlanBaseFileName,
@@ -125,18 +126,7 @@ const triggerBlobDownload = async (
 
 const richFields = ["purpose", "process", "content", "divisionOfLabor", "remarks", "openingClosingRemarks"] as const;
 
-const formatPropRemarks = (prop: {
-  remarks?: string | null;
-  isFromClub?: boolean;
-  isToPurchase?: boolean;
-}): string => {
-  const parts = [
-    stripHtml(stripInvalidXmlChars(prop.remarks)).trim(),
-    prop.isFromClub ? "社團已有" : "",
-    prop.isToPurchase ? "待購買" : "",
-  ].filter(Boolean);
-  return parts.join(" · ");
-};
+
 
 const detectDroppedRichContent = (plan: LessonPlan): string[] => {
   const combined = richFields.map((field) => plan[field] ?? "").join("\n");
@@ -150,57 +140,7 @@ const detectDroppedRichContent = (plan: LessonPlan): string[] => {
   return dropped;
 };
 
-const parseImageDimensions = (
-  bytes: Uint8Array,
-  isPng: boolean
-): { width: number; height: number } | null => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (isPng) {
-    if (bytes.length >= 24 && view.getUint32(0) === 0x89504e47) {
-      const width = view.getUint32(16);
-      const height = view.getUint32(20);
-      if (width > 0 && height > 0) return { width, height };
-    }
-    return null;
-  }
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
-  let offset = 2;
-  while (offset + 9 < bytes.length) {
-    if (bytes[offset] !== 0xff) break;
-    const marker = bytes[offset + 1];
-    if (marker === 0xd9 || marker === 0xda) break;
-    const segLen = view.getUint16(offset + 2);
-    if (segLen < 2) break;
-    if (
-      (marker >= 0xc0 && marker <= 0xc3) ||
-      (marker >= 0xc5 && marker <= 0xc7) ||
-      (marker >= 0xc9 && marker <= 0xcb) ||
-      (marker >= 0xcd && marker <= 0xcf)
-    ) {
-      const height = view.getUint16(offset + 5);
-      const width = view.getUint16(offset + 7);
-      if (width > 0 && height > 0) return { width, height };
-      break;
-    }
-    offset += 2 + segLen;
-  }
-  return null;
-};
 
-const fitDocxImageDimensions = (
-  bytes: Uint8Array,
-  isPng: boolean,
-  maxWidth = 580,
-  maxHeight = 520
-): { width: number; height: number } => {
-  const natural = parseImageDimensions(bytes, isPng);
-  if (!natural) return { width: 580, height: 340 };
-  const scale = Math.min(maxWidth / natural.width, maxHeight / natural.height);
-  return {
-    width: Math.max(1, Math.round(natural.width * scale)),
-    height: Math.max(1, Math.round(natural.height * scale)),
-  };
-};
 
 async function embedExportImages(plan: LessonPlan): Promise<LessonPlan> {
   if (typeof document === "undefined") return plan;
@@ -770,18 +710,34 @@ export async function exportToDocx(
   await triggerBlobDownload(blob, `${fileName}.docx`, DOCX_MIME, ".docx", options);
 }
 
+export interface DocxExportOptions {
+  strict?: boolean;
+  renderCanvas?: (canvasJson: string, height: number) => Promise<string>;
+  packDoc?: (doc: InstanceType<DocxModule["Document"]>) => Promise<Blob>;
+}
+
 /**
  * 產生與 exportToDocx 完全相同的渲染 Word Blob，但不觸發下載。
  * 供打包 ZIP 備份使用。
  */
-export async function exportToDocxBlob(plan: LessonPlan, canvasImageData?: string): Promise<Blob> {
-  return buildRichDocxBlob(plan, canvasImageData);
+export async function exportToDocxBlob(
+  plan: LessonPlan,
+  canvasImageData?: string,
+  options?: DocxExportOptions
+): Promise<Blob> {
+  return buildRichDocxBlob(await embedExportImages(plan), canvasImageData, options);
 }
 
 /** Internal: build the rich docx blob (shared by exportToDocx and exportToDocxBlob) */
-async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Promise<Blob> {
+async function buildRichDocxBlob(
+  plan: LessonPlan,
+  canvasImageData?: string,
+  options?: DocxExportOptions
+): Promise<Blob> {
+  const strict = options?.strict ?? false;
+  const renderCanvas = options?.renderCanvas ?? renderCanvasJsonToPng;
   const [docx, { createRichDocxRenderer }] = await Promise.all([import("docx"), import("@/lib/rich-docx")]);
-  const rich = createRichDocxRenderer(docx);
+  const rich = createRichDocxRenderer(docx, { strict });
   const {
     Document,
     Packer,
@@ -796,6 +752,18 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
     WidthType,
     VerticalAlign,
   } = docx;
+  const packDoc = options?.packDoc ?? ((doc: InstanceType<DocxModule["Document"]>) => Packer.toBlob(doc));
+
+  if (strict && typeof plan.canvasData === "string" && plan.canvasData.trim()) {
+    try {
+      const parsed = JSON.parse(plan.canvasData);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("canvasData must be a JSON object");
+      }
+    } catch (e) {
+      throw new Error("Invalid canvasData JSON for backup", { cause: e });
+    }
+  }
 
   let resolvedCanvas = canvasImageData || plan.canvasImage || undefined;
   if (
@@ -805,10 +773,19 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
     plan.canvasData.trim().startsWith("{")
   ) {
     try {
-      resolvedCanvas = await renderCanvasJsonToPng(plan.canvasData, plan.canvasHeight || 500);
+      resolvedCanvas = await renderCanvas(plan.canvasData, plan.canvasHeight || 500);
     } catch (e) {
+      if (strict) {
+        throw new Error("Failed to render canvas JSON to PNG for backup", { cause: e });
+      }
       console.warn("Failed to render canvas JSON to PNG for export", e);
     }
+    if (strict && !resolvedCanvas) {
+      throw new Error("Canvas render returned empty image for backup");
+    }
+  }
+  if (strict && plan.canvasData?.trim() && !resolvedCanvas) {
+    throw new Error("Canvas data was not rendered for backup");
   }
 
   const scheduledTitle = stripHtml(stripInvalidXmlChars(plan.scheduledName)).trim() || "教案";
@@ -876,6 +853,9 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
       const isPng = !dataUrlMatch || dataUrlMatch[1].toLowerCase() === "png";
       const base64Data = dataUrlMatch ? dataUrlMatch[2] : (resolvedCanvas.split(",")[1] || resolvedCanvas);
       const imageBytes = Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0));
+      if (strict && (!dataUrlMatch || !validateImageBytes(imageBytes, isPng))) {
+        throw new Error("Invalid canvas image for backup");
+      }
       const transformation = fitDocxImageDimensions(imageBytes, isPng);
       children.push(
         new Paragraph({
@@ -1066,8 +1046,11 @@ async function buildRichDocxBlob(plan: LessonPlan, canvasImageData?: string): Pr
   });
 
   try {
-    return await Packer.toBlob(doc);
+    return await packDoc(doc);
   } catch (error) {
+    if (strict) {
+      throw new Error("Primary DOCX export failed in strict mode", { cause: error });
+    }
     console.error("Primary DOCX export failed, using fallback", error);
     const fallbackDoc = new Document({
       sections: [
@@ -1146,25 +1129,23 @@ export async function exportPlansAsZip(
   const preparedPlans =
     typeof document === "undefined"
       ? plans
-      : await Promise.all(
-          plans.map(async (plan) => {
-            if (
-              plan.canvasImage ||
-              !plan.canvasData ||
-              typeof plan.canvasData !== "string" ||
-              !plan.canvasData.trim().startsWith("{")
-            ) {
-              return plan;
-            }
-            try {
-              const rendered = await renderCanvasJsonToPng(plan.canvasData, plan.canvasHeight || 500);
-              return { ...plan, canvasImage: rendered };
-            } catch (e) {
-              console.warn("Failed to render canvas JSON to PNG for batch export", e);
-              return plan;
-            }
-          })
-        );
+      : await mapWithConcurrency(plans, async (plan) => {
+          if (
+            plan.canvasImage ||
+            !plan.canvasData ||
+            typeof plan.canvasData !== "string" ||
+            !plan.canvasData.trim().startsWith("{")
+          ) {
+            return plan;
+          }
+          try {
+            const rendered = await renderCanvasJsonToPng(plan.canvasData, plan.canvasHeight || 500);
+            return { ...plan, canvasImage: rendered };
+          } catch (e) {
+            console.warn("Failed to render canvas JSON to PNG for batch export", e);
+            return plan;
+          }
+        });
   const response = await requestPlanArchive(preparedPlans, format);
   const fallbackName = `plans_${format}_${Date.now()}.zip`;
   const serverName = parseFileNameFromContentDisposition(

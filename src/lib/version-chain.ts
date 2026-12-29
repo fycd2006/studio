@@ -48,8 +48,24 @@ export function reconstruct(chain: PlanVersion[], id: string, campId: string, ca
   return state;
 }
 
+function makeSnapshot(plan: LessonPlan) {
+  return { type: "snapshot" as const, snapshot: JSON.parse(JSON.stringify(plan)) as LessonPlan };
+}
+
+// Query order cannot prove which predecessor a concurrent writer used.
+export function makeVersionForWrite(plan: LessonPlan, rows: PlanVersion[], auto: boolean) {
+  if (auto && rows.length) {
+    try {
+      if (makeVersionContent(plan, rows, true) === null) return null;
+    } catch {
+      // A broken chain cannot establish equality. Save the draft independently.
+    }
+  }
+  return makeSnapshot(plan);
+}
+
 export function makeVersionContent(plan: LessonPlan, rows: PlanVersion[], auto: boolean) {
-  const snapshot = () => ({ type: "snapshot" as const, snapshot: JSON.parse(JSON.stringify(plan)) as LessonPlan });
+  const snapshot = () => makeSnapshot(plan);
   if (!auto || !rows.length) return snapshot();
   const chain = versionChain(rows, plan.id, rows[0].id);
   // A legacy chain longer than a page or a missing base must never receive another dependent patch.

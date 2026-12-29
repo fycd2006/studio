@@ -4,6 +4,7 @@ import { createContext, useContext } from "react";
 import type { Camp, LessonPlan, RotationTableData, Group, PlanCategory } from '@/types/plan';
 import type { AddTable } from '@/hooks/use-table-history';
 import type { CampItemEdit } from '@/lib/camp-items';
+import type { PropPatchOp } from '@/lib/plan-props';
 export type { Camp, LessonPlan, RotationTableData, UserSettings, PlanVersion, Group } from '@/types/plan';
 
 /**
@@ -18,6 +19,11 @@ export type CampUpdate = Omit<Partial<Camp>, 'campItems'>;
 
 interface PlansContextType {
   isLoading: boolean;
+  campsError: Error | null;
+  plansReady: boolean;
+  plansError: Error | null;
+  tablesReady: boolean;
+  tablesError: Error | null;
   camps: Camp[];
   defaultCampId: string | null;
   setDefaultCampId: (campId: string) => void;
@@ -26,7 +32,7 @@ interface PlansContextType {
   switchToLinkedCamp: (campId: string, planId: string) => void;
   addCamp: (name: string, fields?: Partial<Camp>) => void;
   updateCamp: (id: string, updates: CampUpdate) => void;
-  deleteCamp: (id: string) => void;
+  deleteCamp: (id: string) => Promise<boolean>;
   /** 營期物品的**唯一**寫入路徑。見 `src/lib/camp-items.ts`。 */
   updateCampItems: (campId: string, edit: CampItemEdit) => void;
   toggleCampLock: (campId: string) => void;
@@ -36,15 +42,20 @@ interface PlansContextType {
   activePlanId: string | null;
   setActivePlanId: (id: string | null) => void;
   updatePlan: (id: string, updates: Partial<LessonPlan>) => Promise<boolean>;
+  updatePlanProps: (
+    planId: string,
+    ops: readonly PropPatchOp[],
+    otherUpdates?: Omit<Partial<LessonPlan>, 'props'>,
+  ) => Promise<boolean>;
   /** 雲端確認刪除才是 true；離線或失敗是 false。 */
   deletePlan: (id: string) => Promise<boolean>;
   /** 雲端確認建立才是 true；離線或失敗是 false。 */
   addPlan: (categoryOrSlug: PlanCategory | string) => Promise<boolean>;
   reorderPlans: (category: PlanCategory, startIndex: number, endIndex: number) => void;
   addTable: AddTable;
-  updateTable: (id: string, u: Partial<RotationTableData>) => void;
-  deleteTable: (id: string) => void;
-  undoTable: () => void;
+  updateTable: (id: string, u: Partial<RotationTableData>) => Promise<string | null>;
+  deleteTable: (id: string) => Promise<string | null>;
+  undoTable: (entryId?: string) => void;
   redoTable: () => void;
   canUndoTable: boolean;
   canRedoTable: boolean;
@@ -66,7 +77,9 @@ interface PlansContextType {
 export const PlansContext = createContext<PlansContextType | undefined>(undefined);
 
 type PlanNavigation = Pick<PlansContextType,
-  'isLoading' | 'camps' | 'defaultCampId' | 'activeCampId' | 'setActiveCampId' | 'activePlanId' | 'groups' | 'addPlan'>;
+  'isLoading' | 'campsError' | 'plansError' | 'tablesError' |
+  'camps' | 'defaultCampId' | 'activeCampId' | 'setActiveCampId' |
+  'activePlanId' | 'groups' | 'addPlan'>;
 export const PlanNavigationContext = createContext<PlanNavigation | undefined>(undefined);
 
 export function usePlanNavigation() {

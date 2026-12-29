@@ -39,6 +39,25 @@ export interface InternalQuery extends Query<DocumentData> {
   }
 }
 
+function getCollectionErrorPath(
+  target: CollectionReference<DocumentData> | Query<DocumentData>,
+): string {
+  try {
+    if (target.type === 'collection') {
+      return (target as CollectionReference<DocumentData>).path || 'unknown';
+    }
+
+    const internal = target as unknown as Partial<InternalQuery>;
+    const path = internal._query?.path?.canonicalString?.();
+
+    return typeof path === 'string' && path.length > 0
+      ? path
+      : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 /**
  * React hook to subscribe to a Firestore collection or query in real-time.
  * Handles nullable references/queries.
@@ -62,7 +81,10 @@ export function useCollection<T = any>(
 
   const [result, setResult] = useState<{ target: typeof memoizedTargetRefOrQuery; data: StateDataType } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<FirestoreError | Error | null>(null);
+  const [failure, setError] = useState<{
+    target: typeof memoizedTargetRefOrQuery;
+    error: FirestoreError | Error;
+  } | null>(null);
 
   useEffect(() => {
     if (!memoizedTargetRefOrQuery) {
@@ -92,11 +114,7 @@ export function useCollection<T = any>(
         setIsLoading(false);
       },
       (error: FirestoreError) => {
-        // This logic extracts the path from either a ref or a query
-        const path: string =
-          memoizedTargetRefOrQuery.type === 'collection'
-            ? (memoizedTargetRefOrQuery as CollectionReference).path
-            : (memoizedTargetRefOrQuery as unknown as InternalQuery)._query.path.canonicalString()
+        const path = getCollectionErrorPath(memoizedTargetRefOrQuery);
 
         console.error("[useCollection Error] Native Firebase Error:", error);
 
@@ -108,7 +126,10 @@ export function useCollection<T = any>(
         // Expose the original error message instead of purely swallowing it
         contextualError.message = `[Real Error: ${error.code}] ${error.message}\n\n` + contextualError.message;
 
-        setError(contextualError)
+        setError({
+          target: memoizedTargetRefOrQuery,
+          error: contextualError,
+        });
         setResult(null)
         setIsLoading(false)
 
@@ -125,6 +146,17 @@ export function useCollection<T = any>(
     throw new Error(memoizedTargetRefOrQuery + ' was not properly memoized using useMemoFirebase');
   }
   // Effects run after render. Never expose a previous camp while a new query is starting.
-  const data = result && result.target === memoizedTargetRefOrQuery ? result.data : null;
-  return { data, isLoading, error };
+  const data = result && result.target === memoizedTargetRefOrQuery
+    ? result.data
+    : null;
+
+  const error = failure && failure.target === memoizedTargetRefOrQuery
+    ? failure.error
+    : null;
+
+  const loading = !!memoizedTargetRefOrQuery &&
+    !error &&
+    (isLoading || data === null);
+
+  return { data, isLoading: loading, error };
 }

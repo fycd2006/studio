@@ -3,7 +3,7 @@
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { deleteField, doc, runTransaction, type Firestore } from "firebase/firestore";
 import { toast } from "@/hooks/use-toast";
-import { tableChange, tableWrite, type TableChange } from "@/lib/table-history";
+import { tableChange, tableWrite, undoEntry, type TableChange } from "@/lib/table-history";
 import { sameValue } from "@/lib/plan-sync";
 import { isAssigneeEdit, mergePlanUpdate } from "@/lib/plan-personnel";
 import type { LessonPlan, RotationTableData as Table } from "@/types/plan";
@@ -40,11 +40,15 @@ export function useTableHistory(db: Firestore, uid: string | undefined, campId: 
   const [, render] = useReducer(n => n + 1, 0);
   const ready = tables !== null;
 
-  const commit = useCallback((action: TableChange | "undo" | "redo", edits: StationEdit[] = []) => {
+  const commit = useCallback((
+    action: TableChange | "undo" | "redo",
+    edits: StationEdit[] = [],
+    entryId?: string,
+  ) => {
     const run = async () => {
       const { past, future } = scope;
       const undo = action === "undo";
-      const change = undo ? past.at(-1) : action === "redo" ? future.at(-1) : action;
+      const change = undo ? undoEntry(past, entryId) : action === "redo" ? future.at(-1) : action;
       if (!change || !scope.uid || !scope.campId || !ready || scope !== active.current) return false;
       const camp = scope.campId;
       const ref = doc(db, "rotationTables", change.id);
@@ -103,18 +107,30 @@ export function useTableHistory(db: Firestore, uid: string | undefined, campId: 
     if (!uid || !campId) return Promise.resolve(false);
     return commit(tableChange(null, createTable(campId, uid, input)), edits);
   }, [uid, campId, commit]);
-  const updateTable = useCallback((id: string, updates: Partial<Table>) => {
+  const commitEntry = useCallback(async (change: TableChange): Promise<string | null> => {
+    const ok = await commit(change);
+    return ok && active.current === scope ? change.entryId : null;
+  }, [commit, scope]);
+
+  const updateTable = useCallback(async (id: string, updates: Partial<Table>) => {
     const current = tables?.find(table => table.id === id);
-    if (!current) return;
+    if (!current) return null;
     const fields = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
     const next = { ...current, ...fields };
-    if (!sameValue(current, next)) void commit(tableChange(current, next));
-  }, [tables, commit]);
-  const deleteTable = useCallback((id: string) => {
+    if (sameValue(current, next)) return null;
+    return commitEntry(tableChange(current, next));
+  }, [tables, commitEntry]);
+  const deleteTable = useCallback(async (id: string) => {
     const current = tables?.find(table => table.id === id);
-    if (current) void commit(tableChange(current, null));
-  }, [tables, commit]);
-  const undoTable = useCallback(() => { void commit("undo"); }, [commit]);
+    if (!current) {
+      toast({ title: "操作失敗", variant: "destructive" });
+      return null;
+    }
+    return commitEntry(tableChange(current, null));
+  }, [tables, commitEntry]);
+  const undoTable = useCallback((entryId?: string) => {
+    void commit("undo", [], entryId);
+  }, [commit]);
   const redoTable = useCallback(() => { void commit("redo"); }, [commit]);
   return {
     addTable, updateTable, deleteTable, undoTable, redoTable,

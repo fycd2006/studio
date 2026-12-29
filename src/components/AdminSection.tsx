@@ -7,6 +7,8 @@ import { RotationTableData, LessonPlan, PropItem, Camp, Group } from "@/types/pl
 import { campItemBlocks, type CampItemEdit } from "@/lib/camp-items";
 import type { AddTable, StationEdit } from "@/hooks/use-table-history";
 import type { CampUpdate } from "@/lib/plans-context";
+import { usePlans } from "@/hooks/use-plans";
+import type { PropPatchOp } from "@/lib/plan-props";
 import { AdminTimer } from "@/components/AdminTimer";
 import { StationRotationView } from "@/components/StationRotationView";
 import { stationAssignees } from "@/lib/rotation-personnel";
@@ -66,9 +68,9 @@ type RotationView = (typeof rotationViews)[number]["id"];
 interface AdminSectionProps {
   tables: RotationTableData[];
   onAddTable: AddTable;
-  onUpdateTable: (id: string, updates: Partial<RotationTableData>) => void;
-  onDeleteTable: (id: string) => void;
-  onUndoTable?: () => void;
+  onUpdateTable: (id: string, updates: Partial<RotationTableData>) => Promise<string | null>;
+  onDeleteTable: (id: string) => Promise<string | null>;
+  onUndoTable?: (entryId?: string) => void;
   onRedoTable?: () => void;
   canUndoTable?: boolean;
   canRedoTable?: boolean;
@@ -150,6 +152,7 @@ export function AdminSection({
   }, []);
 
   const { t, language } = useTranslation();
+  const { updatePlanProps } = usePlans();
   const isEn = language === "en";
   const prefersReducedMotion = useReducedMotion();
   const { role, member, memberNicknames, nicknameIndex, memberDirectoryReady } = useAuth();
@@ -616,41 +619,25 @@ export function AdminSection({
     };
   }, [activeMainTab, activityPlans, teachingPlans]);
 
-  /**
-   * 道具是一份教案裡的一個陣列，每次都整包寫回去。打完名稱馬上勾選時，兩次寫入
-   * 之間 `plans` 還沒更新；第二次要接著第一次的結果改，才不會把名稱蓋回舊的。
-   */
-  const pendingProps = useRef(new Map<string, { props: PropItem[]; version: number }>());
-  const propWriteVersion = useRef(0);
-  useEffect(() => {
-    const plansById = new Map(plans.map((p) => [p.id, p]));
-    for (const [planId, pending] of pendingProps.current.entries()) {
-      const incoming = plansById.get(planId);
-      if (!incoming || JSON.stringify(incoming.props ?? []) === JSON.stringify(pending.props)) {
-        pendingProps.current.delete(planId);
-      }
-    }
-  }, [plans]);
-  const editProps = (planId: string, edit: (current: PropItem[]) => PropItem[]) => {
-    if (isLocked) return;
-    const plan = plans.find(p => p.id === planId);
-    if (!plan) return;
-    const next = edit(pendingProps.current.get(planId)?.props ?? plan.props ?? []);
-    const version = ++propWriteVersion.current;
-    pendingProps.current.set(planId, { props: next, version });
-    const result = onUpdatePlan(planId, { props: next });
-    if (result && typeof result.then === "function") {
-      void result.then((ok) => {
-        if (ok === false && pendingProps.current.get(planId)?.version === version) {
-          pendingProps.current.delete(planId);
-        }
-      });
-    }
-    return result;
+  // 只送出使用者修改的道具與欄位，交易內再讀取最新陣列。
+  const editProps = (planId: string, op: PropPatchOp) => {
+    if (isLocked || !plans.some(plan => plan.id === planId)) return;
+    return updatePlanProps(planId, [op]);
   };
 
-  const handleUpdatePropItem = (planId: string, propId: string, updates: Partial<PropItem>) => {
-    return editProps(planId, (current) => current.map(p => p.id === propId ? { ...p, ...updates } : p));
+  const handleUpdatePropItem = (
+    planId: string,
+    propId: string,
+    updates: Partial<PropItem>,
+  ) => {
+    const changes = { ...updates };
+    delete changes.id;
+
+    return editProps(planId, {
+      type: "update",
+      propId,
+      changes,
+    });
   };
 
   const handleAddPropToPlan = (planId: string) => {
@@ -664,11 +651,11 @@ export function AdminSection({
       isToPurchase: false
     };
 
-    editProps(planId, (current) => [...current, newProp]);
+    void editProps(planId, { type: "add", item: newProp });
   };
 
   const handleDeletePropFromPlan = (planId: string, propId: string) => {
-    editProps(planId, (current) => current.filter(p => p.id !== propId));
+    void editProps(planId, { type: "remove", propId });
   };
 
   const activeCamp = camps.find(c => c.id === activeCampId);
@@ -931,7 +918,7 @@ export function AdminSection({
                                 <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                   <Plus className="size-3.5" aria-hidden="true" /> {isEn ? "New Blank Table" : "新增空白表"}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem data-testid="rotation-undo" onSelect={onUndoTable} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                                <DropdownMenuItem data-testid="rotation-undo" onSelect={() => onUndoTable?.()} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                   <Undo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Undo" : "復原 (Undo)"}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem data-testid="rotation-redo" onSelect={onRedoTable} disabled={!canRedoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
@@ -1030,7 +1017,7 @@ export function AdminSection({
                                   <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                     <Plus className="size-3.5" aria-hidden="true" /> {isEn ? "New Blank Table" : "新增空白表"}
                                   </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={onUndoTable} disabled={!canUndoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                                  <DropdownMenuItem onSelect={() => onUndoTable?.()} disabled={!canUndoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                     <Undo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Undo" : "復原 (Undo)"}
                                   </DropdownMenuItem>
                                   <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
@@ -1135,14 +1122,15 @@ export function AdminSection({
                     initialRoundIndex={initialRoundIndex}
                     onUpdate={(updates) => onUpdateTable(activeTable.id, updates)}
                     onUndo={onUndoTable}
-                    onDelete={() => {
+                    onDelete={async () => {
                       const tableId = activeTable.id;
                       const tableTitle = activeTable.title || (isEn ? "Untitled table" : "未命名闖關表");
-                      onDeleteTable(tableId);
+                      const entryId = await onDeleteTable(tableId);
+                      if (entryId === null) return;
                       toast({
                         title: isEn ? `Deleted "${tableTitle}"` : `已刪除「${tableTitle}」`,
                         action: onUndoTable ? (
-                          <ToastAction altText={isEn ? "Undo" : "復原"} onClick={onUndoTable}>
+                          <ToastAction altText={isEn ? "Undo" : "復原"} onClick={() => onUndoTable(entryId)}>
                             {isEn ? "Undo" : "復原"}
                           </ToastAction>
                         ) : undefined,

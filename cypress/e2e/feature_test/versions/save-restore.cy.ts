@@ -11,17 +11,15 @@
  *
  * ── 版本鏈的機制（決定這支的 fixture 怎麼建）───────────────────────
  *
- * plans-context.tsx:532
- *   shouldBeSnapshot = 沒有任何版本 || 版本數 % 10 === 0 || **不是自動存檔**
- *
- * 所以 **手動存檔一律是整份 snapshot**；只存差異的 `patch` 只會從「離開編輯器時
- * 的自動存檔」產生。要測到還原鏈（plans-context.tsx:503-510 逐個套用 delta 的
- * 迴圈），就一定得真的離開編輯器一次 —— 而且要走應用內的換頁，見 leaveEditor。
+ * #3 併發保護之後，所有新建立的版本（含離開編輯器時的自動存檔）一律存成
+ * 獨立的整份 `snapshot`，避免多人從相同基準同時寫入時把 `patch` 錯接成混合內容。
+ * 舊版 `patch` 差異鏈的重建與刪基準後實體化保護仍保留，本檔改用 emulator fixture
+ * 直接造舊格式 `patch` 來持續守住相容性。
  *
  * 實測出來的版本筆數變化（2026-10-16，dev server）：
  *   進編輯器        → +1 snapshot（名字是 "Auto Save - HH:MM"，見下方 ⚠️）
  *   手動存檔        → +1 snapshot
- *   按返回離開      → +1 patch
+ *   按返回離開      → +1 自動存檔（isAuto: true，現為獨立 snapshot）
  *
  * ⚠️ 「進編輯器就多一筆」是 **dev 專屬**的假象：React Strict Mode 在 dev 會把
  *    effect 跑成 mount → cleanup → mount，而卸載時的自動存檔就掛在那個 cleanup 上
@@ -54,6 +52,7 @@ interface VersionDoc {
   name: string;
   versionName?: string;
   createdAt: number;
+  isAuto?: boolean;
   type: 'snapshot' | 'patch';
   snapshot?: Record<string, unknown>;
   delta?: unknown;
@@ -228,14 +227,18 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
 
   const newestFirst = (docs: VersionDoc[]) => [...docs].sort((a, b) => b.createdAt - a.createdAt);
 
-  /** 等到 patch 型版本累積到 n 筆（每按一次返回 +1），回傳**由舊到新**的 patch 清單 */
-  const patchesUntil = (n: number, reason: string) =>
+  /** 等到自動存檔（isAuto: true）累積到 n 筆（可限定 createdAt > afterCreatedAt），回傳**由舊到新**清單 */
+  const autoSavesUntil = (n: number, reason: string, afterCreatedAt = 0) =>
     cy
-      .dbDocsUntil<VersionDoc>('planVersions', (docs) => docs.filter((v) => v.type === 'patch').length >= n, {
-        reason,
-      })
+      .dbDocsUntil<VersionDoc>(
+        'planVersions',
+        (docs) => docs.filter((v) => v.isAuto === true && v.planId === target() && v.createdAt > afterCreatedAt).length >= n,
+        { reason },
+      )
       .then((docs) =>
-        docs.filter((v) => v.type === 'patch').sort((a, b) => a.createdAt - b.createdAt),
+        docs
+          .filter((v) => v.isAuto === true && v.planId === target() && v.createdAt > afterCreatedAt)
+          .sort((a, b) => a.createdAt - b.createdAt),
       );
 
   it('第 20 筆差異版本能跨頁找到同時戳基準，還原後重載仍正確', () => {
@@ -326,31 +329,41 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
 
   // ── 2. 還原鏈（這條才會走到 jsondiffpatch）────────────────────
 
-  it('還原「離開編輯器時自動存的」版本 —— 要沿著快照＋delta 鏈重建回那個時間點', () => {
+  it('還原「離開編輯器時自動存的」版本 —— 獨立快照可精準回到那個時間點', () => {
     openEditor();
     typePurpose(V1);
     saveNamedVersion('基準版');
+    let baseCreatedAt = 0;
+    cy.dbDocsUntil<VersionDoc>(
+      'planVersions',
+      (docs) => docs.some((v) => v.name === '基準版'),
+      { reason: '手動存檔應該產生一筆名為「基準版」的版本' },
+    ).then((docs) => {
+      baseCreatedAt = docs.find((v) => v.name === '基準版')!.createdAt;
+    });
     closeSidebar();
 
-    // V2 → 離開 → 自動存檔。這一筆是 patch 型（只存跟基準版的差異）
+    // V2 → 離開 → 自動存檔（#3 起改存獨立 snapshot，避免多人併發寫入混合欄位）
     typePurpose(V2);
-    // 新增人員陣列時 jsondiffpatch 會把陣列包在變更 tuple 裡。
     const lead = '版本測試關主';
     cy.getByTestId('editor-field-leadMember').find('input').type(lead).blur();
     cy.dbDocsUntil<PlanDoc>('lessonPlans',
       docs => docs.find(doc => doc.id === target())?.leadAssignees?.[0]?.name === lead,
-      { reason: '關主配對欄位應該先寫入，才能測到陣列差異' },
+      { reason: '關主配對欄位應該先寫入，才能確認快照完整保存陣列' },
     );
     leaveEditor();
 
     let autoVersionId = '';
-    patchesUntil(1, '按返回離開應該自動補一筆 patch 型版本（PlanEditor.tsx:585 的卸載處理器）').then(
-      (patches) => {
-        expect(patches[0].delta, 'patch 型版本必須有 delta，否則還原時無從重建').to.exist;
-        expect(JSON.parse(String(patches[0].delta)).leadAssignees).to.deep.equal([[{ name: lead, uid: null }]]);
-        expect(patches[0].snapshot, 'patch 型版本不該帶整份快照').to.not.exist;
-        autoVersionId = patches[0].id;
-      },
+    cy.then(() =>
+      autoSavesUntil(1, '按返回離開應該自動補一筆獨立 snapshot 版本', baseCreatedAt).then(
+        (autoSaves) => {
+          expect(autoSaves[0].type, '新自動存檔應存成獨立 snapshot（#3）').to.eq('snapshot');
+          expect(autoSaves[0].isAuto).to.eq(true);
+          expect(String(autoSaves[0].snapshot?.purpose ?? '')).to.include(V2);
+          expect(autoSaves[0].snapshot?.leadAssignees).to.deep.equal([{ name: lead, uid: null }]);
+          autoVersionId = autoSaves[0].id;
+        },
+      ),
     );
 
     // 再改一次並離開，讓要還原的那一筆**不是最新的**
@@ -358,7 +371,7 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     openEditor();
     typePurpose(V3);
     leaveEditor();
-    patchesUntil(2, '第二次離開應該再補一筆 patch');
+    cy.then(() => autoSavesUntil(2, '第二次離開應該再補一筆自動存檔', baseCreatedAt));
 
     openEditor();
     cy.editorField('purpose').should('contain.text', V3);
@@ -372,7 +385,7 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     cy.getByTestId('editor-field-leadMember').find('input').should('have.value', lead);
     cy.editorField('purpose').should('not.contain.text', V3);
 
-    waitPurposeInDb(V2, '還原 patch 型版本後，資料庫應該回到 V2（基準快照 ＋ 一個 delta）').then(
+    waitPurposeInDb(V2, '還原自動存檔後，資料庫應該回到 V2').then(
       (docs) => {
         expect(purposeInDb(docs), '不該還留著 V3').to.not.include(V3);
         expect(purposeInDb(docs), '也不該退回到更早的 V1').to.not.include(V1);
@@ -389,6 +402,14 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     openEditor();
     typePurpose(V1);
     saveNamedVersion('基準版');
+    let baseCreatedAt = 0;
+    cy.dbDocsUntil<VersionDoc>(
+      'planVersions',
+      (docs) => docs.some((v) => v.name === '基準版'),
+      { reason: '手動存檔應該產生一筆名為「基準版」的版本' },
+    ).then((docs) => {
+      baseCreatedAt = docs.find((v) => v.name === '基準版')!.createdAt;
+    });
     closeSidebar();
 
     cy.editorField('purpose').click();
@@ -407,11 +428,13 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     cy.location('pathname').should('eq', '/plans');
 
     waitPurposeInDb(tail, '教案本身要有最後幾個字');
-    patchesUntil(1, '離開時要自動存一筆').then((patches) => {
-      const delta = String(patches[0].delta);
-      expect(delta, '版本要有內文的最後幾個字').to.include(tail);
-      expect(delta, '版本要有剛改的地點').to.include(place);
-    });
+    cy.then(() =>
+      autoSavesUntil(1, '離開時要自動存一筆', baseCreatedAt).then((autoSaves) => {
+        expect(autoSaves[0].type).to.eq('snapshot');
+        expect(String(autoSaves[0].snapshot?.purpose ?? ''), '版本要有內文的最後幾個字').to.include(tail);
+        expect(String(autoSaves[0].snapshot?.location ?? ''), '版本要有剛改的地點').to.include(place);
+      }),
+    );
   });
 
   it('有核取清單的版本還原後，清單要原樣回來（這條抓到真 bug）', () => {
@@ -437,65 +460,57 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
 
   // ── 3. 刪掉基準快照之後，歷史不可以跟著失效 ──────────────────
 
-  it('把 patch 依賴的基準快照刪掉之後，那些自動存檔仍然還原得回來', () => {
-    openEditor();
-    typePurpose(V1);
-    saveNamedVersion('基準版');
-    closeSidebar();
-
-    typePurpose(V2);
-    leaveEditor();
-
-    let autoId = '';
-    let basesToDelete: string[] = [];
-    patchesUntil(1, '應該有一筆離開時的自動存檔').then((patches) => {
-      autoId = patches[0].id;
-      return cy.dbDocs<VersionDoc>('planVersions').then((docs) => {
-        // 這一筆 patch 重建時會往回找「createdAt 不晚於它、最近的 snapshot」。
-        // 把**所有**可能當基準的 snapshot 都刪掉，才真的驗到「鏈被截斷之後還救不救得回來」。
-        // （dev 會多一筆掛載時的 Auto Save snapshot，正式環境只有「基準版」那一筆 ——
-        //   所以這裡用查出來的清單，不寫死筆數。）
-        basesToDelete = newestFirst(docs)
-          .filter((v) => v.type === 'snapshot' && v.createdAt <= patches[0].createdAt)
-          .sort((a, b) => a.createdAt - b.createdAt)
-          .map((v) => v.id);
-        expect(basesToDelete.length, '至少要有一筆 snapshot 當基準，否則這條測試的前提不成立')
-          .to.be.greaterThan(0);
+  it('把 patch 依賴的基準快照刪掉之後，舊格式自動存檔仍然還原得回來', () => {
+    // #3 起新自動存檔皆為 snapshot；這裡直接用 emulator fixture 造舊格式 snapshot → patch 鏈，
+    // 繼續守住刪掉基準 snapshot 時會把下一筆 patch 實體化的相容保護。
+    cy.dbDocs<PlanDoc>('lessonPlans').then((plans) => {
+      const original = plans.find((p) => p.id === target())!;
+      const now = Date.now();
+      cy.task('db:patchDoc', {
+        collection: 'planVersions',
+        id: 'legacy-base',
+        data: {
+          id: 'legacy-base',
+          planId: target(),
+          name: '基準版',
+          createdAt: now - 20_000,
+          isAuto: false,
+          type: 'snapshot',
+          snapshot: { ...original, purpose: V1 },
+        },
+      });
+      cy.task('db:patchDoc', {
+        collection: 'planVersions',
+        id: 'legacy-patch',
+        data: {
+          id: 'legacy-patch',
+          planId: target(),
+          name: 'Auto Save - Legacy',
+          createdAt: now - 10_000,
+          isAuto: true,
+          type: 'patch',
+          delta: JSON.stringify({ purpose: [V1, V2] }),
+        },
       });
     });
 
-    // 使用者在面板裡把這些版本刪掉 —— 他的意圖只是清掉幾筆紀錄，
-    // 不是「讓後面每一筆都變成還原不回來的廢資料」
-    cy.then(() => {
-      openEditor();
-      basesToDelete.forEach((id) => deleteVersionViaUi(id));
-    });
+    openEditor();
+    deleteVersionViaUi('legacy-base');
 
-    cy.then(() => {
-      cy.dbDocsUntil<VersionDoc>(
-        'planVersions',
-        (docs) => basesToDelete.every((id) => !docs.some((v) => v.id === id)),
-        { reason: '被刪掉的版本應該真的從資料庫消失' },
-      );
-    });
+    cy.dbDocsUntil<VersionDoc>(
+      'planVersions',
+      (docs) => !docs.some((v) => v.id === 'legacy-base'),
+      { reason: '被刪掉的基準快照應該真的從資料庫消失' },
+    );
 
     // 再把目前內容改成 V3，這樣「還原成功」與「什麼都沒做」的結果不同
-    cy.then(() => {
-      typePurpose(V3);
-      restoreVersion(autoId);
-    });
+    typePurpose(V3);
+    restoreVersion('legacy-patch');
 
-    // 還原必須真的回到 V2。
-    //
-    // 修好之前這裡會紅，而且紅得很誤導 —— 畫面跳「已還原版本」、欄位停在 V3：
-    // getFullVersionState 找不到基準快照就回傳**目前這份教案**
-    // （plans-context.tsx:501 原本的寫法），等於把 V3 原封不動寫回去，
-    // 而呼叫端不 await 也不看結果就報成功。
-    // 修法是刪 snapshot 時先把下一筆 patch 實體化成 snapshot，讓鏈接得回去。
     cy.toastText().should('include', '已還原版本');
     cy.editorField('purpose').should('contain.text', V2);
     cy.editorField('purpose').should('not.contain.text', V3);
-    waitPurposeInDb(V2, '刪掉基準快照之後，自動存檔仍然要還原得回 V2').then((docs) => {
+    waitPurposeInDb(V2, '刪掉基準快照之後，舊格式 patch 仍然要還原得回 V2').then((docs) => {
       expect(purposeInDb(docs), '還原後不該還是 V3（那代表還原其實什麼都沒做）').to.not.include(V3);
     });
   });
@@ -560,7 +575,11 @@ describe('教案編輯器：版本存檔與還原 (admin)', () => {
     openEditor();
     typePurpose(V1);
     leaveEditor();
-    patchesUntil(1, '離開編輯器應該自動存一筆，讓最後一筆版本的內容等於現況');
+    cy.dbDocsUntil<VersionDoc>(
+      'planVersions',
+      (docs) => docs.some((v) => v.isAuto === true && v.planId === target() && String(v.snapshot?.purpose ?? '').includes(V1)),
+      { reason: '離開編輯器應該自動存一筆，讓最後一筆版本的內容等於現況' },
+    );
 
     openEditor();
     cy.editorField('purpose').should('contain.text', V1);
