@@ -63,6 +63,16 @@ import {
   OTTER_RIG_META,
   type OtterPartKey,
 } from "@/lib/mascot/otter-meta";
+import {
+  drawShimaBirdWithTail,
+  drawShimaSparkle,
+  getTintedShimaSprite,
+  loadShimaImages,
+  pickShimaFlapPose,
+  SHIMA_RIG_META,
+  type ShimaBodyPoseKey,
+  type ShimaPartKey,
+} from "@/lib/mascot/shima-enaga-meta";
 import { isLateNightHour } from "@/lib/mascot/draw-logic";
 import {
   buildCampCountdownReaction,
@@ -318,6 +328,7 @@ export function EmberCompanionLayer() {
   const enabled = useMascotStore((s) => s.enabled);
   const selectedMascotId = useMascotStore((s) => s.selectedMascotId);
   const isOtter = selectedMascotId === "otter";
+  const isShima = selectedMascotId === "shima-enaga";
   const drawOpen = useMascotStore((s) => s.drawOpen);
   const accentHex = useMascotStore((s) => s.accentHex);
   const celebrateTick = useMascotStore((s) => s.celebrateTick);
@@ -587,8 +598,10 @@ export function EmberCompanionLayer() {
     let disposed = false;
     let rafId = 0;
     const isOtterMode = configRef.current.selectedMascotId === "otter";
+    const isShimaMode = configRef.current.selectedMascotId === "shima-enaga";
     let images: Record<EmberPartKey, HTMLImageElement> | null = null;
     let otterImages: Record<OtterPartKey, HTMLImageElement> | null = null;
+    let shimaImages: Record<ShimaPartKey, HTMLImageElement> | null = null;
 
     const getSize = () => {
       const cfg = configRef.current;
@@ -664,10 +677,12 @@ export function EmberCompanionLayer() {
 
     const cloth = Array.from({ length: 6 }, (_, i) => new Spring(-0.1 - i * 0.018));
 
-    // Unified bottom-anchored mochi springs shared by both Ember V2 and Otter (zero slice tearing)
+    // Unified bottom-anchored mochi springs shared across Ember V2, Otter, and Shima-enaga
     const otterSquash = new Spring();
     const otterTilt = new Spring();
     const otterHop = new Spring();
+    const shimaTail = new Spring();
+    let shimaFlapPhase = 0;
     let otterStars: Array<{ x: number; y: number; r: number; vx: number; vy: number; delay: number; seed: number }> = [];
     let otterStarsT = 0;
     const emitOtterSparkles = (x: number, y: number) => {
@@ -855,7 +870,15 @@ export function EmberCompanionLayer() {
           }
         }
       } else if (mode === "air") {
-        velY += 1180 * DT;
+        if (isShimaMode) {
+          // Gentle wing-flapping flutter-glide landing for 小雪球
+          shimaFlapPhase += DT * 12.2;
+          const wingLift = Math.floor(shimaFlapPhase) % 4 === 2 ? -170 : 0;
+          velY += (460 - velY * 4.4 + wingLift) * DT;
+          velX *= Math.exp(-DT * 1.4);
+        } else {
+          velY += 1180 * DT;
+        }
         posX += velX * DT;
         posY += velY * DT;
         const margin = 44;
@@ -930,6 +953,23 @@ export function EmberCompanionLayer() {
       if (otterHop.x < 0) {
         otterHop.x = 0;
         otterHop.v = Math.max(0, otterHop.v * -0.15);
+      }
+
+      if (isShimaMode) {
+        if (mode === "lifted") {
+          shimaFlapPhase += DT * 13.8;
+        } else if (mode === "walk" && Math.abs(Math.sin(simTime * 11)) > 0.62) {
+          shimaFlapPhase += DT * 14.0;
+        }
+        const shimaTailTarget =
+          mode === "lifted" || mode === "air"
+            ? Math.sin(shimaFlapPhase * Math.PI * 0.5) * 0.22
+            : pose === "tremble"
+              ? Math.sin(simTime * 38) * 0.25
+              : simTime < strokeUntil
+                ? Math.sin(simTime * 4.5) * 0.14
+                : Math.sin(simTime * 2.2) * 0.08;
+        shimaTail.tick(shimaTailTarget, 120, 11);
       }
 
       for (let i = 0; i < 6; i++) {
@@ -1110,7 +1150,132 @@ export function EmberCompanionLayer() {
       }
     };
 
+    const renderShima = () => {
+      if (!canvas.width || !shimaImages) return;
+      const scaleOut = canvas.width / CW;
+      ctx.setTransform(scaleOut, 0, 0, scaleOut, 0, 0);
+      ctx.clearRect(0, 0, CW, CH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      const cfg = configRef.current;
+      const dark = cfg.theme === "dark";
+      const accent = cfg.accentHex || "#F97316";
+      const breathe = Math.sin(simTime * 2.2);
+      const standingAlpha = 1 - sleepBlend;
+
+      if (standingAlpha > 0.005) {
+        const overrideActive = exprOverride && simTime < exprOverride.until ? exprOverride.expr : null;
+        const celebT = celebrateUntil - simTime;
+        const activeExpr: EmberExpression =
+          overrideActive ??
+          (trembleBlend > 0.3
+            ? "panic"
+            : mode === "lifted" || mode === "air"
+              ? "curious"
+              : simTime < strokeUntil
+                ? "cozy"
+                : celebT > 0
+                  ? "happy"
+                  : curiousBlend > 0.35
+                    ? "curious"
+                    : "normal");
+        const isStroking = activeExpr === "cozy" && simTime < strokeUntil;
+        const walkHop = mode === "walk" ? Math.abs(Math.sin(simTime * 11)) * 10 : 0;
+        const celebJump = celebT > 0 ? Math.abs(Math.sin(celebT * 8.4)) * 16 : 0;
+        const hopY = Math.max(0, otterHop.x) + walkHop + celebJump;
+        const isFlapping = mode === "lifted" || mode === "air" || (mode === "walk" && walkHop > 6.2);
+        const poseKey: ShimaBodyPoseKey = isFlapping
+          ? pickShimaFlapPose(shimaFlapPhase)
+          : activeExpr === "panic"
+            ? "bird_tremble"
+            : activeExpr === "happy"
+              ? "bird_cheer"
+              : "bird_idle";
+
+        const shiver =
+          activeExpr === "panic" && mode !== "lifted" && mode !== "air"
+            ? Math.sin(simTime * 46) * 2.2
+            : 0;
+        const purr = isStroking ? 0.022 * Math.sin(simTime * 6) : 0;
+        const q = clamp(otterSquash.x + purr, -0.18, 0.16);
+        const sx = clamp(1 - q * 1.05 - 0.008 * breathe, 0.84, 1.18);
+        const sy = clamp(1 + q + 0.01 * breathe, 0.82, 1.18);
+        const footY = GROUND_Y + 2;
+        const shS = clamp(1 - hopY / 130, 0.52, 1.08);
+
+        ctx.save();
+        ctx.globalAlpha = standingAlpha;
+
+        ctx.save();
+        ctx.translate(CW / 2, footY);
+        ctx.scale(44 * shS * sx, 7.2 * shS);
+        const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        sg.addColorStop(0, "rgba(42,24,12,0.23)");
+        sg.addColorStop(1, "rgba(42,24,12,0)");
+        ctx.fillStyle = sg;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+
+        const lookX =
+          mode === "walk"
+            ? facing * 2.5
+            : cursorInside && mode !== "lifted"
+              ? clamp((cursorLocal.x - CW / 2) / 52, -2.5, 2.5)
+              : 0;
+
+        drawShimaBirdWithTail(
+          ctx,
+          shimaImages,
+          poseKey,
+          CW / 2 + shiver,
+          footY - hopY,
+          126,
+          shimaTail.x,
+          activeExpr,
+          simTime,
+          accent,
+          { sx, sy, rot: otterTilt.x, flipX: mode === "walk" && facing > 0, lookX, dark },
+        );
+
+        if (activeExpr === "cozy") {
+          drawShimaSparkle(ctx, CW / 2 - 42, footY - 114 + Math.sin(simTime * 5) * 3, 5.5, "#FBBF24");
+          drawShimaSparkle(ctx, CW / 2 + 44, footY - 102 + Math.cos(simTime * 4.2) * 3, 4.8, "#F472B6");
+        }
+        ctx.restore();
+      }
+
+      if (sleepBlend > 0.005) {
+        const smeta = SHIMA_RIG_META.bird_sleep;
+        const simg = getTintedShimaSprite(shimaImages, "bird_sleep", accent);
+        const w = 136;
+        const h = w * (smeta.h / smeta.w);
+        const x = CW / 2 - w * 0.5;
+        const y = GROUND_Y - h * smeta.bottom + 5 * (1 - sleepBlend);
+        ctx.save();
+        ctx.globalAlpha = sleepBlend;
+        ctx.translate(x, y);
+        ctx.scale(1, 1 + 0.015 * breathe);
+        ctx.drawImage(simg, 0, 0, w, h);
+        for (let i = 0; i < 3; i++) {
+          const qq = mod(simTime * 0.34 + i / 3, 1);
+          ctx.save();
+          ctx.globalAlpha = Math.sin(PI * qq) * sleepBlend;
+          ctx.translate(w * 0.8 + qq * 24, h * 0.16 - qq * 32);
+          ctx.font = `700 ${Math.round(10 + qq * 7)}px Georgia,serif`;
+          ctx.fillStyle = dark ? "#eed9be" : "#604536";
+          ctx.fillText(qq > 0.55 ? "Z" : "z", 0, 0);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    };
+
     const render = () => {
+      if (isShimaMode) {
+        renderShima();
+        return;
+      }
       if (isOtterMode) {
         renderOtter();
         return;
@@ -1185,7 +1350,24 @@ export function EmberCompanionLayer() {
           const nodes: Pt[] = [add(knotPt, V(0, (split - k.y) * scScale))];
           const angles: number[] = [];
           const seg = ((sm.h - split) * scScale) / 6;
-          for (let i = 0; i < 6; i++) {
+          if (isShimaMode) {
+        if (mode === "lifted") {
+          shimaFlapPhase += DT * 13.8;
+        } else if (mode === "walk" && Math.abs(Math.sin(simTime * 11)) > 0.62) {
+          shimaFlapPhase += DT * 14.0;
+        }
+        const shimaTailTarget =
+          mode === "lifted" || mode === "air"
+            ? Math.sin(shimaFlapPhase * Math.PI * 0.5) * 0.22
+            : pose === "tremble"
+              ? Math.sin(simTime * 38) * 0.25
+              : simTime < strokeUntil
+                ? Math.sin(simTime * 4.5) * 0.14
+                : Math.sin(simTime * 2.2) * 0.08;
+        shimaTail.tick(shimaTailTarget, 120, 11);
+      }
+
+      for (let i = 0; i < 6; i++) {
             const ang = cloth[i].x;
             angles.push(ang);
             nodes.push(add(nodes[i], rot(V(0, seg), ang)));
@@ -1196,7 +1378,24 @@ export function EmberCompanionLayer() {
             const ang = i === 0 ? 0 : i === 6 ? angles[5] : (angles[i - 1] + angles[i]) * 0.5;
             return [add(node, rot(V(-halfL, 0), ang)), add(node, rot(V(halfR, 0), ang))] as const;
           });
-          for (let i = 0; i < 6; i++) {
+          if (isShimaMode) {
+        if (mode === "lifted") {
+          shimaFlapPhase += DT * 13.8;
+        } else if (mode === "walk" && Math.abs(Math.sin(simTime * 11)) > 0.62) {
+          shimaFlapPhase += DT * 14.0;
+        }
+        const shimaTailTarget =
+          mode === "lifted" || mode === "air"
+            ? Math.sin(shimaFlapPhase * Math.PI * 0.5) * 0.22
+            : pose === "tremble"
+              ? Math.sin(simTime * 38) * 0.25
+              : simTime < strokeUntil
+                ? Math.sin(simTime * 4.5) * 0.14
+                : Math.sin(simTime * 2.2) * 0.08;
+        shimaTail.tick(shimaTailTarget, 120, 11);
+      }
+
+      for (let i = 0; i < 6; i++) {
             const y0 = split + ((sm.h - split) * i) / 6;
             const y1 = split + ((sm.h - split) * (i + 1)) / 6;
             quad(
@@ -1526,7 +1725,18 @@ export function EmberCompanionLayer() {
     window.addEventListener("resize", syncCanvasDpr);
 
     syncCanvasDpr();
-    if (isOtterMode) {
+    if (isShimaMode) {
+      loadShimaImages()
+        .then((loaded) => {
+          if (disposed) return;
+          shimaImages = loaded;
+          setIsLoaded(true);
+          rafId = window.requestAnimationFrame(tick);
+        })
+        .catch(() => {
+          // Silently degrade if assets fail to load.
+        });
+    } else if (isOtterMode) {
       loadOtterImages()
         .then((loaded) => {
           if (disposed) return;
@@ -1617,8 +1827,8 @@ export function EmberCompanionLayer() {
         <button
           type="button"
           data-testid="ember-quick-draw"
-          aria-label={isOtter ? "抱籤筒抽籤" : "拉霸抽籤"}
-          title={isOtter ? "叫出抱籤筒" : "叫出拉霸機"}
+          aria-label={isOtter ? "抱籤筒抽籤" : isShima ? "風鈴籤牌抽籤" : "拉霸抽籤"}
+          title={isOtter ? "叫出抱籤筒" : isShima ? "叫出風鈴籤牌" : "叫出拉霸機"}
           onClick={() => {
             const rect = rootRef.current?.getBoundingClientRect();
             const origin = rect
@@ -1655,7 +1865,9 @@ export function EmberCompanionLayer() {
         aria-label={
           isOtter
             ? "海獺夥伴：輕點互動、拖曳提起，或按 Enter 打開抱籤筒抽籤"
-            : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
+            : isShima
+              ? "小雪球夥伴：輕點互動、拖曳飛起來，或按 Enter 打開風鈴籤牌抽籤"
+              : "小炭火夥伴：輕點互動、拖曳提起，或按 Enter 打開拉霸抽籤"
         }
         onMouseEnter={revealActionsTemporarily}
         onKeyDown={(e) => {

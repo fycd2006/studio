@@ -14,9 +14,11 @@ import {
   pickEmberReaction,
   pickMascotReaction,
   pickOtterReaction,
+  pickShimaReaction,
   type EmberInteractionKind,
   type OtterInteractionKind,
 } from "../../src/lib/mascot/ember-dialogue";
+import { pickShimaFlapPose } from "../../src/lib/mascot/shima-enaga-meta";
 import {
   DEFAULT_MASCOT_ACCENT_HEX,
   resolveUserGroupAccentHex,
@@ -133,12 +135,61 @@ describe("小炭火拉霸抽籤與寵物邏輯", () => {
     assert.equal(isLateNightHour(22), false);
   });
 
-  it("resolveAvailableMascotId 僅接受已開放的角色（ember / otter），其餘退回 ember", () => {
+  it("resolveAvailableMascotId 僅接受已開放的角色（ember / otter / shima-enaga），其餘退回 ember", () => {
     assert.equal(resolveAvailableMascotId("ember"), "ember");
     assert.equal(resolveAvailableMascotId("otter"), "otter");
+    assert.equal(resolveAvailableMascotId("shima-enaga"), "shima-enaga");
     assert.equal(resolveAvailableMascotId("capybara"), "ember");
     assert.equal(resolveAvailableMascotId("unknown"), "ember");
     assert.equal(resolveAvailableMascotId(null), "ember");
+  });
+
+  it("recolorCyanPixel 支援小雪球睡眠鳥窩軟墊的淺天青選項，不動暖米白與木枝色", () => {
+    const emerald = hexToRgb("#10B981");
+    const opts = { minSat: 0.14, minHue: 175, maxHue: 232 };
+    const [r, g, b] = recolorCyanPixel(162, 214, 240, emerald, opts);
+    assert.ok(g > r && g > b, `預期淺天青軟墊轉為綠色主導，實際 rgb(${r},${g},${b})`);
+    assert.deepEqual(recolorCyanPixel(255, 251, 240, emerald, opts), [255, 251, 240]);
+    assert.deepEqual(recolorCyanPixel(122, 82, 54, emerald, opts), [122, 82, 54]);
+  });
+
+  it("pickShimaFlapPose 正確循環上拍／平展／下拍／平展 4 步拍翅", () => {
+    assert.equal(pickShimaFlapPose(0), "bird_flap");
+    assert.equal(pickShimaFlapPose(1.5), "bird_flap_mid");
+    assert.equal(pickShimaFlapPose(2.9), "bird_flap_down");
+    assert.equal(pickShimaFlapPose(3), "bird_flap_mid");
+    assert.equal(pickShimaFlapPose(4), "bird_flap");
+  });
+
+  it("pickShimaReaction 與 pickMascotReaction('shima-enaga') 回傳正確表情、零 AI 腔並支援去重", () => {
+    const banned = ["辛苦了", "加油喔", "最香", "超棒", "儀式感"];
+    const expected: Record<OtterInteractionKind, string> = {
+      poke: "tickle",
+      headPoke: "curious",
+      pokePanic: "panic",
+      lift: "curious",
+      land: "normal",
+      stroke: "cozy",
+      wake: "sleepy",
+      lateNight: "sleepy",
+      drawSettled: "happy",
+    };
+
+    for (const [kind, expr] of Object.entries(expected) as Array<[OtterInteractionKind, string]>) {
+      for (const roll of [0, 0.25, 0.5, 0.75, 0.99]) {
+        const res = pickShimaReaction(kind, () => roll);
+        assert.ok(res.text.trim().length > 0, `shima:${kind} 不應為空`);
+        assert.equal(res.expression, expr, `shima:${kind} 表情應為 ${expr}`);
+        for (const word of banned) {
+          assert.equal(res.text.includes(word), false, `shima:${kind} 不應包含 ${word}`);
+        }
+      }
+    }
+
+    assert.notEqual(pickShimaReaction("poke", () => 0, "嘿嘿好癢～").text, "嘿嘿好癢～");
+    assert.equal(pickMascotReaction("shima-enaga", "lift", () => 0).expression, "curious");
+    assert.equal(pickMascotReaction("shima-enaga", "stroke", () => 0).expression, "cozy");
+    assert.equal(pickMascotReaction("shima-enaga", "drawSettled", () => 0).expression, "happy");
   });
 
   it("resolveUserGroupAccentHex 依登入成員當前營隊組別解析全域基底色，缺少資料退回預設橘", () => {

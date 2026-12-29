@@ -38,9 +38,15 @@ export function hexToRgb(hex?: string | null): [number, number, number] {
   ];
 }
 
+export interface RecolorCyanOptions {
+  minSat?: number;
+  minHue?: number;
+  maxHue?: number;
+}
+
 /**
- * Recolor knitted sky-cyan scarf pixels (HSV: H in [183, 230], S >= 0.34, V >= 0.35)
- * while preserving shading brightness and leaving warm peach/orange body and
+ * Recolor knitted sky-cyan accessory pixels (default HSV: H in [183, 230], S >= 0.34, V >= 0.35)
+ * while preserving shading brightness and leaving warm body tones and
  * dark-cocoa (#3D2B1F) outlines completely untouched.
  */
 export function recolorCyanPixel(
@@ -48,7 +54,13 @@ export function recolorCyanPixel(
   g: number,
   b: number,
   targetRgb: [number, number, number],
+  options?: RecolorCyanOptions,
 ): [number, number, number] {
+  const minSat = options?.minSat ?? 0.34;
+  const minHue = options?.minHue ?? 183;
+  const maxHue = options?.maxHue ?? 230;
+  const fadeSpan = options?.minSat !== undefined ? Math.max(0.08, minSat * 0.45) : 0.16;
+
   const rn = r / 255;
   const gn = g / 255;
   const bn = b / 255;
@@ -58,7 +70,7 @@ export function recolorCyanPixel(
   if (delta <= 0.0001 || max < 0.35) return [r, g, b];
 
   const sat = delta / max;
-  if (sat < 0.34) return [r, g, b];
+  if (sat < minSat) return [r, g, b];
 
   let hue = 0;
   if (max === rn) hue = ((gn - bn) / delta) % 6;
@@ -67,10 +79,10 @@ export function recolorCyanPixel(
   hue *= 60;
   if (hue < 0) hue += 360;
 
-  if (hue < 183 || hue > 230) return [r, g, b];
+  if (hue < minHue || hue > maxHue) return [r, g, b];
 
-  // Blend edge saturation softly so anti-aliased scarf seams don't fringe.
-  const mask = Math.min(1, Math.max(0, (sat - 0.34) / 0.16));
+  // Blend edge saturation softly so anti-aliased accessory seams don't fringe.
+  const mask = Math.min(1, Math.max(0, (sat - minSat) / fadeSpan));
   const luminance = 0.299 * rn + 0.587 * gn + 0.114 * bn;
   const tr = targetRgb[0] / 255;
   const tg = targetRgb[1] / 255;

@@ -4,7 +4,8 @@ export type MascotId =
   | "otter"
   | "turtle"
   | "hamster"
-  | "red-panda";
+  | "red-panda"
+  | "shima-enaga";
 
 export interface MascotDefinition {
   id: MascotId;
@@ -73,6 +74,16 @@ export const MASCOT_CATALOG: readonly MascotDefinition[] = [
     contraptionEn: "Tote Bag Draw",
     available: false,
     accentHex: "#EA580C",
+  },
+  {
+    id: "shima-enaga",
+    nameZh: "小雪球",
+    nameEn: "Snowball",
+    contraptionZh: "風鈴籤牌",
+    contraptionEn: "Wind Chime",
+    available: true,
+    previewSrc: "/mascots/shima-enaga/bird_idle.webp",
+    accentHex: "#38BDF8",
   },
 ] as const;
 
