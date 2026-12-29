@@ -35,7 +35,10 @@ export function ScheduleCrewView({
 
   if (sortedSlots.length === 0) {
     return (
-      <TonalCard className="px-6 py-12 text-center">
+      <TonalCard
+        className="camp-tab-panel px-6 py-12 text-center motion-reduce:animate-none"
+        data-state="active"
+      >
         <p className="text-sm text-muted-foreground">
           {isEn ? "No schedule items for this day yet." : "這一天目前還沒有流程項目。"}
         </p>
@@ -44,7 +47,11 @@ export function ScheduleCrewView({
   }
 
   return (
-    <div className="space-y-3" data-testid="schedule-crew-view">
+    <div
+      className="camp-tab-panel space-y-3 motion-reduce:animate-none"
+      data-state="active"
+      data-testid="schedule-crew-view"
+    >
       {isToday && (live?.activeSlot || live?.nextSlot) && (
         <div
           data-testid="schedule-live-banner"
@@ -83,7 +90,7 @@ export function ScheduleCrewView({
                 data-testid={`schedule-crew-slot-${slot.id}`}
                 data-live-state={isActive ? "active" : isNext ? "next" : "idle"}
                 className={cn(
-                  "flex min-h-14 items-center gap-3 rounded-2xl py-3 pr-3 transition-colors duration-150 motion-reduce:transition-none sm:gap-5 sm:pr-4",
+                  "flex min-h-14 items-center gap-3 rounded-2xl py-3 pr-3 sm:gap-5 sm:pr-4",
                   // 無色標列補上與 3px 左色條等寬的左內距，讓每列時間與文字垂直對齊
                   hasAccent ? "pl-3 sm:pl-4" : "pl-[15px] sm:pl-[19px]",
                   isActive
@@ -128,7 +135,7 @@ export function ScheduleCrewView({
                       href="/admin?tab=tables"
                       data-testid={`schedule-crew-rotation-link-${slot.id}`}
                       className={cn(
-                        "inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:min-h-9",
+                        "inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-[opacity,transform] duration-150 hover:opacity-90 active:opacity-80 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9",
                         isActive
                           ? "bg-tonal-primary text-tonal-on-primary"
                           : "bg-tonal-primary-soft text-tonal-on-primary-soft",

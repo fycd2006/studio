@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -95,6 +96,7 @@ export function TextCell({
   onSelectSuggestion?: (key: string) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const suggestionListId = useId();
   const [typed, setTyped] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -159,7 +161,12 @@ export function TextCell({
         aria-label={label}
         placeholder={placeholder}
         aria-autocomplete={getSuggestions ? "list" : undefined}
-        aria-expanded={getSuggestions ? menuOpen : undefined}
+        aria-controls={menuOpen && menuPos ? suggestionListId : undefined}
+        aria-activedescendant={
+          menuOpen && menuPos && safeActiveIndex >= 0
+            ? `${suggestionListId}-option-${safeActiveIndex}`
+            : undefined
+        }
         data-schedule-cell={`${position.row}:${position.column}`}
         data-schedule-title-row={position.column === "title" ? position.row : undefined}
         onChange={(e) => {
@@ -240,8 +247,10 @@ export function TextCell({
       {menuOpen && menuPos && typeof document !== "undefined"
         ? createPortal(
             <div
+              id={suggestionListId}
               role="listbox"
               aria-label={label}
+              data-state="open"
               data-testid="schedule-cell-suggest"
               style={{
                 top: `${menuPos.top}px`,
@@ -249,7 +258,7 @@ export function TextCell({
                 minWidth: `${menuPos.width}px`,
                 maxWidth: "320px",
               }}
-              className="fixed z-50 rounded-2xl bg-white p-1 shadow-xl dark:bg-surface-container-high"
+              className="camp-floating fixed z-50 origin-top rounded-2xl bg-white p-1 shadow-xl motion-reduce:animate-none dark:bg-surface-container-high"
             >
               {suggestions.map((item, idx) => {
                 const selected = idx === safeActiveIndex;
@@ -257,12 +266,14 @@ export function TextCell({
                   <button
                     key={item.key}
                     type="button"
+                    id={`${suggestionListId}-option-${idx}`}
                     role="option"
+                    tabIndex={-1}
                     aria-selected={selected}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => acceptSuggestion(item.key)}
                     className={cn(
-                      "flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors",
+                      "flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-opacity duration-150 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary motion-reduce:transition-none md:min-h-9",
                       selected
                         ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                         : "text-foreground hover:bg-surface-container",

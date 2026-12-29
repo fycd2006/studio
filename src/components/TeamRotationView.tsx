@@ -317,7 +317,7 @@ export function TeamRotationView({
                 key={option.id}
                 type="button"
                 onClick={() => selectTeam(option)}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-4 py-3 text-left select-none transition-[background-color,color,transform,box-shadow,filter] duration-150 ease-out hover:bg-tonal-primary-soft active:scale-[0.98] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:hover:bg-tonal-primary-soft"
+                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl bg-surface-container/75 px-4 py-3 text-left select-none transition-[transform,opacity] duration-150 ease-camp-enter hover:bg-tonal-primary-soft motion-safe:active:scale-[0.98] active:opacity-90 motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container-high dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] dark:hover:bg-tonal-primary-soft"
               >
                 <span className="inline-flex min-w-0 items-center gap-3">
                   <span className="font-headline text-sm font-semibold tabular-nums text-tonal-primary">
@@ -328,7 +328,7 @@ export function TeamRotationView({
                   </span>
                 </span>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-fg-secondary opacity-75 transition-[opacity,transform] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:transition-none"
+                  className="h-4 w-4 shrink-0 text-fg-secondary opacity-75 transition-[opacity,transform] duration-150 motion-safe:group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:transition-none"
                   aria-hidden="true"
                 />
               </button>

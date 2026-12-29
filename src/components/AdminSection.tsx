@@ -10,7 +10,10 @@ import type { CampUpdate } from "@/lib/plans-context";
 import { usePlans } from "@/hooks/use-plans";
 import type { PropPatchOp } from "@/lib/plan-props";
 import { AdminTimer } from "@/components/AdminTimer";
-import { StationRotationView } from "@/components/StationRotationView";
+import {
+  StationRotationView,
+  attachRotationScrollCue,
+} from "@/components/StationRotationView";
 import { stationAssignees } from "@/lib/rotation-personnel";
 import { TeamRotationView } from "@/components/TeamRotationView";
 import { CAMP_DAYS, defaultCampDay, localDate, readPickedDay } from "@/lib/camp-day";
@@ -112,10 +115,10 @@ function PropsTabs({ value, onChange, isEn }: { value: PropsTab; onChange: (tab:
           aria-pressed={id === value}
           onClick={() => onChange(id)}
           className={cn(
-            "cursor-pointer whitespace-nowrap text-center text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+            "min-h-11 cursor-pointer whitespace-nowrap rounded-xl text-center text-sm transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
             id === value
               ? "font-bold text-foreground"
-              : "font-normal text-stone-600 hover:text-foreground dark:text-stone-400 dark:hover:text-foreground"
+              : "font-normal text-muted-foreground hover:text-foreground"
           )}
         >
           {isEn ? labelEn : label}
@@ -124,7 +127,7 @@ function PropsTabs({ value, onChange, isEn }: { value: PropsTab; onChange: (tab:
       <span
         aria-hidden
         data-testid="admin-props-tab-underline"
-        className="pointer-events-none absolute bottom-0 left-0 w-1/3 px-1.5 transition-transform duration-300 ease-out motion-reduce:transition-none md:px-6"
+        className="pointer-events-none absolute bottom-0 left-0 w-1/3 px-1.5 transition-transform duration-200 ease-camp-enter motion-reduce:transition-none md:px-6"
         style={{ transform: `translateX(${index * 100}%)` }}
       >
         <span className="block h-[3px] bg-foreground" />
@@ -735,9 +738,9 @@ export function AdminSection({
   };
 
   return (
-    <div className="flex flex-col bg-background text-foreground relative transition-colors font-sans min-h-[100dvh]">
+    <div className="flex flex-col bg-background text-foreground relative font-sans min-h-[100dvh]">
       <div className="flex-1 min-w-0 w-full relative flex flex-col">
-        <div className={cn("w-full pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-[calc(3.75rem+env(safe-area-inset-top))] pb-8 md:pb-12 transition-[padding] duration-200 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
+        <div className={cn("w-full pt-[calc(3.5rem+env(safe-area-inset-top))] md:pt-[calc(3.75rem+env(safe-area-inset-top))] pb-8 md:pb-12 flex-1 flex flex-col", activeMainTab === 'props' ? "px-0 pb-0" : "px-4 sm:px-6 md:px-8 lg:px-10")}>
           <Tabs value={activeMainTab} onValueChange={handleMainTabChange} className={cn("w-full flex flex-col items-stretch flex-1", activeMainTab === 'props' ? "space-y-0" : "space-y-4 sm:space-y-6")}>
 
             {activeMainTab === 'props' && (
@@ -865,7 +868,7 @@ export function AdminSection({
                             aria-pressed={active}
                             onClick={() => setRotationView({ scope: viewScope, view: option.id })}
                             className={cn(
-                              "relative py-1.5 text-sm whitespace-nowrap transition-colors cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                              "relative min-h-11 min-w-11 py-1.5 text-sm whitespace-nowrap transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
                               active ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
                             )}
                           >
@@ -1070,7 +1073,10 @@ export function AdminSection({
 
                 {/* Multi-Table Switcher Strip (only shown when day has > 1 table) */}
                 {filteredTables.length > 1 && (
-                  <div className="no-print mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5 px-0.5">
+                  <div
+                    ref={attachRotationScrollCue}
+                    className="no-print mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain py-1 px-1"
+                  >
                     {filteredTables.map(item => {
                       const active = activeTable?.id === item.id;
                       return (
@@ -1081,7 +1087,7 @@ export function AdminSection({
                           aria-pressed={active}
                           onClick={() => setSelectedTableId(item.id)}
                           className={cn(
-                            "h-9 md:h-8 shrink-0 rounded-full px-3.5 text-xs font-medium whitespace-nowrap transition-[background-color,color,transform] duration-150 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none cursor-pointer",
+                            "h-11 md:h-8 shrink-0 rounded-full px-3.5 text-xs font-medium whitespace-nowrap transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary motion-reduce:transition-none cursor-pointer",
                             active
                               ? "bg-tonal-primary text-tonal-on-primary"
                               : "bg-surface-container text-muted-foreground hover:bg-surface-container-high hover:text-foreground",

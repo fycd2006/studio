@@ -154,8 +154,8 @@ function CheckCell({ mark: { icon: Icon, tone, label }, name, value, disabled, f
         "group grid h-10 w-full touch-manipulation select-none place-items-center rounded-[4px]",
         first ? "rounded-l-[10px]" : "rounded-r-[10px]",
         "bg-surface-container text-fg-secondary dark:bg-white/[0.11] dark:text-fg-secondary",
-        "transition-[filter,background-color,color] duration-150 active:duration-0 motion-reduce:transition-none",
-        "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        "transition-none",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary",
         "enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-[0.85] dark:enabled:hover:brightness-125 dark:enabled:active:brightness-150",
         // 鎖定時讓點擊落到外層，才能提示要先解鎖
         "disabled:pointer-events-none disabled:data-[state=unchecked]:opacity-85",
@@ -164,7 +164,7 @@ function CheckCell({ mark: { icon: Icon, tone, label }, name, value, disabled, f
     >
       <Icon
         aria-hidden
-        className="size-[1.125rem] transition-transform duration-200 ease-camp-spring group-enabled:group-active:scale-75 group-data-[state=checked]:scale-110 motion-reduce:transition-none"
+        className="size-[1.125rem] transition-transform duration-150 ease-camp-spring motion-safe:group-enabled:group-active:scale-90 motion-safe:group-data-[state=checked]:scale-110 motion-reduce:transition-none"
         strokeWidth={2.1}
       />
     </CheckboxPrimitive.Root>
@@ -280,7 +280,7 @@ function ProgressStrip({ marks, values, remaining, groups }: {
             {group.map((tone, i) => (
               <span
                 key={i}
-                className={cn("min-w-0 flex-1 transition-colors duration-200 motion-reduce:transition-none", SEGMENT_COLOR[tone], dense ? "first:rounded-l-sm last:rounded-r-sm" : "rounded-sm")}
+                className={cn("min-w-0 flex-1 transition-none", SEGMENT_COLOR[tone], dense ? "first:rounded-l-sm last:rounded-r-sm" : "rounded-sm")}
               />
             ))}
           </div>
@@ -342,7 +342,7 @@ function Band({ children, group, marks, progress }: {
             animate={{ scale: 1 }}
             transition={M3_SPRING_FAST_SPATIAL}
             className={cn(
-              "shrink-0 whitespace-nowrap text-xs tabular-nums transition-colors duration-200 motion-reduce:transition-none",
+              "shrink-0 whitespace-nowrap text-xs tabular-nums transition-none",
               complete ? ICON_COLOR.done : MUTED,
             )}
           >
@@ -351,7 +351,7 @@ function Band({ children, group, marks, progress }: {
         )}
         <div className={cn(CHECK_COLS, "shrink-0")}>
           {marks.map(({ label, short }) => (
-            <span key={label} className={cn("whitespace-nowrap text-center text-[11px] font-medium md:text-xs", MUTED)}>{short}</span>
+            <span key={label} className={cn("whitespace-nowrap text-center text-xs font-medium", MUTED)}>{short}</span>
           ))}
         </div>
       </div>

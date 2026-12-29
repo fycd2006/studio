@@ -12,6 +12,68 @@ import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
 import { M3_SPRING_FAST_SPATIAL, triggerHaptic } from "@/lib/m3-motion";
 import { useTranslation } from "@/lib/i18n-context";
 
+export function attachRotationScrollCue(node: HTMLDivElement | null) {
+  if (!node) return;
+
+  let frame = 0;
+  const previousMask = node.style.maskImage;
+  const previousWebkitMask = node.style.webkitMaskImage;
+
+  const update = () => {
+    frame = 0;
+    const max = node.scrollWidth - node.clientWidth;
+    const left = node.scrollLeft > 4;
+    const right = max - node.scrollLeft > 4;
+    const focused = node.contains(document.activeElement);
+
+    const mask = max <= 4 || focused
+      ? "none"
+      : `linear-gradient(to right, ${left ? "transparent" : "black"} 0, black 12px, black calc(100% - 12px), ${right ? "transparent" : "black"} 100%)`;
+
+    node.style.maskImage = mask;
+    node.style.webkitMaskImage = mask;
+  };
+
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(update);
+  };
+
+  const resize = new ResizeObserver(schedule);
+  const observeChildren = () => {
+    resize.disconnect();
+    resize.observe(node);
+    Array.from(node.children).forEach((child) => resize.observe(child));
+  };
+
+  const mutations = new MutationObserver(() => {
+    observeChildren();
+    schedule();
+  });
+
+  observeChildren();
+  mutations.observe(node, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
+  node.addEventListener("scroll", schedule, { passive: true });
+  node.addEventListener("focusin", schedule);
+  node.addEventListener("focusout", schedule);
+  update();
+
+  return () => {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    mutations.disconnect();
+    node.removeEventListener("scroll", schedule);
+    node.removeEventListener("focusin", schedule);
+    node.removeEventListener("focusout", schedule);
+    node.style.maskImage = previousMask;
+    node.style.webkitMaskImage = previousWebkitMask;
+  };
+}
+
 function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
@@ -150,7 +212,7 @@ export function StationRotationView({
                   triggerHaptic(6);
                 }}
                 className={cn(
-                  "relative h-8 md:h-7 rounded-full px-3 text-xs tabular-nums whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                  "relative h-11 md:h-8 rounded-full px-3 text-xs tabular-nums whitespace-nowrap select-none cursor-pointer transition-[color,transform,opacity] duration-150 ease-out active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
                   active
                     ? "text-tonal-on-primary-soft font-semibold"
                     : "text-muted-foreground hover:text-foreground font-medium",
@@ -174,13 +236,13 @@ export function StationRotationView({
           <div className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             {clampedGlobalRound !== liveRoundIdx && (
               <div className="hidden sm:inline-flex items-center gap-1.5">
-                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
                   {isEn ? "Preview" : "預覽中"}
                 </span>
                 <button
                   type="button"
                   onClick={() => { setFocusedRound(liveRoundIdx); triggerHaptic(6); }}
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+                  className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-2.5 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                 >
                   <RotateCcw className="size-3" aria-hidden="true" />
                   <span className="tabular-nums whitespace-nowrap">{isEn ? `Back to R${liveRoundIdx + 1}` : `回到第 ${liveRoundIdx + 1} 輪`}</span>
@@ -192,7 +254,7 @@ export function StationRotationView({
               aria-label={isEn ? "Previous round" : "上一輪"}
               disabled={clampedGlobalRound <= 0}
               onClick={() => { setFocusedRound(Math.max(0, clampedGlobalRound - 1)); triggerHaptic(6); }}
-              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+              className="flex size-11 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
@@ -202,7 +264,7 @@ export function StationRotationView({
               aria-label={isEn ? "Next round" : "下一輪"}
               disabled={clampedGlobalRound >= maxRounds - 1}
               onClick={() => { setFocusedRound(Math.min(maxRounds - 1, clampedGlobalRound + 1)); triggerHaptic(6); }}
-              className="flex size-10 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+              className="flex size-11 md:size-8 items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-surface-container disabled:active:scale-100 disabled:active:brightness-100 select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
             >
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>
@@ -212,13 +274,13 @@ export function StationRotationView({
 
       {maxRounds > 0 && clampedGlobalRound !== liveRoundIdx && (
         <div className="no-print flex sm:hidden items-center justify-between gap-2 px-0.5">
-          <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+          <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-amber-500/15 px-2.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
             {isEn ? "Preview" : "預覽中"}
           </span>
           <button
             type="button"
             onClick={() => { setFocusedRound(liveRoundIdx); triggerHaptic(6); }}
-            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+            className="inline-flex h-11 md:h-9 shrink-0 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft select-none cursor-pointer transition-[transform,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
           >
             <RotateCcw className="size-3" aria-hidden="true" />
             <span className="tabular-nums whitespace-nowrap">{isEn ? `Back to R${liveRoundIdx + 1}` : `回到第 ${liveRoundIdx + 1} 輪`}</span>
@@ -228,7 +290,8 @@ export function StationRotationView({
 
       {maxRounds > 1 && (
         <div
-          className="no-print flex items-center justify-center gap-0.5 overflow-x-auto no-scrollbar overscroll-x-contain px-0.5"
+          ref={attachRotationScrollCue}
+          className="no-print flex items-center justify-start gap-0.5 overflow-x-auto no-scrollbar overscroll-x-contain px-0.5 [&>button:first-child]:ml-auto [&>button:last-child]:mr-auto"
           role="group"
           aria-label="切換輪次"
         >
@@ -240,15 +303,15 @@ export function StationRotationView({
               aria-pressed={i === clampedGlobalRound}
               aria-current={i === clampedGlobalRound ? "step" : undefined}
               onClick={() => { setFocusedRound(i); triggerHaptic(6); }}
-              className="group flex min-h-[36px] md:min-h-[28px] items-center justify-center px-1.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              className="group flex min-h-11 min-w-11 shrink-0 md:min-h-8 md:min-w-8 items-center justify-center px-1.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  "h-1.5 rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none",
+                  "h-1.5 w-5 origin-center rounded-full transition-transform duration-200 ease-camp-enter motion-reduce:transition-none",
                   i === clampedGlobalRound
-                    ? "w-5 bg-tonal-primary"
-                    : "w-1.5 bg-foreground/20 group-hover:bg-foreground/35",
+                    ? "scale-x-100 bg-tonal-primary"
+                    : "scale-x-[0.3] bg-foreground/20 group-hover:bg-foreground/35",
                 )}
               />
             </button>

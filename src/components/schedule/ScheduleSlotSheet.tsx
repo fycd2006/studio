@@ -611,7 +611,7 @@ export function ScheduleSlotSheet({
               }
             }}
             placeholder={isEn ? "What's happening?" : "這段要做什麼？"}
-            className="min-h-12 w-full scroll-mb-24 rounded-2xl bg-transparent px-2 text-xl font-semibold text-foreground placeholder:text-muted-foreground/70 transition-colors duration-150 motion-reduce:transition-none focus:bg-surface-container/75 focus:outline-none dark:focus:bg-surface-container-high/75"
+            className="min-h-12 w-full scroll-mb-24 rounded-2xl bg-transparent px-2 text-xl font-semibold text-foreground placeholder:text-muted-foreground/70 focus:bg-surface-container/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:focus:bg-surface-container-high/75"
           />
 
           {showTitleSuggestions && (
@@ -698,7 +698,7 @@ export function ScheduleSlotSheet({
                 aria-invalid={timeInvalid || undefined}
                 aria-describedby={timeInvalid ? `${idPrefix}-time-error` : undefined}
                 placeholder="09:00"
-                className="h-11 w-[5.25rem] scroll-mb-24 rounded-full bg-surface-container px-2.5 text-center text-sm font-semibold tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary dark:bg-surface-container-high"
+                className="h-11 w-[5.25rem] scroll-mb-24 rounded-full bg-surface-container px-2.5 text-center text-base font-semibold tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm dark:bg-surface-container-high"
               />
               <span className="text-sm text-muted-foreground" aria-hidden="true">
                 –
@@ -714,7 +714,7 @@ export function ScheduleSlotSheet({
                 aria-label={isEn ? "Subtract 5 minutes" : "減少 5 分鐘"}
                 onPointerDown={keepKeyboardOnTap}
                 onClick={() => adjustDuration(-5)}
-                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground transition-colors duration-150 hover:bg-surface-container-hover active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground transition-colors duration-150 hover:bg-surface-container-hover motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               >
                 <Minus className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -739,7 +739,7 @@ export function ScheduleSlotSheet({
                     });
                   }}
                   placeholder={isEn ? "∞" : "不限"}
-                  className="h-full w-[2.75rem] scroll-mb-24 bg-transparent text-center text-sm font-semibold tabular-nums text-foreground focus:outline-none"
+                  className="h-full w-[2.75rem] scroll-mb-24 rounded-lg bg-transparent text-center text-base font-semibold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary md:text-sm"
                 />
                 {draft.durationMinutes !== null && (
                   <span className="pr-0.5 text-xs text-muted-foreground">
@@ -752,7 +752,7 @@ export function ScheduleSlotSheet({
                 aria-label={isEn ? "Add 5 minutes" : "增加 5 分鐘"}
                 onPointerDown={keepKeyboardOnTap}
                 onClick={() => adjustDuration(5)}
-                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground transition-colors duration-150 hover:bg-surface-container-hover active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground transition-colors duration-150 hover:bg-surface-container-hover motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -875,7 +875,7 @@ export function ScheduleSlotSheet({
                       openAndFocusField("assignee");
                     }
                   }}
-                  className="h-11 min-w-0 flex-1 scroll-mb-24 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none md:text-sm"
+                  className="h-11 min-w-0 flex-1 scroll-mb-24 rounded-lg bg-transparent text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:text-sm"
                 />
               </div>
               {locationSuggestions.length > 0 && (
@@ -925,7 +925,7 @@ export function ScheduleSlotSheet({
                       openAndFocusField("remarks");
                     }
                   }}
-                  className="h-11 min-w-0 flex-1 scroll-mb-24 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none md:text-sm"
+                  className="h-11 min-w-0 flex-1 scroll-mb-24 rounded-lg bg-transparent text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:text-sm"
                 />
               </div>
               {assigneeSuggestions.length > 0 && (
@@ -969,7 +969,7 @@ export function ScheduleSlotSheet({
                 value={draft.remarks}
                 placeholder={isEn ? "Remarks" : "備註"}
                 onChange={(e) => patchDraft({ remarks: e.target.value })}
-                className="w-full scroll-mb-24 resize-none bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none md:text-sm"
+                className="w-full scroll-mb-24 resize-none rounded-lg bg-transparent text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:text-sm"
               />
             </div>
           ) : hasRemarks ? (
@@ -1030,7 +1030,7 @@ export function ScheduleSlotSheet({
                   <button
                     type="button"
                     onClick={addSubItem}
-                    className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full bg-surface-container-high px-3 text-xs font-semibold text-foreground hover:bg-surface-container-hover md:min-h-9"
+                    className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full bg-surface-container-high px-3 text-xs font-semibold text-foreground transition-opacity duration-150 hover:bg-surface-container-hover active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none md:min-h-9"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{isEn ? "Add" : "新增"}</span>
@@ -1038,7 +1038,7 @@ export function ScheduleSlotSheet({
                   <button
                     type="button"
                     onClick={() => setExpandedField(null)}
-                    className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-surface-container px-3 text-xs font-semibold text-muted-foreground hover:bg-surface-container-high md:min-h-9"
+                    className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-surface-container px-3 text-xs font-semibold text-muted-foreground transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none md:min-h-9"
                   >
                     {isEn ? "Done" : "收合"}
                   </button>
@@ -1060,7 +1060,7 @@ export function ScheduleSlotSheet({
                       type="button"
                       onClick={() => removeSubItem(sub.id)}
                       aria-label={isEn ? "Remove sub-item" : "刪除細項"}
-                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-rose-600 hover:bg-rose-500/10 md:h-9 md:w-9 dark:text-rose-400"
+                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-rose-600 transition-opacity duration-150 hover:bg-rose-500/10 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none md:h-9 md:w-9 dark:text-rose-400"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1316,7 +1316,7 @@ export function ScheduleSlotSheet({
 
             {/* 闖關設定 */}
             <div className="space-y-2.5 rounded-xl bg-background/70 p-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1 text-xs font-semibold text-foreground focus-within:ring-2 focus-within:ring-tonal-primary md:min-h-9">
                 <input
                   type="checkbox"
                   checked={isRotation}
@@ -1367,7 +1367,7 @@ export function ScheduleSlotSheet({
                         });
                       }}
                       placeholder="10"
-                      className="h-10 w-full scroll-mb-24 rounded-xl bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm dark:bg-surface-container-high"
+                      className="h-11 w-full scroll-mb-24 rounded-xl md:h-10 bg-surface-container px-3 text-base tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm dark:bg-surface-container-high"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1391,7 +1391,7 @@ export function ScheduleSlotSheet({
                         })
                       }
                       placeholder={isEn ? "e.g., 1 long whistle" : "例如：長哨 1 聲換關"}
-                      className="h-10 w-full scroll-mb-24 rounded-xl bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm dark:bg-surface-container-high"
+                      className="h-11 w-full scroll-mb-24 rounded-xl md:h-10 bg-surface-container px-3 text-base text-foreground focus:outline-none focus:ring-2 focus:ring-tonal-primary md:text-sm dark:bg-surface-container-high"
                     />
                   </div>
                 </div>

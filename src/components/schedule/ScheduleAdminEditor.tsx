@@ -577,7 +577,9 @@ export function ScheduleAdminEditor({
         ? `[data-testid="schedule-card-${slotId}"]`
         : `[data-testid="schedule-row-${slotId}"]`;
       document.querySelector(selector)?.scrollIntoView({
-        behavior: "smooth",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
         block: "nearest",
       });
     });
@@ -778,7 +780,11 @@ export function ScheduleAdminEditor({
     : null;
 
   return (
-    <div className="space-y-4" data-testid="schedule-admin-editor">
+    <div
+      className="camp-tab-panel space-y-4 motion-reduce:animate-none"
+      data-state="active"
+      data-testid="schedule-admin-editor"
+    >
       {/* 備忘與這一天的設定：收成一列，大字體或窄螢幕放不下時自動改為上下堆疊 */}
       <TonalCard className="overflow-hidden">
         <div
@@ -1185,7 +1191,7 @@ export function ScheduleAdminEditor({
                                 {...dragProvided.draggableProps}
                                 data-testid={`schedule-row-${slot.id}`}
                                 className={cn(
-                                  "group transition-colors duration-150",
+                                  "group",
                                   snapshot.isDragging && "table table-fixed bg-surface-container shadow-xl",
                                   isHighlighted
                                     ? "bg-tonal-primary-soft/65"
@@ -1857,7 +1863,7 @@ export function ScheduleAdminEditor({
                     ? "Type a slot, e.g. 1030 Icebreaker 60min @Field"
                     : "寫一段，例如：1030 破冰活動 60分 @操場"
                 }
-                className="h-10 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                className="h-10 min-w-0 flex-1 rounded-lg bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               />
               <TonalPillButton
                 variant="tonal"
@@ -1922,7 +1928,7 @@ export function ScheduleAdminEditor({
                         >
                           <div
                             className={cn(
-                              "flex rounded-2xl bg-white transition-colors duration-150 dark:bg-surface-container",
+                              "flex rounded-2xl bg-white dark:bg-surface-container",
                               isHighlighted
                                 ? "bg-tonal-primary-soft/80 dark:bg-tonal-primary-soft"
                                 : isActive && "bg-tonal-primary-soft dark:bg-tonal-primary-soft",
@@ -2036,7 +2042,7 @@ export function ScheduleAdminEditor({
                                   {matchedTable ? (
                                     <Link
                                       href="/admin?tab=tables"
-                                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-tonal-ok-soft px-3 text-xs font-semibold text-tonal-on-ok-soft"
+                                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-tonal-ok-soft px-3 text-xs font-semibold text-tonal-on-ok-soft transition-opacity duration-150 hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                                     >
                                       <Flag className="h-3.5 w-3.5" aria-hidden="true" />
                                       <span>{matchedTable.title}</span>
@@ -2044,7 +2050,7 @@ export function ScheduleAdminEditor({
                                   ) : isRotation ? (
                                     <Link
                                       href={`/admin?tab=tables&openWizard=1&slotId=${encodeURIComponent(slot.id)}&dayId=${encodeURIComponent(day.id)}`}
-                                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft"
+                                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-tonal-primary-soft px-3 text-xs font-semibold text-tonal-on-primary-soft transition-opacity duration-150 hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
                                     >
                                       <span>{isEn ? "Create Rotation Table" : "尚未排關 → 一鍵排關"}</span>
                                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2118,7 +2124,12 @@ export function ScheduleAdminEditor({
                 data-testid="schedule-quick-add-input-mobile"
                 value={mobileQuickText}
                 onFocus={(e) =>
-                  e.currentTarget.scrollIntoView({ behavior: "smooth", block: "center" })
+                  e.currentTarget.scrollIntoView({
+                    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                      ? "auto"
+                      : "smooth",
+                    block: "center",
+                  })
                 }
                 onChange={(e) => setMobileQuickText(e.target.value)}
                 onPaste={(e) => handleQuickAddPaste(e, true)}
@@ -2135,7 +2146,7 @@ export function ScheduleAdminEditor({
                     ? "Type a slot, e.g. 1030 Icebreaker 60min @Field"
                     : "寫一段，例如：1030 破冰活動 60分 @操場"
                 }
-                className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
+                className="min-h-11 min-w-0 flex-1 rounded-xl bg-transparent text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               />
               <button
                 type="button"
@@ -2144,7 +2155,7 @@ export function ScheduleAdminEditor({
                 title={isEn ? "Add Slot" : "新增時段"}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleQuickAddSubmit(true)}
-                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground hover:bg-surface-container-hover active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-foreground transition-[transform,opacity] duration-150 hover:bg-surface-container-hover active:opacity-80 motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </button>

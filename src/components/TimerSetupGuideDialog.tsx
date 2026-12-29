@@ -299,7 +299,7 @@ export function TimerSetupGuideDialog({
               type="button"
               aria-expanded={showBrandTips}
               onClick={() => setShowBrandTips((prev) => !prev)}
-              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-surface-container-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-surface-container-hover transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <span>各品牌手機防殺背景設定速查（三星／小米／OPPO／vivo／ASUS／Pixel）</span>
               <ChevronDown
@@ -430,10 +430,14 @@ export function TimerSetupNudge({
         <m.aside
           data-testid="timer-setup-nudge"
           aria-label={isEn ? "Alarm setup reminder" : "鬧鐘與通知設定提醒"}
-          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
-          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.22, ease: "easeOut" }}
+          exit={prefersReducedMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+          }
           className="fixed inset-x-3 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-[60] md:inset-x-auto md:bottom-24 md:right-6 md:w-[396px]"
         >
           <div className="rounded-[28px] border border-foreground/[0.08] bg-[#FAF8F5]/[0.97] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.16)] backdrop-blur-xl dark:border-white/[0.10] dark:bg-[#161B1E]/[0.97] dark:shadow-[0_16px_40px_rgba(0,0,0,0.55)]">
@@ -455,7 +459,7 @@ export function TimerSetupNudge({
                 type="button"
                 aria-label={isEn ? "Later" : "稍後再說"}
                 onClick={markSeenAndClose}
-                className="-mr-2 -mt-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                className="-mr-2 -mt-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.97] motion-reduce:transition-none hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>

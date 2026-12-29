@@ -95,6 +95,42 @@ function formatTime(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+function TimerDigits({ seconds }: { seconds: number }) {
+  const prefersReducedMotion = useReducedMotion();
+  const value = formatTime(seconds);
+
+  if (prefersReducedMotion) return <>{value}</>;
+
+  return (
+    <span className="inline-flex items-baseline whitespace-nowrap tabular-nums">
+      {Array.from(value).map((char, index) => {
+        const place = value.length - index;
+
+        if (char === ":") {
+          return <span key={`separator-${place}`}>:</span>;
+        }
+
+        return (
+          <span
+            key={place}
+            className="inline-block overflow-hidden align-baseline"
+          >
+            <m.span
+              key={char}
+              initial={{ y: "12%", opacity: 0.72 }}
+              animate={{ y: "0%", opacity: 1 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className="inline-block"
+            >
+              {char}
+            </m.span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 function formatDurationLabel(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
   const h = Math.floor(safe / 3600);
@@ -289,7 +325,7 @@ function KeypadBody({
           data-testid="timer-keypad-apply"
           disabled={!hasValue}
           onClick={onApplyOnly}
-          className="min-h-9 px-3 text-xs font-medium text-muted-foreground hover:text-foreground rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
+          className="min-h-11 px-3 text-xs font-medium text-muted-foreground hover:text-foreground rounded-full transition-transform duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none cursor-pointer disabled:opacity-0 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         >
           僅套用時間
         </button>
@@ -298,7 +334,7 @@ function KeypadBody({
           data-testid="timer-keypad-clear"
           disabled={!hasValue}
           onClick={onClear}
-          className="min-h-9 px-3 text-xs font-medium text-muted-foreground hover:text-foreground rounded-full transition-colors cursor-pointer disabled:opacity-0 disabled:pointer-events-none"
+          className="min-h-11 px-3 text-xs font-medium text-muted-foreground hover:text-foreground rounded-full transition-transform duration-150 ease-camp-enter motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none cursor-pointer disabled:opacity-0 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         >
           清空
         </button>
@@ -969,7 +1005,7 @@ export function AdminTimer({
           aria-label="計時闖關表"
           value={activeTable.id}
           onChange={(e) => setSelectedTableId(e.target.value)}
-          className="h-10 w-full rounded-full bg-surface-container-high px-4 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          className="h-11 md:h-10 w-full rounded-full bg-surface-container-high px-4 text-base md:text-sm text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
         >
           {dayTables.map((table) => (
             <option key={table.id} value={table.id}>
@@ -1151,7 +1187,7 @@ export function AdminTimer({
               setIsSetupGuideOpen(true);
             }}
             className={cn(
-              "inline-flex min-h-11 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+              "inline-flex min-h-11 sm:min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-transform duration-150 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
               alertReadiness.allReady
                 ? "bg-tonal-ok-soft text-tonal-on-ok-soft hover:brightness-95"
                 : "bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/40 hover:bg-amber-500/20 dark:text-amber-300",
@@ -1218,7 +1254,7 @@ export function AdminTimer({
                 title={isKeypadOpen ? "收合數字鍵盤" : "設定新時間"}
                 onClick={() => (isKeypadOpen ? setIsKeypadOpen(false) : openKeypad())}
                 className={cn(
-                  "h-9 w-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 active:scale-[0.94] motion-reduce:transition-none",
+                  "h-11 w-11 md:h-9 md:w-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.94] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                   isFinished
                     ? "bg-black/10 text-tonal-on-alert-soft hover:bg-black/15"
                     : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
@@ -1310,7 +1346,7 @@ export function AdminTimer({
                 strokeDasharray={mainDialCircumference}
                 strokeDashoffset={mainDialOffset}
                 className={cn(
-                  "transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none",
+                  "transition-none",
                   isFinished
                     ? "stroke-current timer-finished-alert"
                     : isCritical
@@ -1348,7 +1384,7 @@ export function AdminTimer({
                       : "text-foreground",
                 )}
               >
-                {formatTime(timer.remaining)}
+                <TimerDigits seconds={timer.remaining} />
               </div>
 
               {!isLocked && (
@@ -1359,7 +1395,7 @@ export function AdminTimer({
                   title="重設時間"
                   onClick={() => setIsConfirmOpen(true)}
                   className={cn(
-                    "mt-4 h-10 w-10 rounded-full inline-flex items-center justify-center cursor-pointer transition-[background-color,transform] duration-150 active:scale-[0.94] motion-reduce:transition-none",
+                    "mt-4 h-11 w-11 rounded-full inline-flex items-center justify-center cursor-pointer transition-transform duration-150 ease-camp-enter motion-safe:active:scale-[0.94] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                     isFinished
                       ? "text-tonal-on-alert-soft hover:bg-black/10"
                       : "text-foreground hover:bg-surface-container-high",
@@ -1385,7 +1421,7 @@ export function AdminTimer({
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                 isFinished
                   ? "bg-tonal-on-alert-soft text-tonal-alert-soft"
-                  : "bg-tonal-alert text-white",
+                  : "bg-tonal-alert text-white dark:text-background",
               )}
             >
               <BellOff className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1490,7 +1526,7 @@ export function AdminTimer({
                       className={cn(
                         "inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                         isRinging
-                          ? "bg-tonal-alert text-white hover:opacity-90"
+                          ? "bg-tonal-alert text-white dark:text-background hover:opacity-90"
                           : isFinished
                             ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
                             : "bg-surface-container text-foreground hover:bg-surface-container-hover",
@@ -1577,7 +1613,7 @@ export function AdminTimer({
                     className={cn(
                       "inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-full cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                       isRinging
-                        ? "bg-tonal-alert text-white hover:opacity-90"
+                        ? "bg-tonal-alert text-white dark:text-background hover:opacity-90"
                         : isFinished
                           ? "bg-tonal-on-alert-soft/15 text-tonal-on-alert-soft hover:bg-tonal-on-alert-soft/25"
                           : "bg-surface-container text-foreground hover:bg-surface-container-hover",
@@ -1762,7 +1798,7 @@ export function AdminTimer({
             aria-modal="true"
             aria-label={t("SAVER_MODE")}
             className={cn(
-              "fixed inset-0 z-[9999] flex flex-col items-center justify-between px-6 py-8 select-none transition-colors duration-200",
+              "fixed inset-0 z-[9999] flex flex-col items-center justify-between px-6 py-8 select-none",
               saverTheme === "daylight"
                 ? "bg-white text-slate-950"
                 : "bg-black text-slate-200",
@@ -1857,7 +1893,7 @@ export function AdminTimer({
                   strokeDasharray={saverCircumference}
                   strokeDashoffset={saverOffset}
                   className={cn(
-                    "transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none",
+                    "transition-none",
                     isFinished && "timer-finished-alert",
                   )}
                 />
@@ -1893,7 +1929,7 @@ export function AdminTimer({
                   )}
                   style={{ fontSize: "clamp(3.25rem, 14vw, 5.25rem)" }}
                 >
-                  {formatTime(timer.remaining)}
+                  <TimerDigits seconds={timer.remaining} />
                 </div>
                 <span
                   className={cn(
@@ -1915,7 +1951,7 @@ export function AdminTimer({
                     stopAlarm();
                   }}
                   className={cn(
-                    "inline-flex min-h-12 items-center gap-2 rounded-full px-6 text-sm font-semibold cursor-pointer transition-opacity hover:opacity-90",
+                    "inline-flex min-h-12 items-center gap-2 rounded-full px-6 text-sm font-semibold cursor-pointer transition-[transform,opacity] duration-150 hover:opacity-90 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current focus-visible:ring-offset-2",
                     saverTheme === "daylight"
                       ? "bg-red-700 text-white"
                       : "bg-[#FFB4AB] text-[#690005]",

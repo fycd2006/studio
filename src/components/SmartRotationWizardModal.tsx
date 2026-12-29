@@ -1,6 +1,8 @@
 "use client"
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { m, useReducedMotion } from "framer-motion";
+import { attachRotationScrollCue } from "@/components/StationRotationView";
 import type { LessonPlan, RotationTableData } from "@/types/plan";
 import { generateRotationSchedule, type GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { previewRotationSummary } from "@/lib/rotation-health";
@@ -237,6 +239,7 @@ export function SmartRotationWizardModal({
   };
 
   // 換步驟後焦點跟著過去，鍵盤和報讀軟體才不會停在已經消失的按鈕上
+  const prefersReducedMotion = useReducedMotion();
   const shownStep = useRef(step);
   useEffect(() => {
     if (shownStep.current === step) return;
@@ -304,11 +307,19 @@ export function SmartRotationWizardModal({
         ))}
       </div>
 
-      <div
+      <m.div
+        key={step}
         ref={bodyRef}
         tabIndex={-1}
         data-testid={`rotation-step-${step}`}
-        className="min-w-0 space-y-4 focus:outline-none md:-mx-3 md:-my-1 md:max-h-[56vh] md:overflow-y-auto md:px-3 md:py-1"
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+        }
+        className="min-w-0 space-y-4 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary md:-mx-3 md:-my-1 md:max-h-[56vh] md:overflow-y-auto md:px-3 md:py-1"
       >
         {step === 1 && (
           <>
@@ -505,7 +516,7 @@ export function SmartRotationWizardModal({
               aria-label="換一個活動或日期"
               title="換一個活動或日期"
               className={cn(
-                "-my-1 flex min-h-11 max-w-full items-center gap-2 rounded-full text-sm text-muted-foreground transition-colors hover:text-foreground cursor-pointer",
+                "-my-1 flex min-h-11 max-w-full items-center gap-2 rounded-full text-sm text-muted-foreground transition-transform duration-150 ease-camp-enter hover:text-foreground motion-safe:active:scale-[0.97] motion-reduce:transition-none cursor-pointer",
                 FOCUS_RING,
               )}
             >
@@ -529,7 +540,13 @@ export function SmartRotationWizardModal({
                   )}
                 </div>
 
-                <div className="overflow-x-auto rounded-2xl" tabIndex={0} role="region" aria-label="闖關表預覽">
+                <div
+                  ref={attachRotationScrollCue}
+                  className="overflow-x-auto overscroll-x-contain rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="闖關表預覽"
+                >
                   <table data-testid="rotation-preview" className="w-full border-separate border-spacing-0 text-xs tabular-nums">
                     <thead>
                       <tr>
@@ -627,7 +644,7 @@ export function SmartRotationWizardModal({
                                 disabled={!resting && restIds.length >= restLimit}
                                 onClick={() => toggleRest(s.id)}
                                 className={cn(
-                                  "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full px-3.5 text-xs cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none md:min-h-9",
+                                  "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full px-3.5 text-xs cursor-pointer transition-transform duration-150 motion-safe:enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none md:min-h-9",
                                   FOCUS_RING,
                                   resting
                                     ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
@@ -650,7 +667,7 @@ export function SmartRotationWizardModal({
             )}
           </>
         )}
-      </div>
+      </m.div>
 
       <div className="sticky -bottom-2 z-10 flex gap-2 bg-white pb-2 pt-2 dark:bg-surface-container md:static md:pb-0">
         {step > 1 && (

@@ -553,7 +553,7 @@ export function SchedulePageClient() {
             ) : undefined
           }
           actions={
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               {canEdit && (
                 <>
                   <TonalPillButton
@@ -654,7 +654,7 @@ export function SchedulePageClient() {
                   <DropdownMenuItem
                     data-testid="schedule-export-docx"
                     onSelect={() => void handleExport("docx")}
-                    className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] hover:bg-surface-container-high"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus:bg-surface-container-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[highlighted]:bg-surface-container-high motion-reduce:transition-none md:min-h-9"
                   >
                     <FileText className="h-4 w-4 text-tonal-primary" aria-hidden="true" />
                     <span>Word (.docx)</span>
@@ -662,7 +662,7 @@ export function SchedulePageClient() {
                   <DropdownMenuItem
                     data-testid="schedule-export-xlsx"
                     onSelect={() => void handleExport("xlsx")}
-                    className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] hover:bg-surface-container-high"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus:bg-surface-container-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[highlighted]:bg-surface-container-high motion-reduce:transition-none md:min-h-9"
                   >
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     <span>Excel (.xlsx)</span>

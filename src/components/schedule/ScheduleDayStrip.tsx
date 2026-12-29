@@ -45,6 +45,10 @@ export function ScheduleDayStrip({
   const [allDaysOpen, setAllDaysOpen] = useState(false);
   const tablistRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [scrollEdges, setScrollEdges] = useState({
+    left: false,
+    right: false,
+  });
 
   const useCompactBar = Boolean(compact && days.length > 5);
   const isManyDays = days.length > 10;
@@ -86,6 +90,41 @@ export function ScheduleDayStrip({
       behavior: reducedMotion ? "auto" : "smooth",
     });
   }, [showMobileScroller, activeDay, days.length]);
+
+  useEffect(() => {
+    const container = tablistRef.current;
+    if (!showMobileScroller || !container) return;
+
+    const updateEdges = () => {
+      const maxScroll = Math.max(
+        0,
+        container.scrollWidth - container.clientWidth,
+      );
+      const left = container.scrollLeft > 1;
+      const right = maxScroll - container.scrollLeft > 1;
+
+      setScrollEdges((prev) =>
+        prev.left === left && prev.right === right
+          ? prev
+          : { left, right },
+      );
+    };
+
+    updateEdges();
+
+    const observer = new ResizeObserver(updateEdges);
+    observer.observe(container);
+    for (const tab of tabRefs.current.values()) {
+      observer.observe(tab);
+    }
+
+    container.addEventListener("scroll", updateEdges, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      container.removeEventListener("scroll", updateEdges);
+    };
+  }, [showMobileScroller, days, isEn]);
 
   // 「全部日期」抽屜依階段連續區段分組（組員精簡列或超過 10 天時使用）
   const phaseGroups = useMemo(() => {
@@ -142,7 +181,9 @@ export function ScheduleDayStrip({
     const target = days[nextIndex];
     if (!target) return;
     onSelectDay(target.id);
-    tabRefs.current.get(target.id)?.focus();
+    tabRefs.current.get(target.id)?.focus({
+      preventScroll: showMobileScroller,
+    });
   };
 
   const activeShortName = dayShortName(activeDay, days, isEn);
@@ -163,7 +204,7 @@ export function ScheduleDayStrip({
       style={gridStyle}
       className={cn(
         showMobileScroller
-          ? "no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto pr-5 md:grid md:grid-cols-[var(--day-cols-md)] md:gap-1 md:overflow-visible md:pr-0"
+          ? "no-scrollbar relative flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 md:grid md:grid-cols-[var(--day-cols-md)] md:gap-1 md:overflow-visible md:p-0"
           : useCompactBar
             ? "hidden min-w-0 flex-1 gap-1 md:grid md:grid-cols-[var(--day-cols-md)]"
             : "grid min-w-0 flex-1 grid-cols-[var(--day-cols-sm)] gap-1 md:grid-cols-[var(--day-cols-md)]",
@@ -194,10 +235,10 @@ export function ScheduleDayStrip({
             onClick={() => onSelectDay(day.id)}
             onKeyDown={(e) => handleTabKeyDown(e, index)}
             className={cn(
-              "inline-flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl px-1 text-center transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:px-1.5",
+              "inline-flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl px-1 text-center transition-[transform,opacity] duration-150 ease-camp-enter active:opacity-85 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-1.5",
               showMobileScroller && "min-w-[4.25rem] shrink-0 md:min-w-0",
               selected
-                ? "bg-tonal-primary text-tonal-on-primary shadow-sm"
+                ? "bg-tonal-primary text-tonal-on-primary shadow-sm motion-safe:animate-[camp-fade-in_160ms_ease-out] motion-reduce:animate-none"
                 : "bg-surface-container text-foreground hover:bg-surface-container-high",
             )}
           >
@@ -257,7 +298,7 @@ export function ScheduleDayStrip({
             }}
             aria-label={isEn ? "Previous day" : "前一天"}
             title={isEn ? "Previous day" : "前一天"}
-            className="flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-surface-container text-foreground transition-colors duration-150 hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            className="flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-surface-container text-foreground transition-colors duration-150 enabled:hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -266,6 +307,7 @@ export function ScheduleDayStrip({
             type="button"
             data-testid="schedule-day-current"
             aria-haspopup="dialog"
+            aria-expanded={allDaysOpen}
             aria-label={
               isEn
                 ? `${activeFullLabel}, All days`
@@ -297,8 +339,9 @@ export function ScheduleDayStrip({
               </>
             )}
             <span
+              key={activeDay.id}
               className={cn(
-                "text-sm font-semibold leading-tight",
+                "text-sm font-semibold leading-tight motion-safe:animate-[camp-fade-in_160ms_ease-out] motion-reduce:animate-none",
                 activeDay.phase === "other"
                   ? "min-w-0 truncate"
                   : "shrink-0 whitespace-nowrap",
@@ -321,7 +364,7 @@ export function ScheduleDayStrip({
             }}
             aria-label={isEn ? "Next day" : "後一天"}
             title={isEn ? "Next day" : "後一天"}
-            className="flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-surface-container text-foreground transition-colors duration-150 hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            className="flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-surface-container text-foreground transition-colors duration-150 enabled:hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -339,7 +382,17 @@ export function ScheduleDayStrip({
             {tablistNode}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-background to-transparent md:hidden"
+              className={cn(
+                "pointer-events-none absolute inset-y-0 left-0 z-10 w-5 bg-gradient-to-r from-background to-transparent transition-opacity duration-150 motion-reduce:transition-none md:hidden",
+                scrollEdges.left ? "opacity-100" : "opacity-0",
+              )}
+            />
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-y-0 right-0 z-10 w-5 bg-gradient-to-l from-background to-transparent transition-opacity duration-150 motion-reduce:transition-none md:hidden",
+                scrollEdges.right ? "opacity-100" : "opacity-0",
+              )}
             />
           </div>
         ) : (
@@ -351,6 +404,8 @@ export function ScheduleDayStrip({
             type="button"
             data-testid="schedule-all-days"
             onClick={() => setAllDaysOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={allDaysOpen}
             aria-label={isEn ? "All days" : "全部日期"}
             title={isEn ? "All days" : "全部日期"}
             className="flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-surface-container text-foreground transition-colors duration-150 hover:bg-surface-container-high motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:hidden"
@@ -409,6 +464,7 @@ export function ScheduleDayStrip({
                       <button
                         key={day.id}
                         type="button"
+                        aria-pressed={selected}
                         data-testid={`schedule-all-day-${day.id}`}
                         onClick={() => {
                           onSelectDay(day.id);

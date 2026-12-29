@@ -860,7 +860,7 @@ export function ReminderSoundDialog({
               onClick={isRecording ? stopRecording : () => void startRecording()}
               className={cn(
                 "min-h-11 w-full",
-                isRecording && "bg-tonal-alert text-white hover:bg-tonal-alert/90",
+                isRecording && "bg-tonal-alert text-white dark:text-background hover:bg-tonal-alert/90",
               )}
             >
               {isRecording ? (
@@ -909,8 +909,10 @@ export function ReminderSoundDialog({
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container">
                 <div
-                  className="h-full rounded-full bg-tonal-primary transition-[width] duration-75 motion-reduce:transition-none"
-                  style={{ width: `${Math.max(4, Math.round(inputLevel * 100))}%` }}
+                  className="h-full w-full origin-left rounded-full bg-tonal-primary transition-transform duration-75 ease-out motion-reduce:transition-none"
+                  style={{
+                    transform: `scaleX(${Math.min(1, Math.max(0.04, inputLevel))})`,
+                  }}
                 />
               </div>
             </div>
@@ -1002,13 +1004,13 @@ export function ReminderSoundDialog({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
+                    "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full",
                     options.broadcastPolish ? "bg-tonal-primary" : "bg-foreground/25",
                   )}
                 >
                   <span
                     className={cn(
-                      "inline-block h-4 w-4 rounded-full bg-white shadow transition-transform motion-reduce:transition-none",
+                      "inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-150 ease-camp-enter motion-reduce:transition-none",
                       options.broadcastPolish ? "translate-x-6" : "translate-x-1",
                     )}
                   />
@@ -1065,7 +1067,7 @@ export function ReminderSoundDialog({
                             setOptions((prev) => ({ ...prev, autoTuneScale: scale.value }));
                           }}
                           className={cn(
-                            "min-h-10 rounded-full text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
+                            "min-h-11 rounded-full text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary",
                             active
                               ? "bg-tonal-primary-soft text-tonal-on-primary-soft"
                               : "bg-surface-container text-muted-foreground hover:text-foreground",
@@ -1089,7 +1091,7 @@ export function ReminderSoundDialog({
                   onClick={() => togglePreviewBytes("draft-processed", processed.wavBytes)}
                   className={cn(
                     "min-h-11 flex-1",
-                    activePreviewKey === "draft-processed" && "bg-tonal-alert text-white hover:bg-tonal-alert/90",
+                    activePreviewKey === "draft-processed" && "bg-tonal-alert text-white dark:text-background hover:bg-tonal-alert/90",
                   )}
                 >
                   {activePreviewKey === "draft-processed" ? (
@@ -1113,7 +1115,7 @@ export function ReminderSoundDialog({
                   onClick={() => togglePreviewBytes("draft-raw", draft.rawWavBytes)}
                   className={cn(
                     "min-h-11",
-                    activePreviewKey === "draft-raw" && "bg-tonal-alert text-white hover:bg-tonal-alert/90",
+                    activePreviewKey === "draft-raw" && "bg-tonal-alert text-white dark:text-background hover:bg-tonal-alert/90",
                   )}
                 >
                   {activePreviewKey === "draft-raw" ? (
