@@ -7,6 +7,63 @@ import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "lucide-react";
 import { VersionReleaseNotes } from "@/components/VersionReleaseNotes";
 import { useOverlayScrim } from "@/lib/theme-color";
+import { useAlarmAlert } from "@/lib/alarm-audio";
+
+function ReleaseDialogSurface({
+  children,
+  onDismiss,
+}: {
+  children: React.ReactNode;
+  onDismiss: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  React.useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || !dialog.isConnected) return;
+
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    if (!dialog.open && typeof dialog.showModal === "function") {
+      try {
+        dialog.showModal();
+      } catch {
+        /* ignore if already open or detached */
+      }
+    }
+
+    return () => {
+      if (dialog.open) dialog.close();
+
+      if (
+        opener?.isConnected &&
+        opener !== document.body &&
+        !opener.matches(":disabled") &&
+        !opener.closest('[inert], [aria-hidden="true"]') &&
+        document.activeElement === document.body
+      ) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="whats-new-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onDismiss();
+      }}
+      className="fixed inset-0 m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-foreground backdrop:bg-transparent open:flex open:items-center open:justify-center open:p-4"
+    >
+      {children}
+    </dialog>
+  );
+}
 
 export function WhatsNewDialog() {
   const [isOpen, setIsOpen] = useState(false);
@@ -14,7 +71,10 @@ export function WhatsNewDialog() {
   const latestIdRef = useRef<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
-  useOverlayScrim(isOpen, 0.6);
+  const alarmAlert = useAlarmAlert();
+  const isVisible = isOpen && alarmAlert === null;
+
+  useOverlayScrim(isVisible, 0.6);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,24 +145,10 @@ export function WhatsNewDialog() {
     }
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-        if (latestIdRef.current) {
-          window.localStorage.setItem("lastSeenReleaseId", latestIdRef.current);
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen]);
-
   return (
     <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+      {isVisible && (
+        <ReleaseDialogSurface key="whats-new" onDismiss={handleDismiss}>
           <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -112,24 +158,28 @@ export function WhatsNewDialog() {
             onClick={handleDismiss}
           />
           <m.div
-            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 20 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 20 }}
-            transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", damping: 25, stiffness: 300 }}
-            className="relative w-full max-w-lg bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.98] backdrop-blur-3xl rounded-[28px] shadow-2xl overflow-hidden border border-foreground/[0.08] flex flex-col max-h-[85vh]"
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, y: 6 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+            }
+            className="relative w-full max-w-lg bg-[#FAF8F5]/[0.98] dark:bg-[#161B1E]/[0.98] backdrop-blur-3xl rounded-[28px] shadow-2xl overflow-hidden border border-foreground/[0.08] flex flex-col max-h-[min(85dvh,calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))]"
           >
             <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3 sm:px-6">
               <div className="flex items-center gap-2.5">
                 <span className="flex size-8 items-center justify-center rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400">
                   <Sparkles className="size-4" aria-hidden="true" />
                 </span>
-                <h2 className="text-lg font-semibold text-foreground">最新更新</h2>
+                <h2 id="whats-new-title" className="text-lg font-semibold text-foreground">最新更新</h2>
               </div>
               <Button variant="ghost" size="icon" aria-label="關閉更新通知" onClick={handleDismiss}>
                 <X className="size-4" />
               </Button>
             </div>
-            <div className="min-h-0 space-y-6 overflow-y-auto p-4 sm:p-6">
+            <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain p-4 sm:p-6">
               {missedVersions.map((entry, index) => <VersionReleaseNotes key={entry.id} entry={entry} defaultOpen={index === 0} />)}
             </div>
 
@@ -137,13 +187,13 @@ export function WhatsNewDialog() {
             <div className="p-6 pt-4 bg-white/50 dark:bg-[#0B1012]/50 backdrop-blur-md border-t border-stone-200/80 dark:border-white/10">
               <Button
                 onClick={handleDismiss}
-                className="w-full h-12 rounded-full bg-tonal-primary hover:bg-tonal-primary/90 text-tonal-on-primary font-semibold text-sm active:scale-[0.98] transition-[background-color,transform]"
+                className="w-full h-12 rounded-full bg-tonal-primary hover:bg-tonal-primary/90 text-tonal-on-primary font-semibold text-sm motion-safe:active:scale-[0.98] transition-transform duration-150 motion-reduce:transition-none"
               >
                 開始體驗 / Let's Go
               </Button>
             </div>
           </m.div>
-        </div>
+        </ReleaseDialogSurface>
       )}
     </AnimatePresence>
   );

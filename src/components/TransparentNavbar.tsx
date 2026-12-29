@@ -35,7 +35,6 @@ import { detectBrowserEnv } from "@/lib/browser-env";
 import { isCapacitorNative } from "@/lib/capacitor-bridge";
 import { OPEN_ANDROID_INSTALL_PROMPT_EVENT } from "@/lib/apk-download";
 import {
-  M3_SPRING_DEFAULT_SPATIAL,
   M3_SPRING_FAST_SPATIAL,
   triggerHaptic,
 } from "@/lib/m3-motion";
@@ -94,12 +93,13 @@ function MenuGlyph({ open, hovered = false }: { open: boolean; hovered?: boolean
       <m.span
         initial={false}
         animate={{
-          width: open || hovered ? 14 : 9,
+          scaleX: open || hovered ? 1 : 9 / 14,
+          x: open || hovered ? 0 : 2.5,
           y: open ? 0 : 4.5,
           rotate: open ? -45 : 0,
         }}
         transition={springTransition}
-        className="absolute right-0 top-1/2 -mt-[0.8px] h-[1.6px] origin-center rounded-full bg-current"
+        className="absolute right-0 top-1/2 -mt-[0.8px] h-[1.6px] w-[14px] origin-center rounded-full bg-current"
       />
     </span>
   );
@@ -107,9 +107,9 @@ function MenuGlyph({ open, hovered = false }: { open: boolean; hovered?: boolean
 
 function menuButtonClass(open: boolean) {
   return cn(
-    "group relative h-9 w-9 inline-flex items-center justify-center rounded-full cursor-pointer select-none",
+    "group relative h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer select-none md:h-9 md:w-9",
     "after:absolute after:-inset-1 after:content-[''] md:after:hidden",
-    "transition-[background-color,color,box-shadow,transform,filter] duration-150 ease-out",
+    "transition-transform duration-150 ease-camp-enter",
     "active:scale-[0.94] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none motion-reduce:active:scale-100",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
     open
@@ -469,7 +469,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             triggerHaptic(6);
             setIsCampSwitcherExpanded((prev) => !prev);
           }}
-          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition-[background-color,transform] duration-150 hover:bg-white/70 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/[0.06] md:min-h-9"
+          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition-transform duration-150 hover:bg-white/70 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/[0.06] md:min-h-9"
         >
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground">{t("CURRENT_CAMP")}</p>
@@ -490,10 +490,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           {isCampSwitcherExpanded && (
             <m.div
               key="camp-switcher-list"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+              }
               className="overflow-hidden"
             >
               <div className="max-h-48 space-y-1 overflow-y-auto pt-1.5">
@@ -513,7 +517,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                           closeMenus();
                         }}
                         className={cn(
-                          "flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9",
+                          "flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[13px] transition-transform duration-150 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-9",
                           isSelected
                             ? "bg-white font-semibold text-foreground ring-1 ring-tonal-primary/25 shadow-[0_1px_2px_rgba(37,30,25,0.06)] dark:bg-surface-container dark:ring-tonal-primary/35"
                             : "font-medium text-fg-secondary hover:bg-white/75 hover:text-foreground dark:hover:bg-surface-container/80",
@@ -557,11 +561,11 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 triggerHaptic(6);
                 setIsQuickAddExpanded((prev) => !prev);
               }}
-              className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-white/60 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/[0.06] md:min-h-9"
+              className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2 py-1 text-sm font-medium text-foreground transition-transform duration-150 hover:bg-white/60 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/[0.06] md:min-h-9"
             >
               <span className="inline-flex items-center gap-2.5">
                 <Plus
-                  className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+                  className="h-4 w-4 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
                   aria-hidden="true"
                 />
                 <span>{t("QUICK_ADD_PLAN")}</span>
@@ -579,10 +583,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               {isQuickAddExpanded && (
                 <m.div
                   key="quick-add-chips"
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: "auto", opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_DEFAULT_SPATIAL}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+                  }
                   className="overflow-hidden"
                 >
                   {safeGroups.length > 0 ? (
@@ -600,7 +608,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                                 language === "zh" ? group.nameZh : group.nameEn,
                               );
                             }}
-                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white px-2.5 py-2 text-left text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(37,30,25,0.06)] ring-1 ring-foreground/[0.04] transition-[background-color,color,transform,filter] duration-150 ease-out hover:bg-tonal-primary-soft hover:text-tonal-on-primary-soft active:scale-[0.97] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:bg-tonal-primary-soft md:min-h-9"
+                            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-white px-2.5 py-2 text-left text-[13px] font-medium text-foreground shadow-[0_1px_2px_rgba(37,30,25,0.06)] ring-1 ring-foreground/[0.04] transition-transform duration-150 ease-out hover:bg-tonal-primary-soft hover:text-tonal-on-primary-soft motion-safe:active:scale-[0.97] active:brightness-95 dark:active:brightness-110 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:bg-surface-container dark:ring-0 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:bg-tonal-primary-soft md:min-h-9"
                           >
                             <span
                               className="h-2 w-2 shrink-0 rounded-full"
@@ -631,11 +639,11 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             triggerHaptic(6);
             void toggleAudioUnlock();
           }}
-          className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+          className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-transform duration-150 hover:bg-surface-container/80 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
         >
           <span className="inline-flex items-center gap-2.5">
             <Volume2
-              className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+              className="h-4 w-4 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
               aria-hidden="true"
             />
             <span>{audioUnlocked ? t("AUDIO_DISABLE") : t("AUDIO_ENABLE")}</span>
@@ -662,10 +670,10 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             triggerHaptic(6);
             enterBlackoutMode();
           }}
-          className="group flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+          className="group flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-2xl px-3 text-sm font-medium text-foreground transition-transform duration-150 hover:bg-surface-container/80 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
         >
           <Monitor
-            className="h-4 w-4 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            className="h-4 w-4 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
           <span>{t("ENTER_SAVER_MODE")}</span>
@@ -701,12 +709,44 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
+                tabIndex={isSelected || (!themeMounted && value === "light") ? 0 : -1}
+                onKeyDown={(event) => {
+                  const { key, currentTarget } = event;
+
+                  if (
+                    !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)
+                  ) return;
+
+                  const radios = Array.from(
+                    currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                      '[role="radio"]',
+                    ) ?? [],
+                  );
+
+                  if (radios.length < 2) return;
+
+                  const index = radios.indexOf(currentTarget);
+                  const next =
+                    key === "Home"
+                      ? 0
+                      : key === "End"
+                        ? radios.length - 1
+                        : (index +
+                            (key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1) +
+                            radios.length) %
+                          radios.length;
+
+                  event.preventDefault();
+                  event.stopPropagation();
+                  radios[next]?.focus({ preventScroll: true });
+                  radios[next]?.click();
+                }}
                 onClick={() => {
                   triggerHaptic(8);
                   setTheme(value);
                 }}
                 className={cn(
-                  "relative inline-flex min-h-10 cursor-pointer select-none items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-8",
+                  "relative inline-flex min-h-11 min-w-11 cursor-pointer select-none items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-opacity duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-8",
                   isSelected
                     ? "text-foreground"
                     : "text-fg-secondary hover:text-foreground",
@@ -751,14 +791,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             }
           }}
           className={cn(
-            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-transform duration-150 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
             pathname === "/admin" && adminTab === "props"
               ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
               : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
           )}
         >
           <Package2
-            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
           <span>{isEn ? "Props Overview" : "道具總覽"}</span>
@@ -768,14 +808,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           href="/history"
           onClick={closeMenus}
           className={cn(
-            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-transform duration-150 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
             pathname === "/history"
               ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
               : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
           )}
         >
           <History
-            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
           <span>{isEn ? "Recent Activity" : "近期異動紀錄"}</span>
@@ -794,14 +834,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             }
           }}
           className={cn(
-            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-transform duration-150 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
             pathname === "/settings"
               ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
               : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
           )}
         >
           <Settings
-            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
           <span>{t("SETTINGS")}</span>
@@ -811,14 +851,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           href="/feedback"
           onClick={closeMenus}
           className={cn(
-            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
+            "group flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 text-sm font-medium transition-transform duration-150 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:min-h-10",
             pathname === "/feedback"
               ? "bg-tonal-primary-soft/70 text-tonal-on-primary-soft"
               : "text-foreground hover:bg-surface-container/80 dark:hover:bg-surface-container-high",
           )}
         >
           <MessageSquareWarning
-            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+            className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
             aria-hidden="true"
           />
           <span>{isEn ? "Report Issue" : "回報網站問題"}</span>
@@ -831,12 +871,12 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             setMascotEnabled(!mascotEnabled);
           }}
           aria-pressed={mascotEnabled}
-          className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+          className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-transform duration-150 hover:bg-surface-container/80 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
         >
           <span className="inline-flex items-center gap-2.5">
             <Flame
               className={cn(
-                "h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none",
+                "h-4 w-4 shrink-0 transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none",
                 mascotEnabled ? "text-tonal-primary" : "text-muted-foreground",
               )}
               aria-hidden="true"
@@ -863,11 +903,11 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               closeMenus();
               window.dispatchEvent(new CustomEvent(OPEN_ANDROID_INSTALL_PROMPT_EVENT));
             }}
-            className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-container/80 active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
+            className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 text-sm font-medium text-foreground transition-transform duration-150 hover:bg-surface-container/80 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-surface-container-high md:min-h-10"
           >
             <span className="inline-flex items-center gap-2.5">
               <Smartphone
-                className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 group-hover:scale-110 motion-reduce:transition-none"
+                className="h-4 w-4 shrink-0 text-tonal-primary transition-transform duration-150 motion-safe:group-hover:scale-110 motion-reduce:transition-none"
                 aria-hidden="true"
               />
               <span>{isEn ? "Install Android App" : "下載 Android App"}</span>
@@ -911,11 +951,11 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           <div className="pointer-events-auto">
             <Link
               href="/"
-              className="group flex items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              className="group flex min-h-11 items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <div
                 data-splash-target
-                className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full bg-surface-container p-0.5 transition-transform duration-150 group-hover:scale-105 motion-reduce:transition-none"
+                className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full bg-surface-container p-0.5 transition-transform duration-150 motion-safe:group-hover:scale-105 motion-reduce:transition-none"
               >
                 <Image
                   src="/NTUTCDlogo.png"
@@ -1031,7 +1071,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 setIsCampSwitcherExpanded(false);
               }}
               aria-label={isEn ? "Close menu" : "關閉選單"}
-              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-surface-container text-foreground transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container text-foreground hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -1119,7 +1159,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                         href={`/plans?group=${encodeURIComponent(group.slug)}`}
                         data-feedback-action="nav-plans"
                         onClick={() => setActiveSubmenu(null)}
-                        className="group flex flex-col justify-between rounded-xl bg-surface-container-high p-3 transition-colors hover:bg-surface-container-hover"
+                        className="group flex min-h-11 flex-col justify-between rounded-xl bg-surface-container-high p-3 hover:bg-surface-container-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2"
                       >
                         <div className="flex items-center gap-2">
                           <span
@@ -1127,7 +1167,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                             style={{ backgroundColor: badgeParams.uiBg }}
                             aria-hidden="true"
                           />
-                          <span className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-tonal-primary">
+                          <span className="truncate text-xs font-semibold text-foreground group-hover:text-tonal-primary group-focus-visible:text-tonal-primary">
                             {language === "zh" ? group.nameZh : group.nameEn}
                           </span>
                         </div>
@@ -1150,7 +1190,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
               const active = isItemActive(item);
               const Icon = item.icon;
               const linkClass = cn(
-                "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium transition-[background-color,color,transform] duration-150 motion-reduce:transition-none",
+                "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium transition-transform duration-150 motion-reduce:transition-none",
                 active || (item.key === "plans" && activeSubmenu === "plans")
                   ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                   : "text-fg-secondary hover:bg-foreground/[0.06] hover:text-foreground",
@@ -1162,7 +1202,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                   <div
                     key={item.key}
                     className={cn(
-                      "relative inline-flex shrink-0 items-center whitespace-nowrap rounded-full transition-[background-color,color,transform] duration-150 motion-reduce:transition-none",
+                      "relative inline-flex shrink-0 items-center whitespace-nowrap rounded-full transition-transform duration-150 motion-reduce:transition-none",
                       active || isPlansSubmenuOpen
                         ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
                         : "text-fg-secondary hover:bg-foreground/[0.06] hover:text-foreground",
@@ -1171,6 +1211,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                   >
                     <Link
                       href={item.href}
+                      aria-current={active ? "page" : undefined}
                       prefetch={true}
                       data-feedback-action="nav-plans"
                       onClick={(e) => handleNavClick(e, item.href)}
@@ -1213,6 +1254,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
                 <Link
                   key={item.key}
                   href={item.href}
+                  aria-current={active ? "page" : undefined}
                   prefetch={true}
                   data-feedback-action={`nav-${item.key}`}
                   onClick={(e) => handleNavClick(e, item.href, item.adminTab)}

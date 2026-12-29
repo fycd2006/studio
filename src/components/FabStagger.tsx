@@ -8,13 +8,13 @@ const containerVariants = {
   hidden: {},
   visible: {
     transition: {
-      staggerChildren: 0.07,
+      staggerChildren: 0.04,
       staggerDirection: -1, // bottom-up: last child first
     },
   },
   exit: {
     transition: {
-      staggerChildren: 0.04,
+      staggerChildren: 0.025,
       staggerDirection: 1, // top-down on exit: top child first
     },
   },
@@ -23,9 +23,9 @@ const containerVariants = {
 const itemVariants = {
   hidden: {
     opacity: 0,
-    y: 30,
-    x: 16,
-    scale: 0.5,
+    y: 12,
+    x: 4,
+    scale: 0.92,
   },
   visible: {
     opacity: 1,
@@ -34,17 +34,18 @@ const itemVariants = {
     scale: 1,
     transition: {
       type: "spring" as const,
-      stiffness: 420,
-      damping: 22,
+      stiffness: 500,
+      damping: 34,
+      opacity: { duration: 0.14 },
     },
   },
   exit: {
     opacity: 0,
-    y: 20,
-    x: 12,
-    scale: 0.6,
+    y: 8,
+    x: 4,
+    scale: 0.94,
     transition: {
-      duration: 0.15,
+      duration: 0.12,
       ease: "easeIn" as const,
     },
   },
@@ -65,7 +66,7 @@ export function FabStagger({ children, className }: FabStaggerProps) {
         {isExpanded && (
           <m.div
             variants={prefersReducedMotion ? undefined : containerVariants}
-            initial={prefersReducedMotion ? { opacity: 0 } : "hidden"}
+            initial={prefersReducedMotion ? false : "hidden"}
             animate={prefersReducedMotion ? { opacity: 1 } : "visible"}
             exit={prefersReducedMotion ? { opacity: 0 } : "exit"}
             transition={prefersReducedMotion ? { duration: 0 } : undefined}
@@ -88,7 +89,7 @@ export function FabStagger({ children, className }: FabStaggerProps) {
           onClick={() => setIsExpanded(!isExpanded)}
           aria-label={isExpanded ? "收合快捷選單" : "展開快捷選單"}
           aria-expanded={isExpanded}
-          className="w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] rounded-lg bg-white/80 dark:bg-white/10 backdrop-blur-md shadow-lg border border-stone-200/80 dark:border-white/10 flex items-center justify-center text-fg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] rounded-lg bg-white/80 dark:bg-white/10 backdrop-blur-md shadow-lg border border-stone-200/80 dark:border-white/10 flex items-center justify-center text-fg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <m.div
             animate={{ rotate: isExpanded ? 0 : 180 }}

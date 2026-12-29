@@ -94,7 +94,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
       return (
         <a
           href={buildKakaoExternalUrl(currentHref)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 sm:h-8 sm:min-h-8"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" />
           用預設瀏覽器開啟
@@ -106,7 +106,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
       return (
         <a
           href={buildAndroidDefaultBrowserIntentUrl(currentHref)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 sm:h-8 sm:min-h-8"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" />
           用預設瀏覽器開啟
@@ -118,7 +118,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
       return (
         <a
           href={buildIosSafariUrl(currentHref)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:from-orange-600 hover:to-orange-700 sm:h-8 sm:min-h-8"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-3 text-xs font-semibold text-white shadow-xs hover:from-orange-600 hover:to-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 sm:h-8 sm:min-h-8"
         >
           <ExternalLink className="size-3.5" aria-hidden="true" />
           用 Safari 開啟
@@ -149,13 +149,13 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
                 type="button"
                 aria-label="關閉提示"
                 onClick={() => setDismissed(true)}
-                className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-amber-700/80 transition-colors hover:bg-amber-500/15 hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:text-amber-300/80 dark:hover:text-amber-100 sm:-mr-1 sm:-mt-1 sm:min-h-8 sm:min-w-8"
+                className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-amber-700/80 hover:bg-amber-500/15 hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:text-amber-300/80 dark:hover:text-amber-100 sm:-mr-1 sm:-mt-1 sm:min-h-8 sm:min-w-8"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
             )}
           </div>
-          <p className="text-[11px] leading-relaxed text-amber-900/85 dark:text-amber-200/85 sm:text-xs">
+          <p className="text-xs leading-relaxed text-amber-900/85 dark:text-amber-200/85">
             Google 安全性政策禁止於 App 內建瀏覽器進行帳號驗證，建議改用{" "}
             <span className="font-semibold">{recommendedBrowser}</span>{" "}
             開啟以順利登入與獲得最佳體驗。
@@ -182,7 +182,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
               )}
             </Button>
           </div>
-          <p className="pt-0.5 text-[11px] text-amber-800/75 dark:text-amber-200/70">
+          <p className="pt-1 text-xs leading-relaxed text-amber-900/85 dark:text-amber-200/85">
             若未自動跳轉，請點選右上角或右下角「⋯」→「以預設瀏覽器開啟」
           </p>
         </div>
@@ -192,7 +192,7 @@ export function InAppBrowserBanner({ variant = "login" }: InAppBrowserBannerProp
 
   if (variant === "floating") {
     return (
-      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[72] sm:inset-x-6 md:bottom-24">
+      <div className="pointer-events-none fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[72] sm:inset-x-6 md:bottom-24">
         <div className="pointer-events-auto mx-auto max-w-lg">{card}</div>
       </div>
     );

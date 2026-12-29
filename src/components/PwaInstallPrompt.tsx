@@ -204,7 +204,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
           aria-label={isEn ? "Install NTUT CD Camp App" : "安裝北科崇德營隊 App"}
           className="fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-[65] md:inset-x-auto md:bottom-24 md:right-6 md:w-[396px]"
         >
-          <div className="rounded-[28px] border border-foreground/[0.08] bg-[#FAF8F5]/[0.97] p-4 shadow-[0_16px_40px_rgba(0,0,0,0.16)] backdrop-blur-xl dark:border-white/[0.10] dark:bg-[#161B1E]/[0.97] dark:shadow-[0_16px_40px_rgba(0,0,0,0.55)]">
+          <div className="max-h-[calc(100dvh-6.25rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[28px] border border-foreground/[0.08] bg-[#FAF8F5]/[0.97] p-4 md:max-h-[calc(100dvh-7.5rem)] shadow-[0_16px_40px_rgba(0,0,0,0.16)] backdrop-blur-xl dark:border-white/[0.10] dark:bg-[#161B1E]/[0.97] dark:shadow-[0_16px_40px_rgba(0,0,0,0.55)]">
             <div className="flex items-start gap-3">
               <div className="size-11 shrink-0 overflow-hidden rounded-2xl border border-foreground/[0.08] bg-surface-container dark:border-white/10">
                 <img
@@ -238,7 +238,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                     type="button"
                     aria-label={isEn ? "Dismiss install prompt" : "關閉安裝提示"}
                     onClick={snoozeDismiss}
-                    className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:-mr-1 sm:-mt-1 sm:min-h-8 sm:min-w-8"
+                    className="-mr-2 -mt-2 inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-surface-container hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary sm:-mr-1 sm:-mt-1 sm:min-h-8 sm:min-w-8"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -294,12 +294,12 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                           : "點開下載完成的 .apk 檔 → 開啟「允許來自此來源」，若跳出 Play Protect 掃描點「仍要安裝」即完成。"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 border-t border-foreground/[0.07] pt-2 dark:border-white/[0.08]">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-foreground/[0.07] pt-2 dark:border-white/[0.08]">
                       <a
                         href={ANDROID_APK_RELEASES_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-tonal-primary hover:underline"
+                        className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg text-xs font-medium text-tonal-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                       >
                         <span>{isEn ? "Verify GitHub Release" : "檢視 GitHub 開源建置版本"}</span>
                         <ExternalLink className="size-3" aria-hidden="true" />
@@ -309,7 +309,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                           type="button"
                           disabled={installing}
                           onClick={() => void handleNativePwaInstall()}
-                          className="cursor-pointer text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          className="min-h-11 min-w-11 cursor-pointer rounded-lg text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {installing
                             ? isEn
@@ -392,7 +392,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                     download="NTUT-CD-Camp-android.apk"
                     onClick={handleApkDownloadClick}
                     data-testid="android-apk-download-cta"
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-[background-color,transform] duration-150 hover:bg-tonal-primary/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-9 sm:min-h-9"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-transform duration-150 ease-camp-enter hover:bg-tonal-primary/90 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:h-9 sm:min-h-9"
                   >
                     {apkDownloadStarted ? (
                       <>
@@ -424,7 +424,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                       size="sm"
                       disabled={installing}
                       onClick={() => void handleNativePwaInstall()}
-                      className="min-h-11 gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 sm:h-9 sm:min-h-9"
+                      className="min-h-11 gap-1.5 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary hover:bg-tonal-primary/90 sm:h-9 sm:min-h-9"
                     >
                       <Download className="size-3.5" aria-hidden="true" />
                       {installing
@@ -440,7 +440,7 @@ export function PwaInstallPrompt({ suppressed = false }: { suppressed?: boolean 
                       type="button"
                       size="sm"
                       onClick={() => (showSteps ? snoozeDismiss() : setShowSteps(true))}
-                      className="min-h-11 gap-1 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 sm:h-9 sm:min-h-9"
+                      className="min-h-11 gap-1 rounded-full bg-tonal-primary px-4 text-xs font-semibold text-tonal-on-primary hover:bg-tonal-primary/90 sm:h-9 sm:min-h-9"
                     >
                       {showSteps ? (
                         isEn ? "Got it" : "我知道了"

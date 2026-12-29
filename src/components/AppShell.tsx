@@ -248,7 +248,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
   return (
     <div
       className={cn(
-        "w-full bg-background text-foreground font-sans transition-colors min-h-[100dvh] flex flex-col",
+        "w-full bg-background text-foreground font-sans min-h-[100dvh] flex flex-col",
         showTopAtmosphere &&
           "bg-no-repeat bg-top bg-[length:100%_360px] bg-[radial-gradient(ellipse_75%_60%_at_50%_-20%,rgba(194,65,12,0.06),transparent_72%)] dark:bg-[radial-gradient(ellipse_68%_55%_at_50%_-18%,rgba(255,181,138,0.12),transparent_70%)]",
       )}
@@ -266,7 +266,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
             role="status"
             aria-live="polite"
             className="pointer-events-none fixed inset-x-3 z-[70] sm:inset-x-6"
-            style={{ top: "68px" }}
+            style={{ top: "calc(4.25rem + env(safe-area-inset-top))" }}
           >
             <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-3 rounded-[24px] border border-orange-500/25 bg-[#FAF8F5]/95 px-3.5 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)] backdrop-blur-xl dark:bg-[#161B1E]/95 dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] sm:px-4 sm:py-3">
               <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-500/[0.12] text-orange-600 dark:text-orange-400">
@@ -284,7 +284,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                     </span>
                   )}
                 </div>
-                <p className="truncate text-[11px] text-muted-foreground sm:text-xs">
+                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                   {t('UPDATE_AVAILABLE_DESC')}
                 </p>
               </div>
@@ -293,7 +293,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                   type="button"
                   disabled={isReloading}
                   onClick={handleApplyUpdate}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-tonal-primary px-4 py-2 text-xs font-semibold text-tonal-on-primary transition-colors hover:bg-tonal-primary/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 disabled:opacity-70 sm:min-h-9"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-tonal-primary px-4 py-2 text-xs font-semibold text-tonal-on-primary transition-transform duration-150 ease-camp-enter hover:bg-tonal-primary/90 motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 disabled:opacity-70 sm:min-h-9"
                 >
                   <RefreshCw className={cn("size-3.5", isReloading && "animate-spin")} aria-hidden="true" />
                   {isReloading ? "更新中…" : t('REFRESH_NOW')}
@@ -302,7 +302,7 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
                   type="button"
                   aria-label="稍後再說"
                   onClick={() => setIsUpdateDismissed(true)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-stone-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/10 sm:min-h-8 sm:min-w-8"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-stone-100 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary dark:hover:bg-white/10 sm:min-h-8 sm:min-w-8"
                 >
                   <X className="size-4" aria-hidden="true" />
                 </button>
@@ -320,7 +320,9 @@ function AppShellInternal({ children }: { children: React.ReactNode }) {
       <main
         className={cn(
           "flex-1 min-w-0 w-full overflow-x-clip relative",
-          isPlanDetailRoute ? "pb-0" : "pb-28",
+          isPlanDetailRoute
+  ? "pb-0"
+  : "pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-28",
         )}
       >
         {children}

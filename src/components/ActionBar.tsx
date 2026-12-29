@@ -68,8 +68,8 @@ export function ActionBar({ children, title, className, tone = "warm", position 
       className={cn(
         "no-print",
         position === "top"
-          ? "max-md:sticky max-md:top-[calc(3.5rem+env(safe-area-inset-top))] max-md:inset-x-0 max-md:z-[35] max-md:py-2 max-md:px-3 max-md:bg-background/90 max-md:backdrop-blur-md max-md:border-b max-md:border-foreground/[0.08] md:sticky md:z-[40] md:top-[calc(5rem+env(safe-area-inset-top))] md:py-1.5 md:px-6 md:mb-6 transition-colors duration-300"
-          : "max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:top-auto max-md:z-[35] max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-md:pt-1 max-md:px-2 max-md:bg-background/92 max-md:backdrop-blur-2xl max-md:border-t max-md:border-foreground/[0.08] max-md:shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:sticky md:z-[40] md:top-[calc(5rem+env(safe-area-inset-top))] md:py-1.5 md:px-6 md:mb-6 transition-colors duration-300",
+          ? "max-md:sticky max-md:top-[calc(3.5rem+env(safe-area-inset-top))] max-md:inset-x-0 max-md:z-[35] max-md:py-2 max-md:px-3 max-md:bg-background/90 max-md:backdrop-blur-md max-md:border-b max-md:border-foreground/[0.08] md:sticky md:z-[40] md:top-[calc(5rem+env(safe-area-inset-top))] md:py-1.5 md:px-6 md:mb-6"
+          : "max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:top-auto max-md:z-[35] max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))] max-md:pt-1 max-md:px-2 max-md:bg-background/[0.92] max-md:backdrop-blur-2xl max-md:border-t max-md:border-foreground/[0.08] max-md:shadow-[0_-4px_20px_rgba(0,0,0,0.06)] md:sticky md:z-[40] md:top-[calc(5rem+env(safe-area-inset-top))] md:py-1.5 md:px-6 md:mb-6",
         isPlain && "bg-background/90 backdrop-blur-md border-b border-foreground/[0.08] max-md:bg-background/90 max-md:py-0 md:top-[calc(3.75rem+env(safe-area-inset-top))] md:z-[30] md:mb-0 md:px-0 md:py-0",
         className
       )}
@@ -91,7 +91,7 @@ export function ActionBar({ children, title, className, tone = "warm", position 
         )}
 
         {/* Action Buttons - Responsive */}
-        <div className="flex items-center gap-1 sm:gap-2 flex-nowrap overflow-x-auto scrollbar-hide justify-start sm:justify-center flex-1">
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-start gap-1 overflow-x-auto overscroll-x-contain scrollbar-hide sm:gap-2 sm:[justify-content:safe_center]">
           {children}
         </div>
       </div>

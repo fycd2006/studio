@@ -14,7 +14,20 @@ export function AppSplash() {
   return (
     <>
       {/* 放這裡不放 <head>：外掛往 head 插東西時，React 會因為對不上而整頁重畫 */}
-      <style dangerouslySetInnerHTML={{ __html: LOGO_LOADER_CSS }} />
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `${LOGO_LOADER_CSS}
+.dark[data-opening] .ll-page {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ll-body,
+  .ll-name {
+    animation: none;
+  }
+}`,
+        }}
+      />
       <script dangerouslySetInnerHTML={{ __html: BEFORE }} />
       <div id="app-splash" className="app-splash ll-page" data-testid="app-splash">
         <div className="app-splash-logo ll-mark" dangerouslySetInnerHTML={{ __html: logoLoaderHtml("splash-logo") }} />
