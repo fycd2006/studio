@@ -60,7 +60,7 @@ describe('一鍵排關', () => {
     });
   });
 
-  it('排過的活動再打開直接看到預覽，沿用隊數和關卡，再排會多一張、不動原本的', () => {
+  it('排過的活動再打開回到第 1 步，自動標記並略過已排關卡；全排過時可一鍵全選重排', () => {
     cy.viewport(1440, 900);
     cy.visitApp('/admin?tab=tables', { campId: scenario.campId });
     cy.getByTestId('admin-lock-toggle').filter(':visible').click();
@@ -70,7 +70,19 @@ describe('一鍵排關', () => {
     cy.dbDocsUntil<Table>('rotationTables', (rows) => rows.length === 1).then(([first]) => {
       cy.getByTestId('rotation-generate').should('not.exist');
       cy.getByTestId('rotation-open-wizard').click();
-      cy.getByTestId('rotation-step-3').should('contain.text', 'Day 3').and('contain.text', '6 隊').and('contain.text', '3 關');
+      // 回到第 1 步而非停在最後一頁，並提示剩餘未排關卡
+      cy.getByTestId('rotation-step-1').should('be.visible');
+      cy.getByTestId('rotation-category-闖關').should('contain.text', '剩 1 關未排');
+      cy.getByTestId('rotation-next').click();
+      // 沿用隊數，但自動勾選未排的 plan(2)，取消勾選已排的 plan(0,1,3)
+      cy.getByTestId('rotation-team-count').should('have.text', '6');
+      cy.getByTestId('rotation-station-' + plan(2)).should('have.attr', 'data-state', 'checked');
+      [0, 1, 3].forEach((n) => {
+        cy.getByTestId('rotation-station-' + plan(n)).should('have.attr', 'data-state', 'unchecked');
+      });
+      cy.getByTestId('rotation-step-2').should('contain.text', '已排 Day 3');
+      cy.getByTestId('rotation-next').click();
+      cy.getByTestId('rotation-summary').should('contain.text', '每隊都會走完 1 關');
       cy.getByTestId('rotation-notes').should('contain.text', '原本的不會動');
       cy.getByTestId('rotation-advanced').click();
       cy.getByTestId('rotation-title').type('第二張').should('have.value', '第二張');
@@ -79,6 +91,13 @@ describe('一鍵排關', () => {
         expect(rows.find((t) => t.id === first.id)).to.deep.eq(first);
       });
       cy.getByTestId('rotation-active-title').should('contain.text', '第二張');
+      // 全部 4 關都排過後再打開：顯示「已全排」，點「全部勾選」才啟用下一步
+      cy.getByTestId('rotation-open-wizard').click();
+      cy.getByTestId('rotation-category-闖關').should('contain.text', '已全排').click();
+      cy.getByTestId('rotation-next').click();
+      cy.getByTestId('rotation-next').should('be.disabled');
+      cy.getByTestId('rotation-select-all-scheduled').click();
+      cy.getByTestId('rotation-next').should('be.enabled');
     });
   });
 

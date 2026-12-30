@@ -28,8 +28,8 @@ import {
 import type { RotationWizardPreset } from "@/components/SmartRotationWizardModal";
 import { AdminRotationTable } from "@/components/AdminRotationTable";
 import { Button } from "@/components/ui/button";
-import { TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
-import { Table as TableIcon, Plus, Undo2, Redo2, MoreHorizontal, FileDown, Zap, Calendar } from "lucide-react";
+import { TonalCard, TonalPillButton, BottomSheet } from "@/components/ui/studio-primitives";
+import { Table as TableIcon, Plus, Undo2, Redo2, MoreHorizontal, FileDown, Zap, Calendar, ChevronDown, Check, Film, Settings2, Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { GeneratedSchedule } from "@/lib/rotation-scheduler";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -293,6 +293,11 @@ export function AdminSection({
   } | null>(null);
   const awaitingTable = useRef<{ title: string; day: string; known: Set<string> } | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [isTablePickerOpen, setIsTablePickerOpen] = useState(false);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const [isExportingGif, setIsExportingGif] = useState(false);
+  const [tableSettingsTrigger, setTableSettingsTrigger] = useState(0);
+  const [tableDeleteTrigger, setTableDeleteTrigger] = useState(0);
 
   // Handle ?openWizard=1&slotId=...&dayId=... from /schedule "一鍵排關"
   useEffect(() => {
@@ -597,7 +602,12 @@ export function AdminSection({
         type="button"
         aria-haspopup="dialog"
         aria-label={name || t('SUBJECT')}
-        onClick={event => setPreview({ id: plan.id, trigger: event.currentTarget })}
+        onClick={event => {
+          if (document.activeElement instanceof HTMLElement && document.activeElement !== event.currentTarget) {
+            document.activeElement.blur();
+          }
+          setPreview({ id: plan.id, trigger: event.currentTarget });
+        }}
         className="max-w-full cursor-pointer whitespace-pre-wrap break-words rounded-sm text-left underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         {name || '—'}
@@ -668,6 +678,26 @@ export function AdminSection({
       ? activeRotationWindow.table.id
       : null);
   const activeTable = filteredTables.find(t => t.id === effectiveSelectedTableId) ?? filteredTables[0] ?? null;
+  const handleExportGif = useCallback(async () => {
+    if (isExportingGif || !activeTable || activeTable.rounds.length === 0) return;
+    setIsExportingGif(true);
+    try {
+      const { exportRotationTableGif } = await import("@/lib/export-gif");
+      await exportRotationTableGif(activeTable);
+      toast({
+        title: "已匯出跑關 GIF",
+        description: `${activeTable.title || "輪站跑關表"}（共 ${activeTable.rounds.length} 輪）已下載完成。`,
+      });
+    } catch (error) {
+      toast({
+        title: "匯出跑關 GIF 失敗",
+        description: error instanceof Error ? error.message : "請稍後再試一次。",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExportingGif(false);
+    }
+  }, [activeTable, isExportingGif, toast]);
   const activeTableWindow = useMemo(
     () => (activeTable ? getRotationWindowForTable(schedule, activeTable) : null),
     [schedule, activeTable],
@@ -921,6 +951,11 @@ export function AdminSection({
                                 <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                   <Plus className="size-3.5" aria-hidden="true" /> {isEn ? "New Blank Table" : "新增空白表"}
                                 </DropdownMenuItem>
+                                {activeTable && view === "full" && (
+                                  <DropdownMenuItem onSelect={() => setTableSettingsTrigger((n) => n + 1)} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
+                                    <Settings2 className="size-3.5" aria-hidden="true" /> {isEn ? "Table Settings" : "表格設定／改名"}
+                                  </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem data-testid="rotation-undo" onSelect={() => onUndoTable?.()} disabled={!canUndoTable} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                                   <Undo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Undo" : "復原 (Undo)"}
                                 </DropdownMenuItem>
@@ -933,9 +968,31 @@ export function AdminSection({
                             <DropdownMenuItem onSelect={handleExportExcel} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                               <FileDown className="size-3.5" aria-hidden="true" /> {isEn ? "Export Excel (.xlsx)" : "匯出 Excel (.xlsx)"}
                             </DropdownMenuItem>
+                            {activeTable && activeTable.rounds.length > 0 && (
+                              <DropdownMenuItem
+                                disabled={isExportingGif}
+                                onSelect={() => void handleExportGif()}
+                                className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs"
+                              >
+                                <Film className="size-3.5" aria-hidden="true" />
+                                {isExportingGif ? (isEn ? "Generating GIF…" : "產生跑關 GIF 中…") : (isEn ? "Export Rotation GIF" : "匯出跑關 GIF")}
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onSelect={handlePrint} className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
                               <TableIcon className="size-3.5" aria-hidden="true" /> {isEn ? "Print" : "列印 / Print"}
                             </DropdownMenuItem>
+                            {role === 'admin' && !tableReadOnly && activeTable && view === "full" && (
+                              <>
+                                <div className="my-1 mx-2 h-px bg-foreground/[0.08]" />
+                                <DropdownMenuItem
+                                  data-testid="rotation-delete-table"
+                                  onSelect={() => setTableDeleteTrigger((n) => n + 1)}
+                                  className="cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs text-rose-600 focus:bg-rose-500/10 focus:text-rose-600 dark:text-rose-400 dark:focus:text-rose-300"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" /> {isEn ? "Delete Table" : "刪除這張闖關表"}
+                                </DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       )}
@@ -945,49 +1002,25 @@ export function AdminSection({
                   {/* Mobile */}
                   <div className="md:hidden space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <DropdownMenu modal={false}>
-                          <DropdownMenuTrigger asChild>
-                            <button
-                              type="button"
-                              aria-label="闖關日期"
-                              className="print-keep inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3 text-xs font-medium text-foreground tabular-nums select-none cursor-pointer transition-[transform,background-color,filter] duration-150 ease-out active:scale-[0.97] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
-                            >
-                              <Calendar className="size-3.5 text-tonal-primary" aria-hidden="true" />
-                              <span>{selectedDay}</span>
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="start" sideOffset={6} className="w-44 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
-                            <div className="px-3 py-1 text-xs font-medium text-muted-foreground mb-0.5">
-                              切換日期
-                            </div>
-                            {dayOptions.map(d => {
-                              const count = tables.filter(t => (t.day || "Day 1") === d).length;
-                              const active = selectedDay === d;
-                              return (
-                                <DropdownMenuItem
-                                  key={d}
-                                  onSelect={() => {
-                                    handleSelectDay(d);
-                                  }}
-                                  className={cn(
-                                    "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-2 text-xs cursor-pointer tabular-nums",
-                                    active && "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold focus:bg-tonal-primary-soft focus:text-tonal-on-primary-soft",
-                                  )}
-                                >
-                                  <span>{d}</span>
-                                  <span className={cn("text-xs", active ? "text-tonal-on-primary-soft/80" : "text-muted-foreground")}>
-                                    {count > 0 ? `${count} 張` : "尚無"}
-                                  </span>
-                                </DropdownMenuItem>
-                              );
-                            })}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                        <span data-testid="mobile-rotation-title" className="truncate text-xs text-muted-foreground">
+                      <button
+                        type="button"
+                        aria-label={isEn ? "Switch day or rotation table" : "切換日期與闖關表"}
+                        onClick={() => setIsTablePickerOpen(true)}
+                        className="print-keep inline-flex h-10 min-w-0 max-w-full flex-1 items-center gap-1.5 rounded-full bg-surface-container px-3 text-left text-foreground hover:bg-surface-container-high select-none cursor-pointer transition-[transform,background-color] duration-150 ease-out motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+                      >
+                        <Calendar className="size-3.5 shrink-0 text-tonal-primary" aria-hidden="true" />
+                        <span className="shrink-0 text-xs font-semibold tabular-nums">{selectedDay}</span>
+                        <span aria-hidden="true" className="shrink-0 text-xs text-muted-foreground/60">·</span>
+                        <span data-testid="mobile-rotation-title" className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
                           {activeTable?.title || (isEn ? "No schedule yet" : "尚未排程")}
                         </span>
-                      </div>
+                        {filteredTables.length > 1 && (
+                          <span className="shrink-0 rounded-full bg-surface-container-high px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+                            {Math.max(1, filteredTables.findIndex((t) => t.id === activeTable?.id) + 1)}/{filteredTables.length}
+                          </span>
+                        )}
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      </button>
 
                       <div className="no-print flex items-center gap-1.5 shrink-0">
                         {role === 'admin' && !tableReadOnly && (
@@ -1003,40 +1036,15 @@ export function AdminSection({
                           </TonalPillButton>
                         )}
                         {(!compactTable || role === 'admin') && (
-                          <DropdownMenu modal={false}>
-                            <DropdownMenuTrigger asChild>
-                              <TonalPillButton
-                                variant="tonal"
-                                size="icon"
-                                className="h-10 w-10"
-                                aria-label={isEn ? "More & Export" : "更多與匯出"}
-                              >
-                                <MoreHorizontal className="size-4" aria-hidden="true" />
-                              </TonalPillButton>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" sideOffset={6} className="w-44 rounded-2xl border border-foreground/10 bg-surface-container shadow-xl p-1.5">
-                              {role === 'admin' && !tableReadOnly && (
-                                <>
-                                  <DropdownMenuItem onSelect={() => onAddTable(selectedDay)} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                    <Plus className="size-3.5" aria-hidden="true" /> {isEn ? "New Blank Table" : "新增空白表"}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={() => onUndoTable?.()} disabled={!canUndoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                    <Undo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Undo" : "復原 (Undo)"}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={onRedoTable} disabled={!canRedoTable} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                    <Redo2 className="size-3.5" aria-hidden="true" /> {isEn ? "Redo" : "重做 (Redo)"}
-                                  </DropdownMenuItem>
-                                  <div className="my-1 mx-2 h-px bg-foreground/[0.08]" />
-                                </>
-                              )}
-                              <DropdownMenuItem onSelect={handleExportExcel} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                <FileDown className="size-3.5" aria-hidden="true" /> {isEn ? "Export Excel (.xlsx)" : "匯出 Excel (.xlsx)"}
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onSelect={handlePrint} className="min-h-[40px] cursor-pointer gap-2 rounded-xl px-3 py-2 text-xs">
-                                <TableIcon className="size-3.5" aria-hidden="true" /> {isEn ? "Print" : "列印 / Print"}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          <TonalPillButton
+                            variant="tonal"
+                            size="icon"
+                            className="h-10 w-10"
+                            aria-label={isEn ? "More & Export" : "更多與匯出"}
+                            onClick={() => setIsMobileMoreOpen(true)}
+                          >
+                            <MoreHorizontal className="size-4" aria-hidden="true" />
+                          </TonalPillButton>
                         )}
                       </div>
                     </div>
@@ -1071,11 +1079,11 @@ export function AdminSection({
                   </div>
                 </div>
 
-                {/* Multi-Table Switcher Strip (only shown when day has > 1 table) */}
+                {/* Multi-Table Switcher Strip (desktop only; mobile switches inside unified picker BottomSheet) */}
                 {filteredTables.length > 1 && (
                   <div
                     ref={attachRotationScrollCue}
-                    className="no-print mx-auto flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain py-1 px-1"
+                    className="no-print mx-auto hidden md:flex w-full max-w-[960px] items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain py-1 px-1"
                   >
                     {filteredTables.map(item => {
                       const active = activeTable?.id === item.id;
@@ -1126,6 +1134,8 @@ export function AdminSection({
                     isReadOnly={tableReadOnly}
                     canUnlock={role === "admin"}
                     initialRoundIndex={initialRoundIndex}
+                    settingsTrigger={tableSettingsTrigger}
+                    deleteTrigger={tableDeleteTrigger}
                     onUpdate={(updates) => onUpdateTable(activeTable.id, updates)}
                     onUndo={onUndoTable}
                     onDelete={async () => {
@@ -1216,6 +1226,239 @@ export function AdminSection({
           onClose={() => setPreview(null)}
         />
       )}
+
+      {/* Mobile Unified Day & Table Picker BottomSheet */}
+      <BottomSheet
+        open={isTablePickerOpen}
+        onClose={() => setIsTablePickerOpen(false)}
+        ariaLabel={isEn ? "Switch day and rotation table" : "切換日期與闖關表"}
+      >
+        <div className="space-y-4 pb-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-foreground">
+              {isEn ? "Day & Table" : "切換日期與闖關表"}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1.5">
+            {dayOptions.map((d) => {
+              const count = campTables.filter((t) => (t.day || "Day 1") === d).length;
+              const active = selectedDay === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectDay(d)}
+                  className={cn(
+                    "relative flex h-12 flex-col items-center justify-center rounded-2xl text-xs font-medium tabular-nums cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                    active
+                      ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                      : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                  )}
+                >
+                  <span>{d.replace("Day ", "D")}</span>
+                  <span className={cn("text-xs leading-none mt-0.5", active ? "text-tonal-on-primary-soft/80" : "text-muted-foreground")}>
+                    {count > 0 ? `${count}` : "—"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="px-1 text-xs font-medium text-muted-foreground tabular-nums">
+              {isEn ? `${selectedDay} Tables (${filteredTables.length})` : `${selectedDay} 的闖關表 (${filteredTables.length})`}
+            </div>
+            {filteredTables.length > 0 ? (
+              <div className="space-y-1.5">
+                {filteredTables.map((item) => {
+                  const active = activeTable?.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setSelectedTableId(item.id);
+                        setIsTablePickerOpen(false);
+                      }}
+                      className={cn(
+                        "flex min-h-12 w-full items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-left text-sm cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                        active
+                          ? "bg-tonal-primary-soft font-semibold text-tonal-on-primary-soft"
+                          : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{item.title || (isEn ? "Untitled table" : "未命名闖關表")}</span>
+                      <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                        {item.stations.length} 關 · {item.rounds.length} 輪
+                      </span>
+                      {active && <Check className="size-4 shrink-0" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-surface-container-high/60 px-4 py-5 text-center space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  {isEn ? `No rotation table on ${selectedDay}` : `${selectedDay} 目前沒有闖關表`}
+                </p>
+                {role === "admin" && !tableReadOnly && (
+                  <div className="flex items-center justify-center gap-2">
+                    <TonalPillButton
+                      variant="primary"
+                      size="sm"
+                      className="h-10 px-4"
+                      onClick={() => {
+                        setIsTablePickerOpen(false);
+                        setIsWizardOpen(true);
+                      }}
+                    >
+                      <Zap className="size-3.5 fill-current" aria-hidden="true" />
+                      <span>一鍵排關</span>
+                    </TonalPillButton>
+                    <TonalPillButton
+                      variant="tonal"
+                      size="sm"
+                      className="h-10 px-4"
+                      onClick={() => {
+                        setIsTablePickerOpen(false);
+                        void onAddTable(selectedDay);
+                      }}
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      <span>新增空白表</span>
+                    </TonalPillButton>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Mobile Unified More Actions BottomSheet */}
+      <BottomSheet
+        open={isMobileMoreOpen}
+        onClose={() => setIsMobileMoreOpen(false)}
+        ariaLabel={isEn ? "Table actions and export" : "表格操作與匯出"}
+      >
+        <div className="space-y-1.5 pb-3">
+          <h2 className="px-1 pb-1.5 text-base font-semibold text-foreground">
+            {isEn ? "More Actions" : "表格操作與匯出"}
+          </h2>
+
+          {role === "admin" && !tableReadOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  void onAddTable(selectedDay);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              >
+                <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>{isEn ? "New Blank Table" : "新增空白表"}</span>
+              </button>
+              {activeTable && view === "full" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMoreOpen(false);
+                    setTableSettingsTrigger((n) => n + 1);
+                  }}
+                  className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+                >
+                  <Settings2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span>{isEn ? "Table Settings & Rename" : "表格設定／重新命名"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!canUndoTable}
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  onUndoTable?.();
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              >
+                <Undo2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>{isEn ? "Undo" : "復原 (Undo)"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canRedoTable}
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  onRedoTable?.();
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+              >
+                <Redo2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>{isEn ? "Redo" : "重做 (Redo)"}</span>
+              </button>
+              <div className="my-1.5 mx-2 h-px bg-foreground/[0.08]" />
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsMobileMoreOpen(false);
+              void handleExportExcel();
+            }}
+            className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          >
+            <FileDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>{isEn ? "Export Excel (.xlsx)" : "匯出 Excel (.xlsx)"}</span>
+          </button>
+          {activeTable && activeTable.rounds.length > 0 && (
+            <button
+              type="button"
+              disabled={isExportingGif}
+              onClick={() => {
+                setIsMobileMoreOpen(false);
+                void handleExportGif();
+              }}
+              className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+            >
+              <Film className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>{isExportingGif ? (isEn ? "Generating GIF…" : "產生跑關 GIF 中…") : (isEn ? "Export Rotation GIF" : "匯出跑關 GIF")}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setIsMobileMoreOpen(false);
+              handlePrint();
+            }}
+            className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-medium text-foreground hover:bg-surface-container-high cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          >
+            <TableIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>{isEn ? "Print" : "列印 / Print"}</span>
+          </button>
+
+          {role === "admin" && !tableReadOnly && activeTable && view === "full" && (
+            <>
+              <div className="my-1.5 mx-2 h-px bg-foreground/[0.08]" />
+              <button
+                type="button"
+                data-testid="rotation-delete-table-mobile"
+                onClick={() => {
+                  setIsMobileMoreOpen(false);
+                  setTableDeleteTrigger((n) => n + 1);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-sm font-semibold text-rose-600 hover:bg-rose-500/10 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:text-rose-400"
+              >
+                <Trash2 className="size-4 shrink-0" aria-hidden="true" />
+                <span>{isEn ? "Delete This Table" : "刪除這張闖關表"}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </BottomSheet>
 
       {/* Smart Rotation Wizard Modal */}
       {isWizardOpen && (

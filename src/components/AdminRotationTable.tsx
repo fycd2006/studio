@@ -23,10 +23,10 @@ import {
   ArrowLeftRight,
   Check,
   Coffee,
-  Film,
+  LayoutGrid,
+  List,
   Pencil,
   Plus,
-  Settings2,
   Trash2,
 } from "lucide-react";
 import { ResponsiveSheetDialog, TonalCard, TonalPillButton } from "@/components/ui/studio-primitives";
@@ -65,6 +65,8 @@ interface AdminRotationTableProps {
   isReadOnly?: boolean;
   canUnlock?: boolean;
   initialRoundIndex?: number;
+  settingsTrigger?: number;
+  deleteTrigger?: number;
 }
 
 interface StationDraft {
@@ -113,6 +115,8 @@ export function AdminRotationTable({
   isReadOnly = true,
   canUnlock = false,
   initialRoundIndex = 0,
+  settingsTrigger = 0,
+  deleteTrigger = 0,
 }: AdminRotationTableProps) {
   const { t, language } = useTranslation();
   const isEn = language === "en";
@@ -151,14 +155,13 @@ export function AdminRotationTable({
   const [titleDraft, setTitleDraft] = useState(table.title);
   const [dayDraft, setDayDraft] = useState(table.day || "Day 1");
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
-  const [isExportingGif, setIsExportingGif] = useState(false);
   const matrixScrollRef = useRef<HTMLDivElement>(null);
-  const mobileToolbarScrollRef = useRef<HTMLDivElement>(null);
   const mobileRoundsScrollRef = useRef<HTMLDivElement>(null);
   const desktopTeamsScrollRef = useRef<HTMLDivElement>(null);
+  const seenSettingsTriggerRef = useRef(settingsTrigger);
+  const seenDeleteTriggerRef = useRef(deleteTrigger);
 
   const [matrixScroll, setMatrixScroll] = useState({ canLeft: false, canRight: false, hasOverflow: false });
-  const [mobileToolbarScroll, setMobileToolbarScroll] = useState({ canLeft: false, canRight: false });
   const [mobileRoundsScroll, setMobileRoundsScroll] = useState({ canLeft: false, canRight: false });
   const [desktopTeamsScroll, setDesktopTeamsScroll] = useState({ canLeft: false, canRight: false });
 
@@ -173,16 +176,6 @@ export function AdminRotationTable({
       prev.canLeft === canLeft && prev.canRight === canRight && prev.hasOverflow === hasOverflow
         ? prev
         : { canLeft, canRight, hasOverflow },
-    );
-  }, []);
-
-  const updateMobileToolbarCue = useCallback(() => {
-    const el = mobileToolbarScrollRef.current;
-    if (!el) return;
-    const canLeft = el.scrollLeft > 4;
-    const canRight = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
-    setMobileToolbarScroll((prev) =>
-      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight },
     );
   }, []);
 
@@ -213,7 +206,6 @@ export function AdminRotationTable({
   useEffect(() => {
     const updateAll = () => {
       updateMatrixScrollCue();
-      updateMobileToolbarCue();
       updateMobileRoundsCue();
       updateDesktopTeamsCue();
     };
@@ -225,7 +217,6 @@ export function AdminRotationTable({
     };
   }, [
     updateMatrixScrollCue,
-    updateMobileToolbarCue,
     updateMobileRoundsCue,
     updateDesktopTeamsCue,
     mode,
@@ -616,12 +607,24 @@ export function AdminRotationTable({
     setTeamNameDraft(team.name);
   };
 
-  const openSettings = () => {
+  const openSettings = useCallback(() => {
     if (isReadOnly) return;
     setTitleDraft(table.title || "");
     setDayDraft(table.day || "Day 1");
     setSettingsOpen(true);
-  };
+  }, [isReadOnly, table.title, table.day]);
+
+  useEffect(() => {
+    if (settingsTrigger === seenSettingsTriggerRef.current) return;
+    seenSettingsTriggerRef.current = settingsTrigger;
+    if (!isReadOnly) openSettings();
+  }, [settingsTrigger, isReadOnly, openSettings]);
+
+  useEffect(() => {
+    if (deleteTrigger === seenDeleteTriggerRef.current) return;
+    seenDeleteTriggerRef.current = deleteTrigger;
+    if (!isReadOnly) setPendingDelete({ kind: "table" });
+  }, [deleteTrigger, isReadOnly]);
 
   const addRound = () => {
     onUpdate({
@@ -650,43 +653,6 @@ export function AdminRotationTable({
   const prevRoundPairs = cellEditor && cellEditor.roundIdx > 0
     ? health.roundPairs[cellEditor.roundIdx - 1]
     : undefined;
-
-  const handleExportGif = async () => {
-    if (isExportingGif || table.rounds.length === 0) return;
-    setIsExportingGif(true);
-    triggerHaptic(6);
-    try {
-      const { exportRotationTableGif } = await import("@/lib/export-gif");
-      await exportRotationTableGif(table);
-      toast({
-        title: "已匯出跑關 GIF",
-        description: `${table.title || "輪站跑關表"}（共 ${table.rounds.length} 輪）已下載完成。`,
-      });
-    } catch (error) {
-      toast({
-        title: "匯出跑關 GIF 失敗",
-        description: error instanceof Error ? error.message : "請稍後再試一次。",
-        variant: "destructive",
-      });
-    } finally {
-      setIsExportingGif(false);
-    }
-  };
-
-  const gifPill = (
-    <TonalPillButton
-      variant="tonal"
-      size="sm"
-      disabled={table.rounds.length === 0 || isExportingGif}
-      onClick={() => void handleExportGif()}
-      aria-label={isExportingGif ? (isEn ? "Generating rotation GIF" : "正在產生跑關 GIF") : (isEn ? "Export rotation GIF" : "匯出跑關 GIF")}
-      title={isEn ? "Export animated rotation GIF (ready to share in LINE)" : "匯出各輪跑關動畫 GIF（適合分享至 LINE 群組）"}
-      className="no-print h-10 md:h-8 shrink-0 whitespace-nowrap bg-surface-container hover:bg-surface-container-high px-3 text-xs font-semibold"
-    >
-      <Film className="size-3.5 shrink-0" aria-hidden="true" />
-      <span>{isExportingGif ? (isEn ? "Exporting…" : "產生中…") : (isEn ? "GIF" : "跑關 GIF")}</span>
-    </TonalPillButton>
-  );
 
   const issuePill = health.issues.length > 0 ? (
     <button
@@ -747,93 +713,97 @@ export function AdminRotationTable({
 
   return (
     <div className="mx-auto w-full max-w-[960px] space-y-2.5">
-      {/* Control Strip — Mobile (Unified 40px height, single-row horizontal scroll with edge fades) */}
-      <div className="no-print relative md:hidden">
-        <div
-          ref={mobileToolbarScrollRef}
-          onScroll={updateMobileToolbarCue}
-          className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5 px-0.5"
-        >
-          <div role="group" aria-label="手機總表檢視" className="inline-flex h-10 shrink-0 items-center rounded-full bg-surface-container p-1 gap-0.5">
-            {(
-              [
-                { value: "cards", label: isEn ? "Cards" : "卡片" },
-                { value: "grid", label: isEn ? "Matrix" : "矩陣" },
-              ] as const
-            ).map(({ value, label }) => {
-              const active = mobileView === value;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    setMobileView(value);
-                    triggerHaptic(6);
-                  }}
-                  className={cn(
-                    "relative h-8 rounded-full px-3 text-xs whitespace-nowrap select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
-                    active ? "text-tonal-on-primary-soft font-semibold" : "text-fg-secondary font-medium",
-                  )}
-                >
-                  {active && (
-                    <m.span
-                      layoutId="rotation-mobile-view-pill"
-                      transition={prefersReducedMotion ? { duration: 0 } : M3_SPRING_FAST_SPATIAL}
-                      aria-hidden="true"
-                      className="absolute inset-0 rounded-full bg-tonal-primary-soft"
-                    />
-                  )}
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Control Strip — Mobile (Single compact row: rounds/label + issue + swap + cards/matrix toggle) */}
+      <div className="no-print flex md:hidden items-center justify-between gap-2 px-0.5">
+        <div className="min-w-0 flex-1">
+          {mobileView === "cards" && table.rounds.length > 0 ? (
+            <div className="relative">
+              <div
+                ref={mobileRoundsScrollRef}
+                onScroll={updateMobileRoundsCue}
+                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5"
+              >
+                {table.rounds.map((_, rIdx) => {
+                  const isNow = rIdx === activeRoundIdx;
+                  const isPicked = swapMode && swapPick?.type === "round" && swapPick.roundIdx === rIdx;
+                  const roundHasIssue = health.issues.some((item) => item.roundIdx === rIdx);
+                  return (
+                    <button
+                      key={rIdx}
+                      type="button"
+                      data-round-idx={rIdx}
+                      aria-pressed={swapMode ? isPicked : isNow}
+                      aria-current={isNow ? "step" : undefined}
+                      onClick={() => handleRoundTap(rIdx)}
+                      className={cn(
+                        "relative inline-flex h-10 min-w-[46px] shrink-0 items-center justify-center gap-1 rounded-full px-3 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
+                        isNow
+                          ? "bg-tonal-primary text-tonal-on-primary"
+                          : "bg-surface-container text-foreground",
+                        isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
+                      )}
+                    >
+                      <span>R{rIdx + 1}</span>
+                      {roundHasIssue && (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            isNow ? "bg-white ring-1 ring-black/10" : "bg-rose-500",
+                          )}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {mobileRoundsScroll.canLeft && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-background to-transparent"
+                />
+              )}
+              {mobileRoundsScroll.canRight && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-4 bg-gradient-to-l from-background to-transparent"
+                />
+              )}
+            </div>
+          ) : (
+            <span className="block truncate pl-1 text-xs font-medium tabular-nums text-muted-foreground">
+              {isEn
+                ? `Matrix · ${table.rounds.length}R ${table.stations.length}S`
+                : `完整矩陣 · ${table.rounds.length} 輪 ${table.stations.length} 關`}
+            </span>
+          )}
+        </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {issuePill}
-            {gifPill}
-            {swapPill}
-            {!isReadOnly && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {issuePill}
+          {swapPill}
+          <button
+            type="button"
+            aria-label={mobileView === "cards" ? (isEn ? "Switch to matrix view" : "切換矩陣檢視") : (isEn ? "Switch to card list view" : "切換卡片檢視")}
+            onClick={() => {
+              setMobileView(mobileView === "cards" ? "grid" : "cards");
+              triggerHaptic(6);
+            }}
+            className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-surface-container px-3 text-xs font-semibold text-foreground hover:bg-surface-container-high whitespace-nowrap select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+          >
+            {mobileView === "cards" ? (
               <>
-                <TonalPillButton
-                  variant="tonal"
-                  size="icon"
-                  className="h-10 w-10 shrink-0 bg-surface-container hover:bg-surface-container-high"
-                  onClick={openSettings}
-                  aria-label="表格設定"
-                  title="表格設定與重新命名"
-                >
-                  <Settings2 className="size-4" aria-hidden="true" />
-                </TonalPillButton>
-                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-foreground/10" />
-                <TonalPillButton
-                  variant="tonal"
-                  size="icon"
-                  data-testid="rotation-delete-table-mobile"
-                  className="h-10 w-10 shrink-0 bg-surface-container text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
-                  onClick={() => setPendingDelete({ kind: "table" })}
-                  aria-label={t("DELETE_TABLE")}
-                  title={t("DELETE_TABLE")}
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                </TonalPillButton>
+                <LayoutGrid className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{isEn ? "Matrix" : "矩陣"}</span>
+              </>
+            ) : (
+              <>
+                <List className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{isEn ? "Cards" : "卡片"}</span>
               </>
             )}
-          </div>
+          </button>
         </div>
-        {mobileToolbarScroll.canLeft && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-background to-transparent"
-          />
-        )}
-        {mobileToolbarScroll.canRight && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-background to-transparent"
-          />
-        )}
       </div>
 
       {/* Control Strip — Desktop (Unified 32px height across all controls) */}
@@ -932,174 +902,139 @@ export function AdminRotationTable({
 
         <div className="flex items-center gap-1.5 shrink-0">
           {issuePill}
-          {gifPill}
           {swapPill}
           {!isReadOnly && (
-            <>
-              <TonalPillButton
-                variant="soft"
-                size="sm"
-                className="h-8 px-3"
-                onClick={mode === "station" ? addStation : addTeam}
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                <span>{mode === "station" ? (isEn ? "Station" : "關卡") : (isEn ? "Team" : "小隊")}</span>
-              </TonalPillButton>
-              <TonalPillButton
-                variant="tonal"
-                size="icon"
-                className="h-8 w-8 bg-surface-container hover:bg-surface-container-high"
-                onClick={openSettings}
-                aria-label="表格設定"
-                title="表格設定與重新命名"
-              >
-                <Settings2 className="size-3.5" aria-hidden="true" />
-              </TonalPillButton>
-              <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-foreground/10" />
-              <TonalPillButton
-                variant="tonal"
-                size="icon"
-                data-testid="rotation-delete-table"
-                className="h-8 w-8 bg-surface-container text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
-                onClick={() => setPendingDelete({ kind: "table" })}
-                aria-label={t("DELETE_TABLE")}
-                title={t("DELETE_TABLE")}
-              >
-                <Trash2 className="size-3.5" aria-hidden="true" />
-              </TonalPillButton>
-            </>
+            <TonalPillButton
+              variant="soft"
+              size="sm"
+              className="h-8 px-3"
+              onClick={mode === "station" ? addStation : addTeam}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              <span>{mode === "station" ? (isEn ? "Station" : "關卡") : (isEn ? "Team" : "小隊")}</span>
+            </TonalPillButton>
           )}
         </div>
       </div>
 
-      {/* Mobile Default: Per-Round Card View (zero horizontal scrolling) */}
+      {/* Contextual Swap Mode Helper Banner */}
+      {swapMode && !isReadOnly && (
+        <div
+          role="status"
+          className="no-print flex items-center justify-between gap-2 rounded-2xl bg-tonal-primary-soft px-3.5 py-2 text-xs font-medium text-tonal-on-primary-soft"
+        >
+          <span className="min-w-0 truncate">
+            {!swapPick
+              ? (isEn ? "Tap any two rounds or cells to swap" : "點任兩個輪次或兩個對戰格即可互換")
+              : (isEn ? "1st selected — tap a 2nd to swap" : "已選取第 1 個，再點第 2 個完成互換")}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSwapMode(false);
+              setSwapPick(null);
+            }}
+            className="shrink-0 rounded-full bg-white/75 px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-white dark:bg-surface-container dark:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
+          >
+            {isEn ? "Cancel" : "取消"}
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Default: High-Density Per-Round Station List (zero horizontal scrolling) */}
       {mobileView === "cards" && (
         <div className="no-print md:hidden space-y-2.5">
-          {table.rounds.length > 0 && (
-            <div className="relative">
-              <div
-                ref={mobileRoundsScrollRef}
-                onScroll={updateMobileRoundsCue}
-                className="flex items-center gap-2 overflow-x-auto no-scrollbar overscroll-x-contain py-0.5 px-0.5"
-              >
-                {table.rounds.map((_, rIdx) => {
-                  const isNow = rIdx === activeRoundIdx;
-                  const isPicked = swapMode && swapPick?.type === "round" && swapPick.roundIdx === rIdx;
-                  const roundHasIssue = health.issues.some((item) => item.roundIdx === rIdx);
-                  return (
-                    <button
-                      key={rIdx}
-                      type="button"
-                      data-round-idx={rIdx}
-                      aria-pressed={swapMode ? isPicked : isNow}
-                      aria-current={isNow ? "step" : undefined}
-                      onClick={() => handleRoundTap(rIdx)}
-                      className={cn(
-                        "relative inline-flex h-10 min-w-[52px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']",
-                        isNow
-                          ? "bg-tonal-primary text-tonal-on-primary"
-                          : "bg-surface-container text-foreground",
-                        isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
-                      )}
-                    >
-                      <span>R{rIdx + 1}</span>
-                      {roundHasIssue && (
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "size-1.5 rounded-full",
-                            isNow ? "bg-white ring-1 ring-black/10" : "bg-rose-500",
-                          )}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {mobileRoundsScroll.canLeft && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-background to-transparent"
-                />
-              )}
-              {mobileRoundsScroll.canRight && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-background to-transparent"
-                />
-              )}
-            </div>
-          )}
+          {table.stations.length > 0 && (
+            <TonalCard className="overflow-hidden divide-y divide-foreground/[0.07]">
+              {table.stations.map((station, sIdx) => {
+                const matchup = resolveStationMatchup(table, activeRoundIdx, sIdx, isEn ? "Rest" : "休");
+                const isRest = matchup.isRest;
+                const labelText = matchup.label;
+                const isPicked =
+                  swapMode &&
+                  swapPick?.type === "cell" &&
+                  swapPick.roundIdx === activeRoundIdx &&
+                  swapPick.colIdx === sIdx;
+                const isHighlighted =
+                  highlightCell?.roundIdx === activeRoundIdx && highlightCell?.colIdx === sIdx;
+                const loc = stripHtml(station.location);
+                const lead = stripHtml(station.lead);
+                const assistant = stripHtml(station.assistant);
+                const people = [lead, assistant].filter(Boolean).join("/");
 
-          <div className="space-y-2.5">
-            {table.stations.map((station, sIdx) => {
-              const matchup = resolveStationMatchup(table, activeRoundIdx, sIdx, isEn ? "Rest" : "休");
-              const isRest = matchup.isRest;
-              const labelText = matchup.label;
-              const isPicked =
-                swapMode &&
-                swapPick?.type === "cell" &&
-                swapPick.roundIdx === activeRoundIdx &&
-                swapPick.colIdx === sIdx;
-              const isHighlighted =
-                highlightCell?.roundIdx === activeRoundIdx && highlightCell?.colIdx === sIdx;
-              const loc = stripHtml(station.location);
-              const lead = stripHtml(station.lead);
-              const assistant = stripHtml(station.assistant);
-              const meta = [loc || (isEn ? "Location TBD" : "地點待填"), [lead, assistant].filter(Boolean).join("/")].filter(Boolean).join(" · ");
-
-              return (
-                <TonalCard
-                  key={station.id}
-                  className={cn(
-                    "p-4 space-y-2.5",
-                    isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
-                    !isPicked && isHighlighted && "ring-2 ring-tonal-primary",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-foreground">
-                        {station.name || "未命名關卡"}
-                      </div>
-                      <div className="truncate text-xs text-fg-secondary">{meta}</div>
-                    </div>
-                    {!isReadOnly && (
+                return (
+                  <div
+                    key={station.id}
+                    className={cn(
+                      "flex min-h-[62px] items-center justify-between gap-3 px-4 py-2.5 transition-colors duration-150 motion-reduce:transition-none",
+                      (isPicked || isHighlighted) && "bg-tonal-primary-soft/35",
+                    )}
+                  >
+                    {!isReadOnly ? (
                       <button
                         type="button"
                         aria-label={`編輯${station.name || "關卡"}`}
                         onClick={() => openStationEditor(sIdx)}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-fg-secondary hover:text-foreground select-none cursor-pointer transition-[transform,opacity] duration-150 ease-out motion-safe:active:scale-[0.94] active:brightness-95 dark:active:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none"
+                        className="min-w-0 flex-1 rounded-xl py-0.5 text-left cursor-pointer transition-opacity active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
                       >
-                        <Pencil className="size-3.5" aria-hidden="true" />
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {station.name || "未命名關卡"}
+                          </span>
+                          <Pencil className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                        </div>
+                        <div className="truncate text-xs text-fg-secondary">
+                          {loc ? (
+                            loc
+                          ) : (
+                            <span className="text-amber-700 dark:text-amber-300">
+                              {isEn ? "Location TBD" : "地點待填"}
+                            </span>
+                          )}
+                          {people ? ` · ${people}` : ""}
+                        </div>
                       </button>
+                    ) : (
+                      <div className="min-w-0 flex-1 py-0.5">
+                        <div className="truncate text-sm font-semibold text-foreground">
+                          {station.name || "未命名關卡"}
+                        </div>
+                        <div className="truncate text-xs text-fg-secondary">
+                          {loc || (isEn ? "Location TBD" : "地點待填")}
+                          {people ? ` · ${people}` : ""}
+                        </div>
+                      </div>
                     )}
-                  </div>
 
-                  <button
-                    type="button"
-                    disabled={isReadOnly && !canUnlock}
-                    aria-pressed={swapMode && !isReadOnly ? isPicked : undefined}
-                    onClick={() => handleCellTap(activeRoundIdx, sIdx)}
-                    className={cn(
-                      "flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl px-4 text-left select-none transition-[transform,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
-                      !isReadOnly
-                        ? "cursor-pointer motion-safe:active:scale-[0.985] active:brightness-95 dark:active:brightness-110"
-                        : canUnlock
-                          ? "cursor-pointer active:opacity-85"
-                          : "cursor-default",
-                      isRest
-                        ? "bg-surface-container-high/70 text-fg-secondary font-medium"
-                        : "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold",
-                    )}
-                  >
-                    <span className="text-sm tabular-nums truncate">{labelText}</span>
-                    {renderIssueTag(activeRoundIdx, sIdx)}
-                  </button>
-                </TonalCard>
-              );
-            })}
-          </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {renderIssueTag(activeRoundIdx, sIdx)}
+                      <button
+                        type="button"
+                        disabled={isReadOnly && !canUnlock}
+                        aria-pressed={swapMode && !isReadOnly ? isPicked : undefined}
+                        onClick={() => handleCellTap(activeRoundIdx, sIdx)}
+                        className={cn(
+                          "min-h-[40px] min-w-[80px] max-w-[140px] truncate rounded-2xl px-3.5 text-center text-sm tabular-nums select-none transition-[transform,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary motion-reduce:transition-none",
+                          !isReadOnly
+                            ? "cursor-pointer motion-safe:active:scale-[0.96] active:brightness-95 dark:active:brightness-110"
+                            : canUnlock
+                              ? "cursor-pointer active:opacity-85"
+                              : "cursor-default",
+                          isPicked && "ring-2 ring-tonal-primary ring-offset-2 ring-offset-background",
+                          !isPicked && isHighlighted && "ring-2 ring-tonal-primary",
+                          isRest
+                            ? "bg-surface-container-high/80 text-fg-secondary font-medium"
+                            : "bg-tonal-primary-soft text-tonal-on-primary-soft font-semibold",
+                        )}
+                      >
+                        {labelText}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </TonalCard>
+          )}
 
           {!isReadOnly && (
             <div className="flex items-center justify-end gap-2 pt-0.5">

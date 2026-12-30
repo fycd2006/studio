@@ -160,6 +160,14 @@ export function TransparentNavbar({ groups }: NavbarProps) {
   const presenceViewers = usePresenceStore((s) => s.activeViewers);
   const isPlanDetail = /^\/plans\/[^/]+$/.test(pathname);
   const activeViewers = isPlanDetail && presencePlanId === activePlanId ? presenceViewers : [];
+
+  useEffect(() => {
+    if (!isPlanDetail) return;
+    setIsMobileMenuOpen(false);
+    setIsDesktopMenuOpen(false);
+    setIsCampSwitcherExpanded(false);
+    setActiveSubmenu(null);
+  }, [isPlanDetail]);
   const lastScrollY = useRef(0);
   const closeSubmenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const plansOpenedByHoverRef = useRef(false);
@@ -931,24 +939,31 @@ export function TransparentNavbar({ groups }: NavbarProps) {
         aria-hidden="true"
         className={cn(
           "no-print pointer-events-none fixed inset-x-0 top-0 z-[39] transition-opacity duration-200 motion-reduce:transition-none",
-          isPlanDetail && "hidden",
           hasStickySubbar
             ? "h-[calc(3.5rem+env(safe-area-inset-top))] md:h-[calc(3.75rem+env(safe-area-inset-top))] bg-background/90 backdrop-blur-md"
-            : cn(
-                "edge-mist-top h-[calc(4.5rem+env(safe-area-inset-top))] md:h-[calc(5rem+env(safe-area-inset-top))]",
-                isScrolled ? "opacity-100" : pathname === "/" ? "opacity-65" : "opacity-90",
-              ),
+            : "edge-mist-top h-[calc(4.5rem+env(safe-area-inset-top))] md:h-[calc(5rem+env(safe-area-inset-top))]",
+          isPlanDetail
+            ? "opacity-0"
+            : hasStickySubbar
+              ? "opacity-100"
+              : isScrolled
+                ? "opacity-100"
+                : pathname === "/"
+                  ? "opacity-65"
+                  : "opacity-90",
         )}
       />
       <header
+        aria-hidden={isPlanDetail || undefined}
+        inert={isPlanDetail || undefined}
         className={cn(
-          "pointer-events-none fixed left-0 top-0 z-40 w-full px-4 pt-[env(safe-area-inset-top)] sm:px-8",
-          isPlanDetail && "hidden",
+          "no-print pointer-events-none fixed left-0 top-0 w-full px-4 pt-[env(safe-area-inset-top)] sm:px-8 transition-[transform,opacity] duration-200 ease-camp-enter motion-reduce:transition-none",
+          isPlanDetail ? "z-0 opacity-0 -translate-y-4" : "z-40 opacity-100 translate-y-0",
         )}
       >
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 md:h-[60px]">
           {/* Left: Brand logo & stronger wordmark */}
-          <div className="pointer-events-auto">
+          <div className={isPlanDetail ? "pointer-events-none" : "pointer-events-auto"}>
             <Link
               href="/"
               className="group flex min-h-11 items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary"
@@ -973,7 +988,7 @@ export function TransparentNavbar({ groups }: NavbarProps) {
           </div>
 
           {/* Right: Collaborators, Admin Lock Pill, System Menu */}
-          <div className="pointer-events-auto flex items-center gap-2">
+          <div className={cn("flex items-center gap-2", isPlanDetail ? "pointer-events-none" : "pointer-events-auto")}>
             {activePlanId && activeViewers.length > 0 && (
               <div className="flex items-center -space-x-1.5">
                 {activeViewers.slice(0, 3).map((viewer) => {
@@ -1091,16 +1106,37 @@ export function TransparentNavbar({ groups }: NavbarProps) {
         onToggleAudio={toggleAudioUnlock}
       />
 
-      {/* ── 2B. DESKTOP BOTTOM FLOATING DOCK (layout preserved; hidden in Plan Editor) ── */}
+      {/* ── 2B. DESKTOP BOTTOM FLOATING DOCK (smooth exit/enter for Plan Editor) ── */}
+      <AnimatePresence initial={false}>
       {!isPlanDetail && (
-        <>
-      <div
-        aria-hidden="true"
-        className="no-print edge-mist-bottom pointer-events-none fixed bottom-0 inset-x-0 z-40 hidden h-28 md:block"
-      />
-      <div
-        className="pointer-events-auto fixed bottom-6 left-1/2 z-50 hidden -translate-x-1/2 opacity-100 md:block"
+        <m.div
+          key="desktop-dock-mist"
+          aria-hidden="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="no-print edge-mist-bottom pointer-events-none fixed bottom-0 inset-x-0 z-40 hidden h-28 md:block"
+        />
+      )}
+      {!isPlanDetail && (
+      <m.div
+        key="desktop-dock-wrapper"
+        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.97 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+        }
+        className="pointer-events-none fixed bottom-6 inset-x-0 z-50 hidden justify-center md:flex"
       >
+        <div className="pointer-events-auto">
         <div
           ref={desktopSubmenuContainerRef}
           className="relative"
@@ -1267,9 +1303,10 @@ export function TransparentNavbar({ groups }: NavbarProps) {
             })}
           </nav>
         </div>
-      </div>
-        </>
+        </div>
+      </m.div>
       )}
+      </AnimatePresence>
     </>
   );
 }

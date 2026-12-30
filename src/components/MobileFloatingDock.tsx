@@ -117,9 +117,13 @@ export function MobileFloatingDock({
 
   // 計時中會多一條把手、展開後更高。把實際高度交給 CSS，浮動按鈕才不會被蓋住。
   useEffect(() => {
+    const root = document.documentElement;
+    if (isPlanDetail) {
+      root.style.removeProperty("--mobile-dock-height");
+      return;
+    }
     const dock = dockRef.current;
     if (!dock) return;
-    const root = document.documentElement;
     const observer = new ResizeObserver(() => {
       root.style.setProperty("--mobile-dock-height", `${dock.offsetHeight}px`);
     });
@@ -129,8 +133,6 @@ export function MobileFloatingDock({
       root.style.removeProperty("--mobile-dock-height");
     };
   }, [isPlanDetail]);
-
-  if (isPlanDetail) return null;
 
   const isTimerLive = timer.phase === "running" && timer.remaining > 0;
   const isRecentTimeup =
@@ -257,19 +259,38 @@ export function MobileFloatingDock({
   };
 
   return (
-    <>
-      {/* Seamless progressive frosted mist veil extending cleanly into safe area */}
-      <div
-        aria-hidden="true"
-        className="no-print edge-mist-bottom pointer-events-none fixed bottom-0 inset-x-0 z-40 h-[calc(6rem+env(safe-area-inset-bottom))] md:hidden"
-      />
+    <AnimatePresence initial={false}>
+      {!isPlanDetail && (
+        <m.div
+          key="mobile-dock-mist"
+          aria-hidden="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="no-print edge-mist-bottom pointer-events-none fixed bottom-0 inset-x-0 z-40 h-[calc(6rem+env(safe-area-inset-bottom))] md:hidden"
+        />
+      )}
 
-      {/* Unified Floating Glass Island — pinned rock-solid (no scroll-driven translate jitter) */}
-      <div
-        ref={dockRef}
-        className="fixed inset-x-4 z-50 md:hidden [transform:translateZ(0)]"
-        style={{ bottom: "max(0.875rem, env(safe-area-inset-bottom))" }}
-      >
+      {!isPlanDetail && (
+        <m.div
+          key="mobile-dock-island"
+          ref={dockRef}
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.97 }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="fixed inset-x-4 z-50 md:hidden"
+          style={{ bottom: "max(0.875rem, env(safe-area-inset-bottom))" }}
+        >
         <div
           data-testid="mobile-dock"
           data-ember-perch="dock"
@@ -625,7 +646,8 @@ export function MobileFloatingDock({
             })}
           </nav>
         </div>
-      </div>
-    </>
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }
