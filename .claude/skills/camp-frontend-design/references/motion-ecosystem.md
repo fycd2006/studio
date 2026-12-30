@@ -43,6 +43,6 @@
 ## 三、動效效能與無障礙鐵律
 
 - **進場時間上限**：功能性表單與頁面切換進場必須在 **`160–280ms`** 內完成（例如 `/login` 卡片、`/plans` 篩選切換），禁止使用 `800ms` 慢速淡入拖慢操作與造成閃屏感。
-- **GPU 屬性限定**：動畫僅操作 `transform` 與 `opacity`（搭配 `tabular-nums` 避免數字抖動），避免觸發 Layout Thrashing。
+- **GPU 屬性限定**：位移與縮放僅操作 `transform` 與 `opacity`（搭配 `tabular-nums` 避免數字抖動），避免觸發 Layout Thrashing；純色彩／背景狀態切換允許短促過渡（細節見 [DESIGN.md](../../../../DESIGN.md)）。
 - **減少動態偏好（WCAG 2.3.3）**：所有 CSS 與 JS 動畫必須尊重 `prefers-reduced-motion: reduce`（Framer Motion 一律掛 `useReducedMotion()`，CSS 一律加 `motion-reduce:transition-none motion-reduce:animate-none`）。
-- **省電與戶外現場**：避免無意義的常駐 `animate-pulse` / `animate-bounce` / 無限旋轉（`scripts/check-design-ratchet.mjs` 強制鎖定 `idle-pulse <= 3`）。
+- **省電與戶外現場**：避免無意義的常駐 `animate-pulse` / `animate-bounce` / 無限旋轉（完整棘輪門檻以 `DESIGN.md` 與 `scripts/check-design-ratchet.mjs` 為準，目前 `idle-pulse = 0`，僅 `src/components/ui/skeleton.tsx` 例外）。

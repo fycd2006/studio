@@ -30,7 +30,7 @@ function isIgnored(target) {
 
 const documents = files.filter(
   (file) =>
-    /^(?:AGENTS|CLAUDE|README)\.md$/.test(file) ||
+    /^(?:AGENTS|CLAUDE|README|DESIGN)\.md$/.test(file) ||
     /^(?:cypress|\.claude|\.github)\/.*\.md$/.test(file),
 );
 const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
