@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateRotationSchedule } from "@/lib/rotation-scheduler";
-import { defaultTeamCount, evenTeamCount, lastRotationSetup, tablesUsingPlans } from "@/lib/rotation-setup";
+import {
+  defaultTeamCount,
+  defaultUnscheduledStationIds,
+  evenTeamCount,
+  lastRotationSetup,
+  scheduledStationUsageMap,
+  tablesUsingPlans,
+} from "@/lib/rotation-setup";
 import type { RotationTableData } from "@/types/plan";
 
 function table(day: string, teamCount: number, planIds: string[], rest: string[] = []): RotationTableData {
@@ -56,4 +63,28 @@ test("隊數一定是 2 到 16 的偶數", () => {
   assert.deepEqual([0, 1, 3, 4, 7, 15, 20].map(evenTeamCount), [2, 2, 4, 4, 8, 16, 16]);
   assert.equal(defaultTeamCount([]), 4);
   assert.equal(defaultTeamCount([table("Day 1", 6, ["x"])]), 6);
+});
+
+test("scheduledStationUsageMap 跨天彙整已排關卡並依營隊日期排序去重", () => {
+  const t1 = { ...table("Day 3", 4, ["a", "b"]), title: "第三天表" };
+  const t2 = { ...table("Day 1", 4, ["a", "c"]), title: "第一天表" };
+  const t3 = { ...table("Day 1", 6, ["a"]), title: "第一天表" };
+  const empty = { ...table("Day 2", 4, ["x"]), stations: [{ id: "", name: "空白", location: "", lead: "", assistant: "" }] };
+
+  const usage = scheduledStationUsageMap([t1, t2, t3, empty]);
+  assert.deepEqual(usage.get("a"), {
+    days: ["Day 1", "Day 3"],
+    tableTitles: ["第三天表", "第一天表"],
+  });
+  assert.deepEqual(usage.get("b"), { days: ["Day 3"], tableTitles: ["第三天表"] });
+  assert.deepEqual(usage.get("c"), { days: ["Day 1"], tableTitles: ["第一天表"] });
+  assert.equal(usage.has(""), false);
+  assert.equal(usage.has("d"), false);
+});
+
+test("defaultUnscheduledStationIds 預設只勾選尚未排過的關卡", () => {
+  const usage = scheduledStationUsageMap([table("Day 1", 4, ["a", "c"])]);
+  assert.deepEqual(defaultUnscheduledStationIds(["a", "b", "c", "d"], new Map()), ["a", "b", "c", "d"]);
+  assert.deepEqual(defaultUnscheduledStationIds(["a", "b", "c", "d"], usage), ["b", "d"]);
+  assert.deepEqual(defaultUnscheduledStationIds(["a", "c"], usage), []);
 });

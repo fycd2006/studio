@@ -12,7 +12,10 @@ import {
   MAX_TEAMS,
   MIN_TEAMS,
   defaultTeamCount,
+  defaultUnscheduledStationIds,
   lastRotationSetup,
+  scheduledStationUsageMap,
+  sortCampDays,
   tablesUsingPlans,
 } from "@/lib/rotation-setup";
 import { ResponsiveSheetDialog, TonalPillButton } from "@/components/ui/studio-primitives";
@@ -125,27 +128,65 @@ export function SmartRotationWizardModal({
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const day = pickedDay ?? presetFromSlot?.day ?? defaultDay;
+  const usageMap = useMemo(() => scheduledStationUsageMap(tables), [tables]);
+
   // 同時支援活動組與教學組教案（科學闖關／科學實驗／大地品格／大地遊戲）
   const categories = useMemo(() => {
-    const map = new Map<string, { count: number; groups: Set<LessonPlan["category"]> }>();
+    const map = new Map<
+      string,
+      { count: number; scheduledCount: number; days: Set<string>; groups: Set<LessonPlan["category"]> }
+    >();
+    const allDays = new Set<string>();
+    let allScheduledCount = 0;
+
     for (const plan of plans) {
       const name = categoryOf(plan);
+      const usage = usageMap.get(plan.id);
+      if (usage) {
+        allScheduledCount++;
+        for (const d of usage.days) allDays.add(d);
+      }
       const existing = map.get(name);
       if (existing) {
         existing.count++;
+        if (usage) {
+          existing.scheduledCount++;
+          for (const d of usage.days) existing.days.add(d);
+        }
         existing.groups.add(plan.category);
       } else {
-        map.set(name, { count: 1, groups: new Set([plan.category]) });
+        map.set(name, {
+          count: 1,
+          scheduledCount: usage ? 1 : 0,
+          days: new Set(usage?.days ?? []),
+          groups: new Set([plan.category]),
+        });
       }
     }
     const list = Array.from(map, ([name, info]) => ({
       id: name,
       name,
       count: info.count,
+      scheduledCount: info.scheduledCount,
+      unscheduledCount: info.count - info.scheduledCount,
+      scheduledDays: sortCampDays(info.days),
       groupLabel: info.groups.size > 1 ? "活動／教學" : info.groups.has("teaching") ? "教學" : "活動",
     }));
-    return list.length > 1 ? [...list, { id: ALL, name: "全部活動", count: plans.length, groupLabel: "全部" }] : list;
-  }, [plans]);
+    return list.length > 1
+      ? [
+          ...list,
+          {
+            id: ALL,
+            name: "全部活動",
+            count: plans.length,
+            scheduledCount: allScheduledCount,
+            unscheduledCount: plans.length - allScheduledCount,
+            scheduledDays: sortCampDays(allDays),
+            groupLabel: "全部",
+          },
+        ]
+      : list;
+  }, [plans, usageMap]);
 
   const presetCategory = useMemo(
     () => (presetFromSlot?.title ? matchBestCategory(presetFromSlot.title, categories) : null),
@@ -154,6 +195,8 @@ export function SmartRotationWizardModal({
   const category =
     pickedCategory
     ?? presetCategory
+    ?? categories.find((c) => c.id !== ALL && c.unscheduledCount > 0 && /闖關|遊戲/.test(c.name))?.id
+    ?? categories.find((c) => c.id !== ALL && c.unscheduledCount > 0)?.id
     ?? categories.find((c) => c.id !== ALL && /闖關|遊戲/.test(c.name))?.id
     ?? categories[0]?.id
     ?? ALL;
@@ -169,9 +212,14 @@ export function SmartRotationWizardModal({
     [tables, planIds, day],
   );
 
-  const step: Step = pickedStep ?? (previous ? 3 : 1);
+  // 永遠從第 1 步開始；只有從營期總表指定某時段進來時才直達第 2 步
+  const step: Step = pickedStep ?? (presetFromSlot && presetCategory ? 2 : 1);
   const teamCount = pickedTeams ?? previous?.teamCount ?? defaultTeamCount(tables);
-  const selectedIds = pickedStations ?? previous?.stationIds ?? planIds;
+  const defaultStationIds = useMemo(
+    () => defaultUnscheduledStationIds(planIds, usageMap),
+    [planIds, usageMap],
+  );
+  const selectedIds = pickedStations ?? defaultStationIds;
   const fallbackTitle = presetFromSlot?.title?.trim() || defaultTitle(day, category);
   const title = pickedTitle.trim() || fallbackTitle;
 
@@ -194,21 +242,28 @@ export function SmartRotationWizardModal({
         category: plan.category,
         name: stripHtml(plan.activityName) || "未命名關卡",
         ...values,
+        usage: usageMap.get(plan.id) ?? null,
         unmatched,
         changed: FIELDS.some(([field]) => values[field] !== saved[field]),
       };
     }),
-    [categoryPlans, edits, memberDirectoryReady, memberNicknames, nicknameIndex],
+    [categoryPlans, edits, memberDirectoryReady, memberNicknames, nicknameIndex, usageMap],
+  );
+  const unscheduledStations = useMemo(() => stations.filter((s) => !s.usage), [stations]);
+  const scheduledStations = useMemo(() => stations.filter((s) => !!s.usage), [stations]);
+  const hasSelectedScheduled = useMemo(
+    () => scheduledStations.some((s) => selectedIds.includes(s.id)),
+    [scheduledStations, selectedIds],
   );
   const joined = useMemo(() => stations.filter((s) => selectedIds.includes(s.id)), [stations, selectedIds]);
 
   const summary = previewRotationSummary(teamCount, joined.length);
   const restLimit = summary.restStationsR1;
   const restIds = useMemo(
-    () => (pickedRest ?? previous?.firstRoundRestIds ?? [])
+    () => (pickedRest ?? [])
       .filter((id) => joined.some((s) => s.id === id))
       .slice(0, restLimit),
-    [pickedRest, previous, joined, restLimit],
+    [pickedRest, joined, restLimit],
   );
 
   // 預覽和送出用同一份結果，看到的就是會建立的
@@ -228,9 +283,98 @@ export function SmartRotationWizardModal({
   );
 
   const changed = joined.filter((s) => s.changed);
+  const reusedCount = joined.filter((s) => !!s.usage).length;
   const missingLocation = joined.filter((s) => !s.location.trim()).length;
   const unmatchedNames = Array.from(new Set(joined.flatMap((s) => s.unmatched)));
   const absent = stations.length - joined.length;
+
+  const renderStationItem = (s: (typeof stations)[number]) => {
+    const checked = selectedIds.includes(s.id);
+    const editing = checked && editingId === s.id;
+    const people = [s.lead, s.assistant].filter((name) => name.trim()).join("、");
+    return (
+      <li key={s.id} className={cn("rounded-2xl", editing && "bg-surface-container-high")}>
+        <div className="flex items-center gap-1">
+          <label
+            htmlFor={`rotation-station-${s.id}`}
+            className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 pl-4 py-1.5"
+          >
+            <Checkbox
+              id={`rotation-station-${s.id}`}
+              data-testid={`rotation-station-${s.id}`}
+              checked={checked}
+              onCheckedChange={() => toggleStation(s.id)}
+              className="data-[state=checked]:bg-tonal-primary data-[state=checked]:border-tonal-primary"
+            />
+            <span className={cn("min-w-0 flex-1", !checked && "opacity-65")}>
+              <span className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="truncate text-sm font-semibold text-foreground">{s.name}</span>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
+                    s.category === "teaching"
+                      ? "bg-sky-500/15 text-sky-800 dark:text-sky-200"
+                      : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
+                  )}
+                >
+                  {s.category === "teaching" ? "教學" : "活動"}
+                </span>
+                {s.usage && (
+                  <span
+                    title={s.usage.tableTitles.join("、")}
+                    className="shrink-0 rounded-full bg-surface-container-high px-2 py-0.5 text-xs font-medium tabular-nums text-fg-secondary"
+                  >
+                    已排 {s.usage.days.join("、")}
+                  </span>
+                )}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {s.location.trim() || (
+                  <span className="text-amber-700 dark:text-amber-300">地點待填</span>
+                )}
+                {" · "}
+                {people || "關主待填"}
+              </span>
+            </span>
+          </label>
+          {checked && (
+            <TonalPillButton
+              variant="ghost"
+              className="size-11 shrink-0 p-0"
+              data-testid={`rotation-edit-${s.id}`}
+              aria-expanded={editing}
+              aria-label={editing ? `收合「${s.name}」` : `修改「${s.name}」的地點和關主`}
+              title={editing ? "收合" : "修改地點和關主"}
+              onClick={() => setEditingId(editing ? null : s.id)}
+            >
+              {editing
+                ? <Check className="size-4" aria-hidden="true" />
+                : <Pencil className="size-4" aria-hidden="true" />}
+            </TonalPillButton>
+          )}
+        </div>
+        {editing && (
+          <div className="grid gap-2 px-4 pb-4 pt-1 sm:grid-cols-3">
+            {FIELDS.map(([field, label]) => (
+              <label key={field} className="space-y-1 text-xs text-muted-foreground">
+                {label}
+                <Input
+                  data-testid={`rotation-${field}-${s.id}`}
+                  value={s[field]}
+                  onChange={(e) => {
+                    const { value } = e.target;
+                    setPickedStep(2);
+                    setEdits((prev) => ({ ...prev, [s.id]: { ...prev[s.id], [field]: value } }));
+                  }}
+                  className="h-11 rounded-xl border-none bg-background px-3 text-base text-foreground md:h-10 md:text-sm"
+                />
+              </label>
+            ))}
+          </div>
+        )}
+      </li>
+    );
+  };
 
   const goTo = (next: Step) => {
     triggerHaptic();
@@ -370,11 +514,30 @@ export function SmartRotationWizardModal({
                           : "bg-surface-container-high text-foreground hover:bg-surface-container-hover",
                       )}
                     >
-                      <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{c.name}</span>
+                        {c.scheduledCount > 0 && (
+                          <span className="block truncate text-xs font-normal text-muted-foreground tabular-nums">
+                            {c.unscheduledCount > 0
+                              ? `共 ${c.count} 關 · 已排 ${c.scheduledDays.join("、")}`
+                              : `已排 ${c.scheduledDays.join("、")}`}
+                          </span>
+                        )}
+                      </span>
                       {c.id !== ALL && (
                         <span className="shrink-0 text-xs font-normal text-muted-foreground">{c.groupLabel}</span>
                       )}
-                      <span className="shrink-0 text-xs font-normal tabular-nums">{c.count} 關</span>
+                      {c.scheduledCount === 0 ? (
+                        <span className="shrink-0 text-xs font-normal tabular-nums">{c.count} 關</span>
+                      ) : c.unscheduledCount > 0 ? (
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium tabular-nums text-amber-800 dark:text-amber-300">
+                          剩 {c.unscheduledCount} 關未排
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded-full bg-tonal-ok-soft px-2 py-0.5 text-xs font-medium text-tonal-on-ok-soft">
+                          已全排
+                        </span>
+                      )}
                       <Check className={cn("size-4 shrink-0", !active && "invisible")} aria-hidden="true" />
                     </button>
                   );
@@ -423,87 +586,60 @@ export function SmartRotationWizardModal({
               <div className="mt-1.5 px-4 text-xs text-muted-foreground">兩隊一組對戰。奇數隊請多加 1 隊，當作輪空</div>
             </div>
 
-            <ul className="space-y-0.5">
-              {stations.map((s) => {
-                const checked = selectedIds.includes(s.id);
-                const editing = checked && editingId === s.id;
-                const people = [s.lead, s.assistant].filter((name) => name.trim()).join("、");
-                return (
-                  <li key={s.id} className={cn("rounded-2xl", editing && "bg-surface-container-high")}>
-                    <div className="flex items-center gap-1">
-                      <label
-                        htmlFor={`rotation-station-${s.id}`}
-                        className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 pl-4"
-                      >
-                        <Checkbox
-                          id={`rotation-station-${s.id}`}
-                          data-testid={`rotation-station-${s.id}`}
-                          checked={checked}
-                          onCheckedChange={() => toggleStation(s.id)}
-                          className="data-[state=checked]:bg-tonal-primary data-[state=checked]:border-tonal-primary"
-                        />
-                        <span className={cn("min-w-0 flex-1", !checked && "opacity-60")}>
-                          <span className="flex items-center gap-2 min-w-0">
-                            <span className="truncate text-sm font-semibold text-foreground">{s.name}</span>
-                            <span
-                              className={cn(
-                                "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                                s.category === "teaching"
-                                  ? "bg-sky-500/15 text-sky-800 dark:text-sky-200"
-                                  : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
-                              )}
-                            >
-                              {s.category === "teaching" ? "教學" : "活動"}
-                            </span>
-                          </span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {s.location.trim() || (
-                              <span className="text-amber-700 dark:text-amber-300">地點待填</span>
-                            )}
-                            {" · "}
-                            {people || "關主待填"}
-                          </span>
-                        </span>
-                      </label>
-                      {checked && (
-                        <TonalPillButton
-                          variant="ghost"
-                          className="size-11 shrink-0 p-0"
-                          data-testid={`rotation-edit-${s.id}`}
-                          aria-expanded={editing}
-                          aria-label={editing ? `收合「${s.name}」` : `修改「${s.name}」的地點和關主`}
-                          title={editing ? "收合" : "修改地點和關主"}
-                          onClick={() => setEditingId(editing ? null : s.id)}
-                        >
-                          {editing
-                            ? <Check className="size-4" aria-hidden="true" />
-                            : <Pencil className="size-4" aria-hidden="true" />}
-                        </TonalPillButton>
+            {scheduledStations.length > 0 && unscheduledStations.length === 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-tonal-primary-soft px-4 py-2.5 text-xs text-tonal-on-primary-soft">
+                <span className="min-w-0 flex-1 leading-relaxed">
+                  這個活動的 {stations.length} 個關卡都已排過。可手動勾選重排，或一次全選。
+                </span>
+                <TonalPillButton
+                  variant="tonal"
+                  size="sm"
+                  data-testid="rotation-select-all-scheduled"
+                  className="h-9 shrink-0 bg-white/80 text-foreground hover:bg-white dark:bg-surface-container dark:text-foreground dark:hover:bg-surface-container-high"
+                  onClick={() => {
+                    triggerHaptic();
+                    setPickedStep(2);
+                    setPickedStations(planIds);
+                  }}
+                >
+                  全部勾選
+                </TonalPillButton>
+              </div>
+            )}
+
+            {unscheduledStations.length > 0 && (
+              <ul className="space-y-0.5">{unscheduledStations.map(renderStationItem)}</ul>
+            )}
+
+            {scheduledStations.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between gap-2 px-4">
+                  <div className="min-w-0 text-xs text-muted-foreground tabular-nums">
+                    <span className="font-medium text-fg-secondary">
+                      已排過的關卡 ({scheduledStations.length})
+                    </span>
+                    <span className="ml-1.5">已自動略過，可手動勾選重排</span>
+                  </div>
+                  {hasSelectedScheduled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic();
+                        setPickedStep(2);
+                        setPickedStations(defaultStationIds);
+                      }}
+                      className={cn(
+                        "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-tonal-primary hover:bg-tonal-primary-soft cursor-pointer transition-colors motion-reduce:transition-none",
+                        FOCUS_RING,
                       )}
-                    </div>
-                    {editing && (
-                      <div className="grid gap-2 px-4 pb-4 pt-1 sm:grid-cols-3">
-                        {FIELDS.map(([field, label]) => (
-                          <label key={field} className="space-y-1 text-xs text-muted-foreground">
-                            {label}
-                            <Input
-                              data-testid={`rotation-${field}-${s.id}`}
-                              value={s[field]}
-                              onChange={(e) => {
-                                const { value } = e.target;
-                                setPickedStep(2);
-                                setEdits((prev) => ({ ...prev, [s.id]: { ...prev[s.id], [field]: value } }));
-                              }}
-                              className="h-11 rounded-xl border-none bg-background px-3 text-base text-foreground md:h-10 md:text-sm"
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                    >
+                      略過已排
+                    </button>
+                  )}
+                </div>
+                <ul className="space-y-0.5">{scheduledStations.map(renderStationItem)}</ul>
+              </div>
+            )}
           </>
         )}
 
@@ -575,10 +711,16 @@ export function SmartRotationWizardModal({
                   </table>
                 </div>
 
-                {(missingLocation > 0 || unmatchedNames.length > 0 || (alreadyOnDay && !isSubmitting)) && (
+                {(missingLocation > 0 ||
+                  unmatchedNames.length > 0 ||
+                  ((alreadyOnDay || reusedCount > 0) && !isSubmitting)) && (
                   <ul data-testid="rotation-notes" className="space-y-1 text-xs">
                     {[
-                      alreadyOnDay && !isSubmitting ? `${day} 已經有這個活動的闖關表。這次會多一張新的，原本的不會動。` : "",
+                      alreadyOnDay && !isSubmitting
+                        ? `${day} 已經有這個活動的闖關表。這次會多一張新的，原本的不會動。`
+                        : reusedCount > 0 && !isSubmitting
+                          ? `其中 ${reusedCount} 關已在其他闖關表排過。這次會建立新表，原本的不會動。`
+                          : "",
                       missingLocation > 0 ? `${missingLocation} 關的地點還沒填，可以先排，之後再補。` : "",
                       unmatchedNames.length > 0 ? `成員名單裡找不到：${unmatchedNames.join("、")}。會照原本的文字顯示。` : "",
                     ].filter(Boolean).map((note) => (

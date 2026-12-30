@@ -1447,7 +1447,7 @@ function PlanEditorInner({
           </header>
         ) : (
         <TooltipProvider delayDuration={200}>
-          <div className="no-print sticky top-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 shadow-2xs select-none">
+          <div className="no-print plan-bar-enter sticky top-0 z-40 w-full bg-[#FAF8F5] dark:bg-[#0B1012] border-b border-stone-200/80 dark:border-white/10 shadow-2xs select-none">
             {/* Mobile Top Bar (Google Docs M3 Expressive) */}
             {isMobile && (
               <MobileEditorTopBar
@@ -1815,7 +1815,7 @@ aria-label={isTopBarCollapsed ? "展開頂部列" : "收闔頂部列"}
 
           <div className="w-full min-w-0 flex-1 flex flex-col items-center"
             style={!isMobile && isPrintMode ? { minWidth: PRINT_PAGE_WIDTH * pageZoom } : undefined}>
-            <main className="flex-1 w-full flex flex-col items-center relative shrink-0 overflow-visible pb-24 sm:pb-40">
+            <main className="plan-sheet-enter flex-1 w-full flex flex-col items-center relative shrink-0 overflow-visible pb-24 sm:pb-40">
               <div
                 className="relative"
                 style={{

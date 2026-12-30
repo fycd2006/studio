@@ -1,7 +1,7 @@
 import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { lightFormat as format } from "date-fns/lightFormat";
-import { m } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
 import { M3_SPRING_DEFAULT_SPATIAL } from "@/lib/m3-motion";
 import { cn, getUnifiedGroupBadgeParams } from "@/lib/utils";
 import type { LessonPlan, Group } from "@/types/plan";
@@ -52,6 +52,7 @@ export const PlanListRow = memo(function PlanListRow({
 }: RowProps) {
   // A filter can renumber the row without changing the plan or its actions.
   const actions = useMemo(() => renderPlanActions(plan), [renderPlanActions, plan]);
+  const prefersReducedMotion = useReducedMotion();
   const groupBadge = getUnifiedGroupBadgeParams(group?.slug || plan.category, group?.nameZh || "");
   const indexStr = String(index + 1).padStart(2, "0");
   const isUncategorized = !category || category === "無分類";
@@ -62,6 +63,7 @@ export const PlanListRow = memo(function PlanListRow({
     <m.div
       layout={animateLayout ? "position" : false}
       transition={layoutTransition}
+      whileTap={prefersReducedMotion ? undefined : { scale: 0.992 }}
       data-testid={`plan-row-${plan.id}`}
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}
@@ -131,6 +133,7 @@ export const PlanListRow = memo(function PlanListRow({
     <m.div
       layout={animateLayout ? "position" : false}
       transition={layoutTransition}
+      whileTap={prefersReducedMotion ? undefined : { scale: 0.992 }}
       data-testid={`plan-card-mobile-${plan.id}`}
       onClick={() => handleOpenPlan(plan.id)}
       onPointerEnter={() => prefetchPlan(plan.id)}

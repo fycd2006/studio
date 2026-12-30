@@ -1,4 +1,5 @@
 import type { RotationTableData } from "@/types/plan";
+import { CAMP_DAYS } from "./camp-day";
 import { REST } from "./rotation-itinerary";
 
 export const MIN_TEAMS = 2;
@@ -50,4 +51,57 @@ export function lastRotationSetup(tables: RotationTableData[], planIds: string[]
 /** 沒排過的活動，隊數沿用同營隊最後一張表。 */
 export function defaultTeamCount(tables: RotationTableData[]): number {
   return evenTeamCount(latestTable(tables)?.teamOrders.length || DEFAULT_TEAMS);
+}
+
+export interface ScheduledStationUsage {
+  days: string[];
+  tableTitles: string[];
+}
+
+const DAY_ORDER = new Map<string, number>(CAMP_DAYS.map((day, index) => [day, index]));
+
+export function sortCampDays(days: Iterable<string>): string[] {
+  return Array.from(new Set(days)).sort((a, b) => {
+    const orderA = DAY_ORDER.get(a);
+    const orderB = DAY_ORDER.get(b);
+    if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
+    if (orderA !== undefined) return -1;
+    if (orderB !== undefined) return 1;
+    return a.localeCompare(b, "zh-Hant");
+  });
+}
+
+/** 掃描全營隊所有闖關表，彙整每個關卡（教案 id）已排過的天數與表名。 */
+export function scheduledStationUsageMap(tables: RotationTableData[]): Map<string, ScheduledStationUsage> {
+  const raw = new Map<string, { days: Set<string>; titles: Set<string> }>();
+  for (const table of tables) {
+    const day = table.day || "Day 1";
+    const title = table.title?.trim() || "闖關表";
+    for (const station of table.stations) {
+      if (!station.id) continue;
+      let entry = raw.get(station.id);
+      if (!entry) {
+        entry = { days: new Set(), titles: new Set() };
+        raw.set(station.id, entry);
+      }
+      entry.days.add(day);
+      entry.titles.add(title);
+    }
+  }
+  const result = new Map<string, ScheduledStationUsage>();
+  for (const [id, entry] of raw) {
+    result.set(id, {
+      days: sortCampDays(entry.days),
+      tableTitles: Array.from(entry.titles),
+    });
+  }
+  return result;
+}
+
+/** 預設只勾選「尚未在任何闖關表排過」的關卡，避免重複排關。 */
+export function defaultUnscheduledStationIds(
+  planIds: string[],
+  usageMap: Map<string, ScheduledStationUsage>,
+): string[] {
+  return planIds.filter((id) => !usageMap.has(id));
 }
