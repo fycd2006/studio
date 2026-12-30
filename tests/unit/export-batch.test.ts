@@ -95,3 +95,45 @@ test("空陣列不執行工作，無效並行數會拒絕", async () => {
     await assert.rejects(mapWithConcurrency([1], (n) => n, limit), RangeError);
   }
 });
+
+test("依 UTF-8 位元組上限切批（含多位元組中文字元），且每一批都經由 send 傳送", async () => {
+  const heavyPlans = [0, 1, 2].map((index) => ({
+    id: `h-${index}`,
+    activityName: "北科崇德營".repeat(40),
+    scheduledName: "大地",
+    canvasData: "draft",
+  } as LessonPlan));
+
+  const perPlanBytes = new TextEncoder().encode(
+    JSON.stringify({ ...heavyPlans[0], canvasData: null }),
+  ).byteLength;
+  const envelopeBytes = new TextEncoder().encode('{"plans":[],"format":"pdf"}').byteLength;
+  const budget = envelopeBytes + perPlanBytes * 2 + 1; // 可放 2 份但放不下 3 份
+
+  const seenSizes: number[] = [];
+  const seenByteLengths: number[] = [];
+  const response = await requestPlanArchive(heavyPlans, "pdf", async (_, init) => {
+    const raw = String(init?.body);
+    const bodyBytes = new TextEncoder().encode(raw).byteLength;
+    seenByteLengths.push(bodyBytes);
+    assert.ok(bodyBytes <= budget);
+    const batch: LessonPlan[] = JSON.parse(raw).plans;
+    seenSizes.push(batch.length);
+    const names = new Set<string>();
+    const zip = new JSZip();
+    for (const p of batch) {
+      zip.file(deduplicateFileName(buildPlanBaseFileName(p), ".pdf", names), p.id);
+    }
+    return new Response(await zip.generateAsync({ type: "blob" }));
+  }, budget);
+
+  assert.deepEqual(seenSizes, [2, 1]);
+  assert.equal(seenByteLengths.length, 2);
+  const zip = await JSZip.loadAsync(await response.arrayBuffer(), { checkCRC32: true });
+  assert.equal(Object.keys(zip.files).length, 3);
+
+  await assert.rejects(
+    requestPlanArchive([heavyPlans[0]], "pdf", async () => new Response(), perPlanBytes),
+    /exceeds batch request size limit/,
+  );
+});

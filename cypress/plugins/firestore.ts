@@ -44,6 +44,11 @@ function ensureDb(env: FirestoreEnv): Firestore {
         '請用 scripts/e2e.sh（或先 npm run e2e:emu）啟動，不要把測試指向真實專案。',
     );
   }
+  if (!/^(?:127\.0\.0\.1|localhost):\d+$/.test(env.emulatorHost)) {
+    throw new Error(
+      `Firestore emulator host 必須指向本機 loopback（目前為 ${env.emulatorHost}）。`,
+    );
+  }
   // admin SDK 認這個環境變數；設在這裡可確保 cypress.config.ts 不必先 export。
   process.env.FIRESTORE_EMULATOR_HOST = env.emulatorHost;
 

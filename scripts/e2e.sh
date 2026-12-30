@@ -119,6 +119,7 @@ wait_for "Auth emulator" "http://${EMU_HOST}:${AUTH_PORT}/" 10 "$EMU_LOG"
 # ── 3. Cypress ──────────────────────────────────────────────────────────
 export CYPRESS_BASE_URL="http://localhost:${APP_PORT}"
 export CYPRESS_firestoreEmulatorHost="${EMU_HOST}:${FIRESTORE_PORT}"
+export CYPRESS_authEmulatorHost="${EMU_HOST}:${AUTH_PORT}"
 export CYPRESS_firebaseProjectId="$PROJECT_ID"
 export CYPRESS_adminUsername="$STUDIO_ADMIN_USERNAME"
 export CYPRESS_adminPassword="$STUDIO_ADMIN_PASSWORD"

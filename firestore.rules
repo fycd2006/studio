@@ -16,9 +16,10 @@ service cloud.firestore {
       allow write: if activeAdmin();
     }
 
-    // 教案集合 (lessonPlans)
+    // 教案集合 (lessonPlans)：啟用成員可讀與更新，建立與刪除僅限啟用管理員
     match /lessonPlans/{planId} {
-      allow read, write: if isActiveMember();
+      allow read, update: if isActiveMember();
+      allow create, delete: if activeAdmin();
     }
 
     match /plans/{planId} {

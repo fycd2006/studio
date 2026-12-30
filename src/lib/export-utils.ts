@@ -1,3 +1,5 @@
+import { getApp, getApps } from "firebase/app";
+import { getAuth } from "firebase/auth";
 import { mapWithConcurrency, requestPlanArchive } from "@/lib/export-batch";
 import { fitDocxImageDimensions, formatPropRemarks, validateImageBytes } from "@/lib/docx-format";
 import { renderCanvasJsonToPng } from "@/lib/canvas-image";
@@ -209,6 +211,53 @@ async function preparePlanForApi(plan: LessonPlan, canvasImageData?: string): Pr
   };
 }
 
+export class ExportAuthError extends Error {
+  readonly status: 401 | 403;
+
+  constructor(status: 401 | 403, message?: string) {
+    super(message || (status === 403 ? "帳號無匯出權限" : "請重新登入後再匯出"));
+    this.name = "ExportAuthError";
+    this.status = status;
+  }
+}
+
+async function getExportIdToken(): Promise<string> {
+  if (!getApps().length) {
+    throw new ExportAuthError(401);
+  }
+  const auth = getAuth(getApp());
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  if (!user) {
+    throw new ExportAuthError(401);
+  }
+  const token = await user.getIdToken().catch((error: unknown) => {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "auth/network-request-failed") {
+      throw error;
+    }
+    throw new ExportAuthError(401);
+  });
+  if (!token) {
+    throw new ExportAuthError(401);
+  }
+  return token;
+}
+
+const authenticatedExportFetch: typeof fetch = async (input, init) => {
+  const token = await getExportIdToken();
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(input, { ...init, headers });
+  if (response.status === 401 || response.status === 403) {
+    throw new ExportAuthError(response.status);
+  }
+  return response;
+};
+
 const downloadByExportApi = async (
   plan: LessonPlan,
   format: "word" | "pdf",
@@ -218,7 +267,7 @@ const downloadByExportApi = async (
   if (typeof window === "undefined") return false;
 
   const payloadPlan = await preparePlanForApi(plan, canvasImageData);
-  const response = await fetch("/api/export", {
+  const response = await authenticatedExportFetch("/api/export", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -702,6 +751,7 @@ export async function exportToDocx(
     const handledByApi = await downloadByExportApi(plan, "word", options, canvasImageData);
     if (handledByApi) return;
   } catch (error) {
+    if (error instanceof ExportAuthError) throw error;
     console.warn("Export API unavailable, fallback to local DOCX generation", error);
   }
 
@@ -1097,6 +1147,7 @@ export async function exportToPdf(
     const handledByApi = await downloadByExportApi(plan, "pdf", options, canvasImageData);
     if (handledByApi) return { usedFallback: false, droppedRichContent: [] };
   } catch (error) {
+    if (error instanceof ExportAuthError) throw error;
     console.warn("Export API unavailable, fallback to local PDF generation", error);
   }
 
@@ -1191,7 +1242,7 @@ export async function exportPlansAsZip(
             throw new Error(`Canvas export failed for plan ${plan.id}`, { cause });
           }
         });
-  const response = await requestPlanArchive(preparedPlans, format);
+  const response = await requestPlanArchive(preparedPlans, format, authenticatedExportFetch);
   const fallbackName = `plans_${format}_${Date.now()}.zip`;
   const serverName = parseFileNameFromContentDisposition(
     response.headers.get("content-disposition")

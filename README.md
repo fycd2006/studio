@@ -209,7 +209,7 @@ CYPRESS_ENABLE_API_LOG=true npm run e2e -- --spec <那一支>
    npm run verify     # 型別、Lint、單元測試、文件路徑、版本一致性、設計規範
    npm run build      # 確認打包建置無報錯
    ```
-   - PR 會自動跑 `verify` 與 E2E。E2E 目前只呈現結果、不擋合併，紅了可以在該次執行下載截圖與錄影。
+   - PR 會自動跑 `verify`、`npm run build` 與 E2E（已設為 CI 失敗項目；若遇失敗可於該次執行下載截圖與錄影）。
    - 用 AI 工具協作時，規則在 [AGENTS.md](AGENTS.md)。
 4. **線上安全性保護**：
    - 請勿在未討論的情況下修改或發布 `firestore.rules`。

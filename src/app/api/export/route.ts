@@ -1,4 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { memberAdmin } from "@/lib/member-admin";
+import {
+  BodyTooLargeError,
+  InvalidBodyError,
+  MAX_EXPORT_BODY_BYTES,
+  readBoundedJson,
+} from "@/lib/bounded-json";
 import { MAX_BATCH_PLANS } from "@/lib/export-batch";
 import { fitDocxImageDimensions, formatPropRemarks } from "@/lib/docx-format";
 import JSZip from "jszip";
@@ -208,8 +215,59 @@ const buildDocxBuffer = async (plan: LessonPlan) => {
 };
 
 export async function POST(request: NextRequest) {
+  const token = request.headers
+    .get("authorization")
+    ?.match(/^Bearer (\S+)$/)?.[1];
+  if (!token) {
+    return NextResponse.json({ error: "請重新登入" }, { status: 401 });
+  }
+
+  let admin: ReturnType<typeof memberAdmin>;
   try {
-    const body = await request.json().catch(() => null);
+    admin = memberAdmin();
+  } catch {
+    console.error("[export] Firebase Admin credentials unavailable");
+    return NextResponse.json({ error: "伺服器的 Firebase 憑證未就緒" }, { status: 503 });
+  }
+
+  try {
+    await admin.checkCredentials();
+  } catch {
+    console.error("[export] Firebase Admin credential check failed");
+    return NextResponse.json({ error: "伺服器的 Firebase 憑證未就緒" }, { status: 503 });
+  }
+
+  const identity = await admin.auth.verifyIdToken(token).catch(() => null);
+  if (!identity?.uid) {
+    return NextResponse.json({ error: "請重新登入" }, { status: 401 });
+  }
+
+  let memberStatus: unknown;
+  try {
+    const profile = (await admin.db.collection("users").doc(identity.uid).get()).data();
+    memberStatus = profile?.status;
+  } catch (error) {
+    console.error("[export] Failed to verify member profile", error);
+    return NextResponse.json({ error: "無法驗證成員權限" }, { status: 503 });
+  }
+
+  if (memberStatus !== "active") {
+    return NextResponse.json({ error: "帳號無匯出權限" }, { status: 403 });
+  }
+
+  try {
+    let body: unknown;
+    try {
+      body = await readBoundedJson(request, MAX_EXPORT_BODY_BYTES);
+    } catch (error) {
+      if (error instanceof BodyTooLargeError) {
+        return NextResponse.json({ error: "Request body too large" }, { status: 413 });
+      }
+      if (error instanceof InvalidBodyError) {
+        return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+      }
+      throw error;
+    }
     if (!isPlainRecord(body)) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }

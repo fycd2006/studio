@@ -32,13 +32,6 @@ git grep -nE "^\s*it\(" -- "cypress/**/*.cy.ts"
 
 補完一項就刪掉那一列。
 
-### P0：現在擋不住的風險
-
-| 要守什麼 | 現況 |
-|---|---|
-| crew 不能繞過畫面新增或刪除教案 | 畫面只讓 admin 做，但 `firestore.rules` 的 `lessonPlans` 是「啟用中的成員都能寫」，建立與刪除沒有分開限制。改規則前要先討論，測試可以先把現況釘住 |
-| `/api/export` 不該被任意呼叫 | 沒有驗證身分，也沒有輸入大小限制。`api/export.cy.ts` 目前只驗輸出正確與缺參數 |
-
 ### P1
 
 | 要守什麼 | 放哪 |
@@ -50,7 +43,7 @@ git grep -nE "^\s*it\(" -- "cypress/**/*.cy.ts"
 | 營隊的建立、改名、刪除（目前只守到鎖定與切換） | `settings/camps.cy.ts` |
 | 組別增刪改之後，教案分頁與下拉同步變動 | `settings/` |
 | `/api/account` 的身分檢查與欄位驗證 | `api/` |
-| 對 emulator 直接驗 `firestore.rules` | `edge_cases/` |
+| 對 emulator 直接驗 `firestore.rules`（其餘集合） | `edge_cases/firestore-rules.cy.ts`（已涵蓋 `lessonPlans`；其餘集合待補） |
 | Firestore 斷線時畫面不該白屏 | `cypress/e2e_fixture/` |
 
 ### P2
