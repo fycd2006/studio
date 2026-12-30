@@ -5,7 +5,7 @@ import { ArrowRight, Clock, Flag } from "lucide-react";
 import type { RotationTableData } from "@/types/plan";
 import type { ScheduleDay } from "@/types/schedule";
 import { formatMinutesUntil, formatSlotTimeRange, getLiveSlotStatus } from "@/lib/schedule-time";
-import { detectRotationSlot, matchRotationTable } from "@/lib/schedule-rotation-bridge";
+import { matchRotationTable } from "@/lib/schedule-rotation-bridge";
 import { SCHEDULE_COLOR_MAP } from "./schedule-ui-helpers";
 import { TonalCard } from "@/components/ui/studio-primitives";
 import { cn } from "@/lib/utils";
@@ -78,8 +78,7 @@ export function ScheduleCrewView({
           {sortedSlots.map((slot) => {
             const isActive = isToday && live?.activeSlot?.id === slot.id;
             const isNext = isToday && !isActive && live?.nextSlot?.id === slot.id;
-            const isRotation = detectRotationSlot(slot);
-            const matchedTable = isRotation ? matchRotationTable(slot, day, tables) : null;
+            const matchedTable = matchRotationTable(slot, day, tables);
             const showRotationJump = Boolean(matchedTable || slot.rotation?.linkedTableId);
             const colorMeta = SCHEDULE_COLOR_MAP.get(slot.color) ?? SCHEDULE_COLOR_MAP.get("none")!;
             const hasAccent = slot.color !== "none" && !isActive;
@@ -108,6 +107,20 @@ export function ScheduleCrewView({
                   >
                     {formatSlotTimeRange(slot)}
                   </span>
+                  {slot.durationMinutes !== null && (
+                    <span
+                      className={cn(
+                        "block text-xs tabular-nums leading-4",
+                        isActive
+                          ? "text-tonal-on-primary-soft/80"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {isEn
+                        ? `${slot.durationMinutes} min`
+                        : `${slot.durationMinutes} 分`}
+                    </span>
+                  )}
                   {isActive && (
                     <span className="mt-0.5 inline-flex items-center rounded-full bg-tonal-primary px-2 py-0.5 text-xs font-semibold text-tonal-on-primary">
                       {isEn ? "Now" : "進行中"}

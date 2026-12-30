@@ -388,8 +388,8 @@ export function ScheduleAdminCompactView({
       }
     >();
     for (const slot of sortedSlots) {
-      const isRotation = detectRotationSlot(slot);
-      const matchedTable = isRotation ? matchRotationTable(slot, day, tables) : null;
+      const matchedTable = matchRotationTable(slot, day, tables);
+      const isRotation = detectRotationSlot(slot) || Boolean(matchedTable);
       const slotConflicts = conflictsBySlot.get(slot.id) ?? [];
       const slotDoubleBooked = doubleBookedBySlot.get(slot.id) ?? [];
       const hasDetails = slotHasExtraDetails(slot, {
@@ -649,6 +649,20 @@ export function ScheduleAdminCompactView({
                           >
                             {formatSlotTimeRange(slot)}
                           </span>
+                          {slot.durationMinutes !== null && (
+                            <span
+                              className={cn(
+                                "block text-xs tabular-nums leading-4",
+                                isActive
+                                  ? "text-tonal-on-primary-soft/80"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              {isEn
+                                ? `${slot.durationMinutes} min`
+                                : `${slot.durationMinutes} 分`}
+                            </span>
+                          )}
                           {isActive && (
                             <span className="mt-0.5 inline-flex items-center rounded-full bg-tonal-primary px-2 py-0.5 text-xs font-semibold text-tonal-on-primary">
                               {isEn ? "Now" : "進行中"}

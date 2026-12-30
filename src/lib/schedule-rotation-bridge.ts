@@ -5,16 +5,18 @@ import { stationAssignees } from "@/lib/rotation-personnel";
 
 export const ROTATION_LEAD_MINUTES = 10;
 
-const ROTATION_TITLE_PATTERN = /闖關|大地品格|大地遊戲|科學實驗/;
+const ROTATION_TITLE_PATTERN = /闖關|跑關|輪站|大地品格|大地遊戲/;
+export const NON_ROTATION_TITLE_PATTERN =
+  /^(?:休息(?:時間)?|戲劇|準備|備關|集合|宣布|宣佈|早餐|午餐|晚餐|點心|報到|起床|盥洗|就寢)(?:[\s/／、·:：,，(（-]|$)/;
 const ROTATION_KEYWORDS = [
   "科學闖關",
   "大地品格",
   "大地遊戲",
-  "科學實驗",
   "闖關",
+  "跑關",
+  "輪站",
   "大地",
   "品格",
-  "科學",
 ];
 const MS_PER_DAY = 86_400_000;
 const DEFAULT_FALLBACK_DURATION = 60;
@@ -98,39 +100,55 @@ function findTodayScheduleDay(
   return null;
 }
 
+/** 判斷時段標題是否明確屬於過場／休息／餐飲等非闖關類型。 */
+export function isNonRotationTitle(title: string): boolean {
+  return NON_ROTATION_TITLE_PATTERN.test(title.trim());
+}
+
 /** 判斷時段是否為闖關／輪站類型時段。 */
 export function detectRotationSlot(slot: Pick<ScheduleSlot, "title" | "rotation">): boolean {
   if (slot.rotation?.isRotation === true) return true;
   if (slot.rotation?.isRotation === false) return false;
+  if (isNonRotationTitle(slot.title)) return false;
   return ROTATION_TITLE_PATTERN.test(slot.title);
+}
+
+/** 僅回傳明確綁定的輪替表（linkedTableId 或 scheduleSlotId），供刪除解除與跨日同步等寫入操作使用。 */
+export function findExplicitRotationTable(
+  slot: Pick<ScheduleSlot, "id" | "rotation">,
+  tables: RotationTableData[],
+): RotationTableData | null {
+  if (tables.length === 0) return null;
+  if (slot.rotation?.linkedTableId) {
+    const linked = tables.find((table) => table.id === slot.rotation?.linkedTableId);
+    if (linked && (!linked.scheduleSlotId || linked.scheduleSlotId === slot.id)) {
+      return linked;
+    }
+  }
+  return tables.find((table) => table.scheduleSlotId === slot.id) ?? null;
 }
 
 /**
  * 將流程時段對應到輪替表：
  * 1. `slot.rotation.linkedTableId`
  * 2. `table.scheduleSlotId === slot.id`
- * 3. 同 `day.campDayKey === table.day` 且標題正規化重疊／關鍵字相符
+ * 3. 僅限符合 `detectRotationSlot(slot)` 且目標表未被其他時段明確綁定時，才以同 `day.campDayKey === table.day` 模糊對應
  */
 export function matchRotationTable(
   slot: ScheduleSlot,
   day: ScheduleDay | null | undefined,
   tables: RotationTableData[],
 ): RotationTableData | null {
-  if (tables.length === 0) return null;
+  const explicit = findExplicitRotationTable(slot, tables);
+  if (explicit) return explicit;
 
-  if (slot.rotation?.linkedTableId) {
-    const linked = tables.find((table) => table.id === slot.rotation?.linkedTableId);
-    if (linked) return linked;
-  }
-
-  const bySlotId = tables.find((table) => table.scheduleSlotId === slot.id);
-  if (bySlotId) return bySlotId;
-
-  if (!day?.campDayKey) return null;
+  if (!day?.campDayKey || !detectRotationSlot(slot)) return null;
   let bestTable: RotationTableData | null = null;
   let bestScore = 0;
   for (const table of tables) {
     if (table.day !== day.campDayKey) continue;
+    // 排除已明確綁定給其他時段的輪替表，避免誤搶或誤顯示
+    if (table.scheduleSlotId && table.scheduleSlotId !== slot.id) continue;
     const score = titleMatchScore(slot.title, table.title);
     if (score > bestScore) {
       bestScore = score;
@@ -279,7 +297,11 @@ export function getRotationWindowForTable(
   }));
 
   for (const { day, sorted } of daysWithSorted) {
-    const idx = sorted.findIndex((slot) => slot.rotation?.linkedTableId === table.id);
+    const idx = sorted.findIndex(
+      (slot) =>
+        slot.rotation?.linkedTableId === table.id &&
+        (!table.scheduleSlotId || table.scheduleSlotId === slot.id),
+    );
     if (idx >= 0) return toResult(day, sorted, idx);
   }
 
@@ -288,6 +310,7 @@ export function getRotationWindowForTable(
       const idx = sorted.findIndex((slot) => slot.id === table.scheduleSlotId);
       if (idx >= 0) return toResult(day, sorted, idx);
     }
+    return null;
   }
 
   let best: { day: ScheduleDay; sorted: ScheduleSlot[]; index: number; score: number } | null = null;
@@ -295,10 +318,11 @@ export function getRotationWindowForTable(
     if (day.campDayKey !== table.day) continue;
     for (let i = 0; i < sorted.length; i++) {
       const slot = sorted[i];
-      if (slot.rotation?.isRotation === false) continue;
+      if (slot.rotation?.isRotation === false || !detectRotationSlot(slot)) continue;
+      if (slot.rotation?.linkedTableId && slot.rotation.linkedTableId !== table.id) continue;
       const baseScore = titleMatchScore(slot.title, table.title);
       if (baseScore === 0) continue;
-      const score = baseScore + (detectRotationSlot(slot) ? 10 : 0);
+      const score = baseScore + 10;
       if (!best || score > best.score) {
         best = { day, sorted, index: i, score };
       }

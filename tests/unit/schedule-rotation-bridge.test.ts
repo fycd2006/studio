@@ -66,9 +66,18 @@ describe("schedule-rotation-bridge", () => {
     assert.equal(ROTATION_LEAD_MINUTES, 10);
     assert.equal(detectRotationSlot({ title: "開幕式" }), false);
     assert.equal(detectRotationSlot({ title: "科學闖關" }), true);
+    assert.equal(detectRotationSlot({ title: "科學闖關*4關" }), true);
+    assert.equal(detectRotationSlot({ title: "跑關" }), true);
+    assert.equal(detectRotationSlot({ title: "輪站活動" }), true);
     assert.equal(detectRotationSlot({ title: "大地品格遊戲" }), true);
     assert.equal(detectRotationSlot({ title: "大地遊戲" }), true);
-    assert.equal(detectRotationSlot({ title: "科學實驗" }), true);
+    assert.equal(detectRotationSlot({ title: "科學實驗" }), false);
+    assert.equal(detectRotationSlot({ title: "戲劇" }), false);
+    assert.equal(detectRotationSlot({ title: "休息時間" }), false);
+    assert.equal(detectRotationSlot({ title: "準備 跑關" }), false);
+    assert.equal(detectRotationSlot({ title: "準備：輪站說明" }), false);
+    assert.equal(detectRotationSlot({ title: "集合(跑關說明)" }), false);
+    assert.equal(detectRotationSlot({ title: "集合／輪站說明" }), false);
     assert.equal(detectRotationSlot({ title: "特別活動", rotation: { isRotation: true } }), true);
     assert.equal(detectRotationSlot({ title: "科學闖關", rotation: { isRotation: false } }), false);
   });
@@ -180,6 +189,69 @@ describe("schedule-rotation-bridge", () => {
     assert.equal(
       findActiveRotationWindow({ schedule, tables: [otherCampTable], today: "2026-01-30", nowMinutes: 630 }),
       null,
+    );
+
+    // 單堂「科學實驗」不可模糊比對到同日的「科學闖關」輪替表
+    const sciTable = makeTable({ id: "t-sci", title: "科學闖關", day: "Day 1" });
+    const sciSchedule: CampSchedule = {
+      ...schedule,
+      days: [
+        {
+          ...schedule.days[0],
+          slots: [makeSlot({ id: "sci-exp", startMinutes: 700, durationMinutes: 40, title: "科學實驗" })],
+        },
+      ],
+    };
+    assert.equal(
+      findActiveRotationWindow({ schedule: sciSchedule, tables: [sciTable], today: "2026-01-30", nowMinutes: 710 }),
+      null,
+    );
+    assert.equal(getRotationWindowForTable(sciSchedule, sciTable), null);
+
+    // 明確綁定給另一時段 B 的輪替表，不可被同日另一時段 A 模糊搶占
+    const tableLinkedToB = makeTable({
+      id: "t-b",
+      title: "下午跑關",
+      day: "Day 1",
+      scheduleSlotId: "slot-b",
+    });
+    assert.equal(
+      matchRotationTable(makeSlot({ id: "slot-a", title: "上午跑關" }), schedule.days[0], [tableLinkedToB]),
+      null,
+    );
+    assert.equal(
+      matchRotationTable(makeSlot({ id: "slot-b", title: "科學實驗" }), schedule.days[0], [tableLinkedToB])?.id,
+      "t-b",
+    );
+    // 即使時段 A 殘留 linkedTableId 指向已明確屬於時段 B 的輪替表，仍不可回傳或誤刪 B 的表
+    assert.equal(
+      matchRotationTable(
+        makeSlot({ id: "slot-a", title: "上午跑關", rotation: { isRotation: true, linkedTableId: "t-b" } }),
+        schedule.days[0],
+        [tableLinkedToB],
+      ),
+      null,
+    );
+    // 反向反查也不得跨越明確綁定或誤抓到其他已綁定時段
+    const reverseSchedule: CampSchedule = {
+      ...schedule,
+      days: [
+        {
+          ...schedule.days[0],
+          slots: [
+            makeSlot({ id: "slot-a", startMinutes: 540, durationMinutes: 60, title: "上午跑關" }),
+            makeSlot({ id: "slot-other", startMinutes: 720, durationMinutes: 60, title: "下午跑關", rotation: { isRotation: true, linkedTableId: "t-other" } }),
+          ],
+        },
+      ],
+    };
+    assert.equal(getRotationWindowForTable(reverseSchedule, tableLinkedToB), null);
+    assert.equal(
+      getRotationWindowForTable(
+        reverseSchedule,
+        makeTable({ id: "t-unlinked", title: "下午跑關", day: "Day 1" }),
+      )?.slot.id,
+      "slot-a",
     );
   });
 

@@ -7,6 +7,7 @@ import type {
   ScheduleSlot,
   ScheduleSubItem,
 } from "@/types/schedule";
+import { detectRotationSlot, isNonRotationTitle } from "@/lib/schedule-rotation-bridge";
 
 export interface ScheduleImportWarning {
   dayLabel?: string;
@@ -230,12 +231,13 @@ export function extractRotationHintsFromRemarks(remarks: string): {
   const perRoundMatch =
     /(?:每輪|每關|一輪|一關|各關)\s*(\d{1,3})\s*(?:min\b|分鐘|分)/i.exec(normalized) ??
     /(\d{1,3})\s*(?:min|分鐘|分)\s*\/\s*(?:關|輪)/i.exec(normalized);
+  const hasPerRoundDuration = Boolean(perRoundMatch?.[1]);
   if (perRoundMatch?.[1]) {
     const val = Number(perRoundMatch[1]);
     if (val > 0 && val <= 180) roundMinutes = val;
   }
 
-  // 2) "第一關(10:40~10:50) 10min" or standalone "15 min"
+  // 2) "第一關(10:40~10:50) 10min" or standalone "15 min" (metadata only; not sufficient alone to classify as rotation)
   if (roundMinutes === null) {
     const explicitMinMatch = /\b(\d{1,3})\s*min\b/i.exec(normalized);
     if (explicitMinMatch?.[1]) {
@@ -245,16 +247,14 @@ export function extractRotationHintsFromRemarks(remarks: string): {
   }
 
   // 3) Compute from "第X關(10:40~10:50)" if no explicit minute count
-  if (roundMinutes === null) {
-    const roundTimeMatch =
-      /第[一二三四五六七八九十\d]+[關輪站]\s*\(\s*(\d{1,2}:\d{2}\s*[~-]\s*\d{1,2}:\d{2})\s*\)/.exec(
-        normalized
-      );
-    if (roundTimeMatch?.[1]) {
-      const parsed = parseTimeRangeInline(roundTimeMatch[1]);
-      if (parsed && parsed.durationMinutes !== null && parsed.durationMinutes > 0) {
-        roundMinutes = parsed.durationMinutes;
-      }
+  const roundTimeMatch =
+    /第[一二三四五六七八九十\d]+[關輪站]\s*\(\s*(\d{1,2}:\d{2}\s*[~-]\s*\d{1,2}:\d{2})\s*\)/.exec(
+      normalized
+    );
+  if (roundMinutes === null && roundTimeMatch?.[1]) {
+    const parsed = parseTimeRangeInline(roundTimeMatch[1]);
+    if (parsed && parsed.durationMinutes !== null && parsed.durationMinutes > 0) {
+      roundMinutes = parsed.durationMinutes;
     }
   }
 
@@ -268,18 +268,20 @@ export function extractRotationHintsFromRemarks(remarks: string): {
   );
   const whistleRule = whistleClauses.length > 0 ? whistleClauses.join("；") : null;
 
+  const hasRotationWhistle =
+    whistleRule !== null && /(?:換關|輪換|跑關|換組|下一關)/.test(whistleRule);
   const isRotationKeyword =
-    /(?:闖關|跑關|輪換|換關|第一關|第1關|每輪|每關|各關|換場)/.test(normalized);
-  const isRotationHint = roundMinutes !== null || whistleRule !== null || isRotationKeyword;
+    /(?:跑關|輪換|換關|第一關|第1關|每輪|每關|各關)/.test(normalized);
+  const isRotationHint =
+    hasPerRoundDuration || Boolean(roundTimeMatch) || hasRotationWhistle || isRotationKeyword;
 
   return { roundMinutes, whistleRule, isRotationHint };
 }
 
-const ROTATION_TITLE_RE = /(?:闖關|大地品格|大地遊戲|科學實驗)/;
-
 function buildRotationMeta(title: string, remarks: string): ScheduleSlot["rotation"] | undefined {
+  if (isNonRotationTitle(title)) return undefined;
   const hints = extractRotationHintsFromRemarks(remarks);
-  const titleMatches = ROTATION_TITLE_RE.test(title);
+  const titleMatches = detectRotationSlot({ title });
   if (!titleMatches && !hints.isRotationHint) return undefined;
   return {
     isRotation: true,
