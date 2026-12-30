@@ -114,12 +114,57 @@ describe("extractRotationHintsFromRemarks", () => {
 
     const standaloneMin = extractRotationHintsFromRemarks("15 min");
     assert.equal(standaloneMin.roundMinutes, 15);
-    assert.equal(standaloneMin.isRotationHint, true);
+    assert.equal(standaloneMin.isRotationHint, false);
+
+    const whistleOnly = extractRotationHintsFromRemarks("提醒帶哨子");
+    assert.equal(whistleOnly.whistleRule, "提醒帶哨子");
+    assert.equal(whistleOnly.isRotationHint, false);
+
+    const transitionMin = extractRotationHintsFromRemarks("換場 5min");
+    assert.equal(transitionMin.roundMinutes, 5);
+    assert.equal(transitionMin.isRotationHint, false);
 
     const empty = extractRotationHintsFromRemarks("記得帶水壺");
     assert.equal(empty.roundMinutes, null);
     assert.equal(empty.whistleRule, null);
     assert.equal(empty.isRotationHint, false);
+
+    const mentionOnly = extractRotationHintsFromRemarks("總/副召宣布十分鐘後是科學闖關，公布闖關順序、地點");
+    assert.equal(mentionOnly.isRotationHint, false);
+    const prepOnly = extractRotationHintsFromRemarks("峪綸/見地提醒總務找教學組前備關 科學闖關");
+    assert.equal(prepOnly.isRotationHint, false);
+  });
+
+  it("does not misclassify drama, breaks, or standalone science experiments during docx import", async () => {
+    const bodyXml = `
+      <w:tbl>
+        <w:tr>
+          ${wCell("第一天 2026/01/25", { gridSpan: 5 })}
+        </w:tr>
+        <w:tr>
+          ${wCell("時間")}${wCell("內容")}${wCell("負責人")}${wCell("地點")}${wCell("備註")}
+        </w:tr>
+        <w:tr>
+          ${wCell("10:20~10:30(10)")}${wCell("戲劇")}${wCell("活動組")}${wCell("活動中心")}${wCell("提醒總務找教學組前備關 科學闖關")}
+        </w:tr>
+        <w:tr>
+          ${wCell("10:30~10:40(10)")}${wCell("休息時間")}${wCell("總召")}${wCell("活動中心")}${wCell("第一關(10:40~10:50) 10min")}
+        </w:tr>
+        <w:tr>
+          ${wCell("10:40~11:40(60)")}${wCell("科學闖關*4關")}${wCell("教學組")}${wCell("中廊")}${wCell("第一關(10:40~10:50) 10min")}
+        </w:tr>
+        <w:tr>
+          ${wCell("11:40~12:20(40)")}${wCell("科學實驗")}${wCell("教學組")}${wCell("自然教室")}${wCell("氣壓火箭實作")}
+        </w:tr>
+      </w:tbl>
+    `;
+    const parsed = await parseScheduleDocx(await buildSyntheticDocx(bodyXml));
+    const slots = parsed.days[0].slots;
+    assert.equal(slots[0].rotation, undefined);
+    assert.equal(slots[1].rotation, undefined);
+    assert.equal(slots[2].rotation?.isRotation, true);
+    assert.equal(slots[2].rotation?.roundMinutes, 10);
+    assert.equal(slots[3].rotation, undefined);
   });
 });
 

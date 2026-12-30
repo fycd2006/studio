@@ -204,10 +204,10 @@ export function ScheduleDayStrip({
       style={gridStyle}
       className={cn(
         showMobileScroller
-          ? "no-scrollbar relative flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 md:grid md:grid-cols-[var(--day-cols-md)] md:gap-1 md:overflow-visible md:p-0"
+          ? "no-scrollbar relative flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 md:flex md:flex-wrap md:gap-1 md:overflow-visible md:p-0"
           : useCompactBar
-            ? "hidden min-w-0 flex-1 gap-1 md:grid md:grid-cols-[var(--day-cols-md)]"
-            : "grid min-w-0 flex-1 grid-cols-[var(--day-cols-sm)] gap-1 md:grid-cols-[var(--day-cols-md)]",
+            ? "hidden min-w-0 flex-1 gap-1 md:flex md:flex-wrap md:items-center"
+            : "grid min-w-0 flex-1 grid-cols-[var(--day-cols-sm)] gap-1 md:flex md:flex-wrap md:items-center",
       )}
     >
       {days.map((day, index) => {
@@ -235,11 +235,12 @@ export function ScheduleDayStrip({
             onClick={() => onSelectDay(day.id)}
             onKeyDown={(e) => handleTabKeyDown(e, index)}
             className={cn(
-              "inline-flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl px-1 text-center transition-[transform,opacity] duration-150 ease-camp-enter active:opacity-85 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-1.5",
+              "relative inline-flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center rounded-2xl px-1 text-center transition-[background-color,color,opacity,transform] duration-150 ease-camp-enter active:opacity-85 motion-safe:active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-1.5",
+              "md:h-10 md:flex-row md:gap-1.5 md:rounded-none md:rounded-t-lg md:bg-transparent md:px-2.5 md:shadow-none md:hover:bg-surface-container/60",
               showMobileScroller && "min-w-[4.25rem] shrink-0 md:min-w-0",
               selected
-                ? "bg-tonal-primary text-tonal-on-primary shadow-sm motion-safe:animate-[camp-fade-in_160ms_ease-out] motion-reduce:animate-none"
-                : "bg-surface-container text-foreground hover:bg-surface-container-high",
+                ? "bg-tonal-primary text-tonal-on-primary shadow-sm motion-safe:animate-[camp-fade-in_160ms_ease-out] motion-reduce:animate-none md:bg-transparent md:text-foreground md:after:absolute md:after:inset-x-1 md:after:bottom-0 md:after:h-[2px] md:after:rounded-full md:after:bg-tonal-primary md:after:content-['']"
+                : "bg-surface-container text-foreground hover:bg-surface-container-high md:text-muted-foreground md:hover:text-foreground",
             )}
           >
             {chipDate && (
@@ -247,7 +248,7 @@ export function ScheduleDayStrip({
                 className={cn(
                   "whitespace-nowrap text-xs leading-tight tabular-nums",
                   selected
-                    ? "text-tonal-on-primary/80"
+                    ? "text-tonal-on-primary/80 md:text-muted-foreground"
                     : "text-muted-foreground",
                 )}
               >
@@ -260,7 +261,7 @@ export function ScheduleDayStrip({
                   data-testid="schedule-today-badge"
                   className={cn(
                     "h-1.5 w-1.5 shrink-0 rounded-full",
-                    selected ? "bg-tonal-on-primary" : "bg-tonal-primary",
+                    selected ? "bg-tonal-on-primary md:bg-tonal-primary" : "bg-tonal-primary",
                   )}
                 >
                   <span className="sr-only">
@@ -270,7 +271,8 @@ export function ScheduleDayStrip({
               )}
               <span
                 className={cn(
-                  "text-sm font-semibold leading-tight",
+                  "text-sm leading-tight",
+                  selected ? "font-semibold" : "font-semibold md:font-medium",
                   day.phase === "other"
                     ? "min-w-0 truncate"
                     : "whitespace-nowrap",
@@ -373,7 +375,7 @@ export function ScheduleDayStrip({
 
       <div
         className={cn(
-          "items-start gap-1.5",
+          "items-start gap-1.5 md:items-center md:border-b md:border-foreground/[0.09]",
           useCompactBar ? "hidden md:flex" : "flex",
         )}
       >
@@ -421,7 +423,7 @@ export function ScheduleDayStrip({
             onClick={onAddDay}
             aria-label={isEn ? "Add Day" : "新增一天"}
             title={isEn ? "Add Day" : "新增一天"}
-            className="inline-flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-2xl bg-surface-container-high text-xs font-semibold text-foreground transition-colors duration-150 hover:bg-surface-container-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary lg:w-auto lg:px-3.5"
+            className="inline-flex h-12 w-11 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-2xl bg-surface-container-high text-xs font-semibold text-foreground transition-colors duration-150 hover:bg-surface-container-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary md:h-8 md:w-auto md:rounded-lg md:bg-transparent md:px-2.5 md:font-medium md:text-muted-foreground md:hover:bg-surface-container md:hover:text-foreground"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="hidden lg:inline">{isEn ? "Add Day" : "新增一天"}</span>
