@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # 這裡只做靜態檢查與單元測試，不需要下載 Cypress 執行檔
+      # 這裡只做靜態檢查、單元測試與 build 驗證，不需要下載 Cypress 執行檔
       CYPRESS_INSTALL_BINARY: "0"
     steps:
       - uses: actions/checkout@v6
@@ -37,6 +37,13 @@ jobs:
       # 跟本機的 npm run verify 是同一支，檢查項目只在 scripts/verify.mjs 增減
       - name: Verify
         run: npm run verify
+
+      # Verify 完成後再 build，避免同時寫入 .next。
+      # 乾淨 CI 無 .env.local，僅在 Build 步驟注入合成 Firebase 設定通過 SSR init（絕不部署此產物）。
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_FIREBASE_CONFIG: '{"apiKey":"ci-placeholder","projectId":"demo-camp-ci","appId":"1:123456789:web:abc123"}'
 
   # 目前還有間歇失敗沒定案（見 camp-cypress-test-fe 技能的 references/flaky.md），
   # 所以只呈現結果、不擋合併。定案後拿掉 continue-on-error，再到分支保護設為必過。

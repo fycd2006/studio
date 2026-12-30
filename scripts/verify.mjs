@@ -8,11 +8,12 @@ const node = process.execPath;
 const checks = [
   ["型別（主專案）", ["node_modules/typescript/bin/tsc", "--noEmit"]],
   ["型別（cypress）", ["node_modules/typescript/bin/tsc", "--noEmit", "-p", "cypress/tsconfig.json"]],
-  ["Lint", ["node_modules/next/dist/bin/next", "lint"]],
+  ["Lint", ["node_modules/next/dist/bin/next", "lint", "--max-warnings", "63"]],
   ["單元測試", ["--run", "test:unit"]],
   ["文件路徑", ["scripts/check-docs.mjs"]],
   ["版本一致性", ["scripts/generate-changelog.js", "--check"]],
   ["設計規範棘輪", ["scripts/check-design-ratchet.mjs"]],
+  ["程式碼反模式棘輪", ["scripts/check-code-ratchet.mjs"]],
 ];
 
 function run([name, args]) {
