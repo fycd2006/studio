@@ -289,9 +289,16 @@ describe('行政中心 — 道具總覽手機版面', () => {
     panel().then(($panel) => {
       const locked = layoutOf($panel);
       cy.getByTestId('admin-lock-toggle').click();
-      panel().find('textarea').should('have.length', 3 + 2 * 4); // 分類、教案、負責人＋兩項道具各四欄
+      panel().find('textarea').should('have.length', 2 + 2 * 4); // 分類、負責人＋兩項道具各四欄（教案名稱維持可點開預覽、不可編輯）
       panel().should(($p) => expect(layoutOf($p), '解鎖前後每一列的位置與大小').to.deep.eq(locked));
     });
+    cy.getByTestId(`props-plan-${scenario.planIds[0]}`)
+      .find('button[aria-haspopup="dialog"]')
+      .should('contain.text', '尋找失落的寶藏大冒險')
+      .click();
+    cy.getByTestId('plan-preview-body').should('be.visible');
+    cy.get('body').type('{esc}');
+    cy.getByTestId('plan-preview-body').should('not.exist');
   });
 
   /** 進度列的文字，去掉空白才不會受排版影響。 */
