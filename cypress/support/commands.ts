@@ -43,6 +43,12 @@ declare global {
        */
       loginAs(role: Role): Chainable<void>;
 
+      /**
+       * 透過 /api/auth/login 與本機 Auth Emulator 換取指定身分的 Firebase ID Token。
+       * 僅供 API 授權測試與 Firestore rules REST 測試使用。
+       */
+      getEmulatorIdToken(role: Role): Chainable<string>;
+
       /** 選定某個營隊（app 把它記在 localStorage.activeCampId） */
       selectCamp(campId: string): Chainable<void>;
 
@@ -303,6 +309,41 @@ Cypress.Commands.add('loginAs', (role: Role) => {
       win.localStorage.setItem('studio_role', role);
     });
   });
+});
+
+Cypress.Commands.add('getEmulatorIdToken', (role: Role) => {
+  const username =
+    role === 'admin' ? Cypress.env('adminUsername') : Cypress.env('crewUsername');
+  const password =
+    role === 'admin' ? Cypress.env('adminPassword') : Cypress.env('crewPassword');
+  const authHost = String(Cypress.env('authEmulatorHost') || '127.0.0.1:9099');
+  expect(authHost, 'Auth emulator 必須指向本機 loopback').to.match(/^(?:127\.0\.0\.1|localhost):\d+$/);
+
+  return cy
+    .request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { username, password },
+      log: false,
+    })
+    .then((loginRes) => {
+      expect(loginRes.status, '登入 API 應回 200').to.eq(200);
+      expect(loginRes.body.role, `帳號 ${username} 應該是 ${role}`).to.eq(role);
+      const customToken = String(loginRes.body.token || '');
+      expect(customToken, 'emulator login 應回傳 custom token').to.have.length.greaterThan(0);
+      return cy.request({
+        method: 'POST',
+        url: `http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo-e2e-api-key`,
+        body: { token: customToken, returnSecureToken: true },
+        log: false,
+      });
+    })
+    .then((exchangeRes) => {
+      expect(exchangeRes.status, 'Auth emulator 應成功換發 ID token').to.eq(200);
+      const idToken = String(exchangeRes.body.idToken || '');
+      expect(idToken, 'ID token 不可為空').to.have.length.greaterThan(0);
+      return cy.wrap(idToken, { log: false });
+    });
 });
 
 Cypress.Commands.add('selectCamp', (campId: string) => {

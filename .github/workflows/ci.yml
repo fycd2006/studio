@@ -45,13 +45,12 @@ jobs:
         env:
           NEXT_PUBLIC_FIREBASE_CONFIG: '{"apiKey":"ci-placeholder","projectId":"demo-camp-ci","appId":"1:123456789:web:abc123"}'
 
-  # 目前還有間歇失敗沒定案（見 camp-cypress-test-fe 技能的 references/flaky.md），
-  # 所以只呈現結果、不擋合併。定案後拿掉 continue-on-error，再到分支保護設為必過。
+  # PR 必過的端對端測試（近 6 個 PR 連續全綠）；若發生間歇失敗，依 references/flaky.md 排查根因。
+  # 需同步在 GitHub 分支保護規則將 e2e 設為 required status check 才能擋下合併。
   e2e:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45 # 本機實測：測試本身 19 分鐘，加上安裝與啟動約 25 分鐘
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

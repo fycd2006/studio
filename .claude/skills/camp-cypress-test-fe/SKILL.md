@@ -38,7 +38,7 @@ npm run e2e:open                                                  # 開 GUI
 - Windows 要在 Git Bash 裡執行。
 - **不要直接 `npx cypress run`**。一般的 `npm run dev` 讀 `.env.local`，會連到**真的** Firebase。`scripts/e2e.sh` 會起 emulator 與專用 dev server（port 3100），結束時收掉。
 - 不要同時跑兩份，也不要跑到一半改 `src/`，兩種都會紅得像產品壞掉。
-- PR 上的 E2E 只呈現結果、不擋合併，因為 [flaky.md](references/flaky.md) 還有症狀沒定案。紅了還是要看，截圖與錄影在該次執行的 artifact。
+- PR 上的 E2E 已移除 `continue-on-error`，失敗會讓 CI 變紅（另須在 GitHub 分支保護設為必過檢查）。若遇間歇失敗請依 [flaky.md](references/flaky.md) 查根因，截圖與錄影在該次執行的 artifact。
 
 ## 放哪個資料夾
 

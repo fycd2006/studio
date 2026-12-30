@@ -84,6 +84,12 @@ export default defineConfig({
           return null;
         },
 
+        /** 列出 cypress/downloads 目錄內容（不存在時回傳空陣列）。 */
+        'downloads:list': () => {
+          const dir = config.downloadsFolder;
+          return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+        },
+
         /** 輪詢等待下載目錄出現符合條件且寫入完成的檔案，並回傳名稱與 base64。 */
         'downloads:waitForFile': async (args: { pattern: string; timeoutMs?: number }) => {
           const dir = config.downloadsFolder;
