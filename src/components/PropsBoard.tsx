@@ -505,19 +505,9 @@ export function PropsPurchaseList({
               )}
             >
               <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)_2.75rem] items-start pl-4 pr-1 md:contents">
-                {locked ? (
-                  <div className={cn("min-h-9 py-2 pr-2 leading-5 md:col-start-1 md:row-start-1 text-base md:min-h-10 md:py-2.5 md:pl-4 font-bold text-foreground")}>
-                    {renderPlanName(plan)}
-                  </div>
-                ) : (
-                  <PropInput
-                    value={stripHtml(plan.activityName)}
-                    placeholder={t("SUBJECT")}
-                    onChange={(activityName) => onUpdatePlan(plan.id, { activityName })}
-                    disabled={false}
-                    className="pl-0 pr-2 text-base font-bold leading-5 text-foreground sm:text-base md:col-start-1 md:row-start-1 md:pl-4"
-                  />
-                )}
+                <div className="min-h-9 py-2 pr-2 leading-5 md:col-start-1 md:row-start-1 text-base md:min-h-10 md:py-2.5 md:pl-4 font-bold text-foreground">
+                  {renderPlanName(plan)}
+                </div>
                 <PropInput
                   value={locked ? resolveMembers(plan) : stripHtml(plan.members)}
                   placeholder="負責人"

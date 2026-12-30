@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Copy,
   Download,
-  Eye,
   FileSpreadsheet,
   FileText,
   Plus,
@@ -17,6 +16,7 @@ import {
 import type { RotationTableData } from "@/types/plan";
 import type { CampSchedule, ScheduleDay, ScheduleSlot } from "@/types/schedule";
 import { useAuth } from "@/lib/auth-context";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { accessibleCamps } from "@/lib/camp-access";
 import { localDate } from "@/lib/camp-day";
 import { usePlans } from "@/hooks/use-plans";
@@ -48,7 +48,14 @@ import {
 } from "./schedule-ui-helpers";
 import { ScheduleDayStrip } from "./ScheduleDayStrip";
 import { ScheduleCrewView } from "./ScheduleCrewView";
+import { ScheduleAdminCompactView } from "./ScheduleAdminCompactView";
 import { ScheduleCopyDialog } from "./ScheduleCopyDialog";
+import {
+  ADMIN_SCHEDULE_VIEW_STORAGE_KEY,
+  parseAdminScheduleViewMode,
+  resolveAdminScheduleViewMode,
+  type AdminScheduleViewMode,
+} from "@/lib/schedule-view-mode";
 import { ToastAction } from "@/components/ui/toast";
 import { LogoLoader } from "@/components/LogoLoader";
 import {
@@ -120,8 +127,29 @@ export function SchedulePageClient() {
   } = useSchedule(activeCampId);
 
   const [isLocked, setIsLocked] = useState(true);
-  const [previewCrew, setPreviewCrew] = useState(false);
+  const isMobile = useIsMobile();
+  const [savedAdminViewMode, setSavedAdminViewMode] = useState<AdminScheduleViewMode | null>(null);
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      setSavedAdminViewMode(
+        parseAdminScheduleViewMode(localStorage.getItem(ADMIN_SCHEDULE_VIEW_STORAGE_KEY)),
+      );
+    } catch {
+      setSavedAdminViewMode(null);
+    }
+  }, []);
+
+  const adminViewMode = resolveAdminScheduleViewMode(savedAdminViewMode, isMobile);
+  const handleChangeAdminViewMode = useCallback((mode: AdminScheduleViewMode) => {
+    setSavedAdminViewMode(mode);
+    try {
+      localStorage.setItem(ADMIN_SCHEDULE_VIEW_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
   const [today, setToday] = useState(() => localDate());
   const [nowMinutes, setNowMinutes] = useState(() => currentMinutesOfDay());
   const [importOpen, setImportOpen] = useState(false);
@@ -173,7 +201,7 @@ export function SchedulePageClient() {
   }, []);
 
   // Ctrl/Cmd+Z 復原、Ctrl+Y 或 Ctrl+Shift+Z 重做，在格子裡打字時也有效
-  const canEdit = isAdmin && !isLocked && !previewCrew;
+  const canEdit = isAdmin && !isLocked;
   useEffect(() => {
     if (!canEdit) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -482,22 +510,37 @@ export function SchedulePageClient() {
     return ok;
   };
 
-  const effectiveCrewMode = !isAdmin || previewCrew;
-
-  const handleExport = async (format: "docx" | "xlsx") => {
+  const handleExport = async (format: "docx" | "xlsx", mode?: "full" | "crew") => {
     if (!schedule || schedule.days.length === 0) return;
     try {
       const { downloadScheduleDocx, downloadScheduleXlsx } = await import(
         "@/lib/schedule-export"
       );
       const campName = activeCamp?.name || "camp";
-      const exportOptions = effectiveCrewMode ? { crew: true } : undefined;
+      const crewExport = !isAdmin || mode === "crew";
+      const exportOptions = crewExport ? { crew: true } : undefined;
       if (format === "docx") {
         await downloadScheduleDocx(schedule, campName, exportOptions);
-        toast({ title: isEn ? "Exported Word" : "已匯出 Word 流程表" });
+        toast({
+          title: crewExport
+            ? isEn
+              ? "Exported Crew Word"
+              : "已匯出隊員版 Word 流程表"
+            : isEn
+              ? "Exported Word"
+              : "已匯出 Word 流程表",
+        });
       } else {
         downloadScheduleXlsx(schedule, campName, exportOptions);
-        toast({ title: isEn ? "Exported Excel" : "已匯出 Excel 流程表" });
+        toast({
+          title: crewExport
+            ? isEn
+              ? "Exported Crew Excel"
+              : "已匯出隊員版 Excel 流程表"
+            : isEn
+              ? "Exported Excel"
+              : "已匯出 Excel 流程表",
+        });
       }
     } catch {
       toast({
@@ -581,27 +624,42 @@ export function SchedulePageClient() {
                 </>
               )}
 
-              {isAdmin && (
-                <TonalPillButton
-                  variant={previewCrew ? "soft" : "tonal"}
-                  size="sm"
-                  data-testid="schedule-preview-crew-btn"
-                  aria-pressed={previewCrew}
-                  aria-label={isEn ? "Preview Crew View" : "預覽組員精簡視角"}
-                  onClick={() => setPreviewCrew((prev) => !prev)}
-                  title={isEn ? "Preview Crew View" : "預覽組員精簡視角"}
+              {isAdmin && isLocked && (
+                <div
+                  role="group"
+                  aria-label={isEn ? "View mode" : "檢視模式"}
+                  data-testid="schedule-view-mode-group"
+                  className="inline-flex h-9 items-center rounded-full bg-surface-container-high p-0.5 text-xs font-medium"
                 >
-                  <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">
-                    {previewCrew
-                      ? isEn
-                        ? "Crew View"
-                        : "組員視角中"
-                      : isEn
-                        ? "Crew"
-                        : "組員視角"}
-                  </span>
-                </TonalPillButton>
+                  <button
+                    type="button"
+                    data-testid="schedule-view-mode-compact"
+                    aria-pressed={adminViewMode === "compact"}
+                    onClick={() => handleChangeAdminViewMode("compact")}
+                    className={cn(
+                      "relative inline-flex h-8 cursor-pointer items-center justify-center rounded-full px-2.5 whitespace-nowrap select-none transition-[background-color,color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] md:after:hidden",
+                      adminViewMode === "compact"
+                        ? "bg-white text-foreground font-semibold shadow-sm dark:bg-surface-container"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {isEn ? "Compact" : "精簡"}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="schedule-view-mode-full"
+                    aria-pressed={adminViewMode === "full"}
+                    onClick={() => handleChangeAdminViewMode("full")}
+                    className={cn(
+                      "relative inline-flex h-8 cursor-pointer items-center justify-center rounded-full px-2.5 whitespace-nowrap select-none transition-[background-color,color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tonal-primary after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] md:after:hidden",
+                      adminViewMode === "full"
+                        ? "bg-white text-foreground font-semibold shadow-sm dark:bg-surface-container"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {isEn ? "Full" : "完整"}
+                  </button>
+                </div>
               )}
 
               {isAdmin && (
@@ -653,7 +711,7 @@ export function SchedulePageClient() {
                 >
                   <DropdownMenuItem
                     data-testid="schedule-export-docx"
-                    onSelect={() => void handleExport("docx")}
+                    onSelect={() => void handleExport("docx", isAdmin ? "full" : "crew")}
                     className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus:bg-surface-container-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[highlighted]:bg-surface-container-high motion-reduce:transition-none md:min-h-9"
                   >
                     <FileText className="h-4 w-4 text-tonal-primary" aria-hidden="true" />
@@ -661,12 +719,33 @@ export function SchedulePageClient() {
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     data-testid="schedule-export-xlsx"
-                    onSelect={() => void handleExport("xlsx")}
+                    onSelect={() => void handleExport("xlsx", isAdmin ? "full" : "crew")}
                     className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus:bg-surface-container-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[highlighted]:bg-surface-container-high motion-reduce:transition-none md:min-h-9"
                   >
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                     <span>Excel (.xlsx)</span>
                   </DropdownMenuItem>
+                  {isAdmin && (
+                    <>
+                      <div className="my-1 mx-2 h-px bg-foreground/[0.08]" />
+                      <DropdownMenuItem
+                        data-testid="schedule-export-crew-docx"
+                        onSelect={() => void handleExport("docx", "crew")}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus:bg-surface-container-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[highlighted]:bg-surface-container-high motion-reduce:transition-none md:min-h-9"
+                      >
+                        <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        <span>{isEn ? "Crew Word (.docx)" : "隊員版 Word (.docx)"}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        data-testid="schedule-export-crew-xlsx"
+                        onSelect={() => void handleExport("xlsx", "crew")}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-[13px] transition-opacity duration-150 hover:bg-surface-container-high active:opacity-80 focus:bg-surface-container-high focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-tonal-primary data-[highlighted]:bg-surface-container-high motion-reduce:transition-none md:min-h-9"
+                      >
+                        <FileSpreadsheet className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        <span>{isEn ? "Crew Excel (.xlsx)" : "隊員版 Excel (.xlsx)"}</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -703,8 +782,8 @@ export function SchedulePageClient() {
           days={days}
           activeDayId={activeDay?.id ?? null}
           todayDayId={todayDayId}
-          canAddDay={isAdmin && !isLocked && !effectiveCrewMode}
-          compact={effectiveCrewMode}
+          canAddDay={isAdmin && !isLocked}
+          compact={!isAdmin}
           isEn={isEn}
           onSelectDay={handleSelectDay}
           onAddDay={() => void handleAddDay()}
@@ -764,9 +843,18 @@ export function SchedulePageClient() {
                 </div>
               )}
             </TonalCard>
-          ) : effectiveCrewMode ? (
+          ) : !isAdmin ? (
             <ScheduleCrewView
               day={activeDay}
+              tables={campTables}
+              isToday={activeDay.id === todayDayId}
+              nowMinutes={nowMinutes}
+              isEn={isEn}
+            />
+          ) : isLocked && adminViewMode === "compact" ? (
+            <ScheduleAdminCompactView
+              day={activeDay}
+              campNotes={schedule?.campNotes ?? ""}
               tables={campTables}
               isToday={activeDay.id === todayDayId}
               nowMinutes={nowMinutes}
