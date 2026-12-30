@@ -129,6 +129,67 @@ describe('教案編輯器：富文字格式與貼上 (admin)', () => {
     cy.editorField('content').should('contain.text', '合法粗體');
     cy.window().its('__xssFromPaste').should('be.undefined');
   });
+
+  it('資料庫既有惡意 HTML：編輯器載入、重載與預覽視窗皆不執行也不留下危險標籤', () => {
+    const marker = '資料庫合法粗體';
+    const storedHtml =
+      `<p><b>${marker}</b> 與一般文字</p>` +
+      '<script>window.__xssFromDb = true;<\/script>' +
+      '<img src="x" onerror="window.__xssFromDb = true" />' +
+      '<svg onload="window.__xssFromDb = true"></svg>' +
+      '<a href="javascript:window.__xssFromDb = true">看起來正常的連結</a>' +
+      '<iframe srcdoc="<script>parent.__xssFromDb = true;<\/script>"></iframe>';
+
+    const assertSafeRoot = (getRoot: () => Cypress.Chainable<JQuery<HTMLElement>>) => {
+      getRoot().find('b, strong').should('be.visible').and('contain.text', marker);
+      getRoot().should(($el) => {
+        expect($el.find('script, svg, iframe, object, embed, [srcdoc]'), '不可有可執行的元素').to.have.length(0);
+        $el.find('*').each((_, el) => {
+          for (const attr of Array.from(el.attributes)) {
+            expect(attr.name, '不可有事件屬性').not.to.match(/^on/i);
+          }
+        });
+        $el.find('a[href]').each((_, link) => {
+          expect((link as HTMLAnchorElement).protocol, '不可有 JavaScript 連結').not.to.eq('javascript:');
+        });
+      });
+      cy.window().should((win) => {
+        expect(Reflect.get(win, '__xssFromDb')).to.be.undefined;
+      });
+    };
+
+    const assertStoredHtmlUnchanged = () => {
+      cy.dbDocs<PlanDoc>('lessonPlans').then((docs) => {
+        expect(planInDb(docs)?.content, '資料庫應仍維持原始惡意樣本').to.eq(storedHtml);
+      });
+    };
+
+    // 繞過貼上消毒，直接把惡意 HTML 寫進 Firestore emulator
+    cy.task('db:patchDoc', {
+      collection: 'lessonPlans',
+      id: target(),
+      data: { content: storedHtml },
+    });
+
+    openEditor();
+    assertSafeRoot(() => cy.editorField('content'));
+    assertStoredHtmlUnchanged();
+
+    cy.reload();
+    cy.getByTestId('editor-title-input', { timeout: 20000 }).should('be.visible');
+    assertSafeRoot(() => cy.editorField('content'));
+    assertStoredHtmlUnchanged();
+
+    // 預覽視窗（PlanPreviewDialog，走 parseEditorHtml + dangerouslySetInnerHTML）
+    cy.visitApp('/admin?tab=props', { campId: scenario.campId });
+    cy.getByTestId(`props-plan-${target()}`, { timeout: 20000 })
+      .find('button[aria-haspopup="dialog"]')
+      .should('be.visible')
+      .click();
+    cy.getByTestId('plan-preview-body').should('be.visible');
+    assertSafeRoot(() => cy.getByTestId('plan-preview-body'));
+    assertStoredHtmlUnchanged();
+  });
   it('工具列依游標顯示格式，連續換字型、字級和字色時保留原本選取', () => {
     cy.viewport(1400, 900);
     openEditor();
