@@ -35,7 +35,8 @@ Claude Code 與 Codex 都讀這一份。這裡只放「看程式碼看不出來�
 
 ## 專案護欄（只降不升）
 
-- `npm run verify` 必須零錯誤；`scripts/check-design-ratchet.mjs` 的違規預算只能收緊，避免已清除的問題回流。
+- `npm run verify` 必須零錯誤。ESLint 警告上限及 `scripts/check-design-ratchet.mjs`、`scripts/check-code-ratchet.mjs` 的違規預算只能收緊，避免已清除的問題回流。
+- CI 在 Verify 通過後執行 `npm run build`，確認正式環境編譯與靜態頁面預渲染成功，避免只通過型別檢查卻無法建置。
 - E2E 維持零重試（見 `cypress.config.ts`），不用 `{ force: true }` 掩蓋操作失敗，否則畫面真的被遮住也可能通過。
 
 ## 一定要由人決定
